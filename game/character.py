@@ -371,6 +371,11 @@ class Character:
         self.design_dawn_shelter_timer = 0.0
         # 135 涟泉巫女：蓄势治疗增幅（下次普攻治疗量 200%）
         self.design_ripple_empowered = False
+        # 136 血岩巨像：残血暂存池 + 崩岩二连跳滞空/落地
+        self.design_colossus_pool = 0.0
+        self.design_colossus_stage = 0
+        self.design_colossus_air_timer = 0.0
+        self.design_colossus_land_pos = pygame.Vector2(self.pos)
         self.design_construct_timer = DESIGN_CONSTRUCT_INTERVAL
         self.design_recently_hit = 0.0
         self.design_collect_fervor = 0
@@ -1905,6 +1910,79 @@ class Character:
                     self.design_crimson_stack_idle = 0.0
                     break
 
+    def colossus_pick_land_pos(self, game_state):
+        """136 血岩巨像：取最近敌人方向上的落点（最多跳 120 距离，落点限制在场地内）。"""
+        landing = pygame.Vector2(self.pos)
+        enemies = [
+            unit
+            for unit in get_targetables(game_state)
+            if unit.alive and unit.owner_id != self.owner_id
+        ] if game_state is not None else []
+        if enemies:
+            nearest = min(enemies, key=lambda unit: (unit.pos - self.pos).length_squared())
+            direction = nearest.pos - self.pos
+            if direction.length_squared() > 1e-6:
+                landing = self.pos + direction.normalize() * min(COLOSSUS_LEAP_DISTANCE, direction.length())
+        landing.x = clamp(landing.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+        landing.y = clamp(landing.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+        return landing
+
+    def start_colossus_slam(self, game_state):
+        """136 血岩巨像【崩岩二连跳】：起跳 → 0.4 秒落地 AOE → 再次起跳 → 落地 AOE + 击飞。"""
+        self.design_colossus_stage = 1
+        self.design_colossus_air_timer = COLOSSUS_LEAP_AIR_TIME
+        self.design_colossus_land_pos = self.colossus_pick_land_pos(game_state)
+
+    def colossus_slam_land(self, game_state, stage):
+        """落地结算：40 半径内敌人受（40 + 1% 现存生命）物理伤害；多目标每多 1 人 -20%，最低 60%。
+        第二段落地额外击飞 0.5 秒（击退 30）。"""
+        if game_state is None:
+            return
+        victims = []
+        for unit in get_targetables(game_state):
+            if not unit.alive or unit.owner_id == self.owner_id:
+                continue
+            if (unit.pos - self.pos).length() <= COLOSSUS_SLAM_RADIUS + getattr(unit, "radius", 0.0):
+                victims.append(unit)
+        if victims:
+            decay = max(COLOSSUS_MULTI_MIN, 1.0 - COLOSSUS_MULTI_DECAY * (len(victims) - 1))
+            slam_damage = (COLOSSUS_SLAM_BASE + self.hp * COLOSSUS_SLAM_HP_RATIO) * decay
+            for unit in victims:
+                dealt = unit.take_damage(
+                    slam_damage,
+                    source=self,
+                    damage_type="design_physical_colossus_slam",
+                    game_state=game_state,
+                )
+                if stage == 2 and dealt > 0:
+                    knock_dir = unit.pos - self.pos
+                    if knock_dir.length_squared() <= 1e-6:
+                        knock_dir = random_unit_vector()
+                    unit.apply_knockup(knock_dir, COLOSSUS_KNOCKUP_DISTANCE, COLOSSUS_KNOCKUP_DURATION)
+        spawn_attack_impact(game_state, self.pos, COLOSSUS_COLOR, radius=COLOSSUS_SLAM_RADIUS, thickness=4, burst_count=20)
+        game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.14)
+        game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 5.0)
+
+    def update_colossus(self, dt, game_state):
+        """136 血岩巨像：滞空计时 → 落地结算 → 二段起跳。"""
+        if self.job_name != COLOSSUS_JOB_NAME:
+            return
+        if self.design_colossus_air_timer > 0:
+            self.design_colossus_air_timer = max(0.0, self.design_colossus_air_timer - dt)
+            if self.design_colossus_air_timer == 0:
+                self.pos = pygame.Vector2(self.design_colossus_land_pos)
+                self.pos.x = clamp(self.pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+                self.pos.y = clamp(self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+                self.update_rect()
+                stage = self.design_colossus_stage
+                self.colossus_slam_land(game_state, stage)
+                if stage == 1:
+                    self.design_colossus_stage = 2
+                    self.design_colossus_air_timer = COLOSSUS_LEAP_AIR_TIME
+                    self.design_colossus_land_pos = self.colossus_pick_land_pos(game_state)
+                else:
+                    self.design_colossus_stage = 0
+
     def ripple_heal_chain(self, first_target, game_state):
         """135 涟泉巫女【涟泉普照】：普攻治疗链——最多 3 名友方，逐跳治疗量 ×0.75。
         蓄势（主动）时整条链治疗量提升至 200%；目标生命 <50% 额外 +50（单次上限 +100）。"""
@@ -2076,6 +2154,12 @@ class Character:
         if damage <= 0 or not self.alive:
             return
         self.damageDealt += damage
+        # 136 血岩巨像【残血回流】：造成伤害的 80% 由残血池等额转化为生命（池空即止）
+        if self.job_name == COLOSSUS_JOB_NAME and self.design_colossus_pool > 0 and "blood_cost" not in str(damage_type):
+            back = min(self.design_colossus_pool, damage * COLOSSUS_CONVERT_RATIO)
+            if back > 0:
+                self.design_colossus_pool -= back
+                self.hp = min(self.max_hp, self.hp + back)
         if self.job_name == "Mage":
             self.mage_arcane_stacks = min(MAGE_ARCANE_MAX_STACKS, self.mage_arcane_stacks + 1)
         if self.job_name == "Illusionist":
@@ -3284,6 +3368,10 @@ class Character:
             self.hp = min(self.max_hp, self.hp + 5.0)
         if damage > 0 and self.is_xuanwu():
             self.add_shell(1)
+        # 136 血岩巨像【残血暂存】：每损失生命的 50% 进入残血池（上限 50% 最大生命，不自然衰减）
+        if damage > 0 and self.job_name == COLOSSUS_JOB_NAME:
+            pool_cap = self.max_hp * COLOSSUS_POOL_RATIO
+            self.design_colossus_pool = min(pool_cap, self.design_colossus_pool + damage * COLOSSUS_POOL_RATIO)
         # 131 重垒壁：以伤铸震（受伤自充遮断）+ 不破壁垒（累计损失15%→已损失30%护盾）
         if self.job_name == BASTION_JOB_NAME and damage > 0:
             self.gain_interrupt_potency(min(BASTION_SELF_POTENCY_CAP, damage * BASTION_SELF_POTENCY_PER_HP), BASTION_SELF_COUNT_PER_HIT)
@@ -5077,6 +5165,7 @@ class Character:
         self.update_builder(dt, game_state)
         self.update_crimson_frenzy(dt, game_state)
         self.update_rainmender(dt, game_state)
+        self.update_colossus(dt, game_state)
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(0.0, self.design_dawn_shelter_timer - dt)
         self.update_soul_blade(dt, game_state)
@@ -5109,7 +5198,7 @@ class Character:
             self.update_rect()
             return
 
-        if self.stun_timer > 0 or self.smasher_leap_timer > 0 or self.valkyrie_dive_timer > 0 or self.sleep_timer > 0:
+        if self.stun_timer > 0 or self.smasher_leap_timer > 0 or self.valkyrie_dive_timer > 0 or self.sleep_timer > 0 or self.design_colossus_air_timer > 0:
             self.vel *= 0.0
             self.update_rect()
             return
@@ -5593,6 +5682,18 @@ class Character:
 
         pygame.draw.rect(surface, BORDER_COLOR, hp_rect, 1, border_radius=2)
         pygame.draw.rect(surface, BORDER_COLOR, mp_rect, 1, border_radius=2)
+        # 136 血岩巨像【残血暂存】：血条上方暗红细条（有玄血条时上移避免重叠）
+        if getattr(self, "design_colossus_pool", 0.0) > 0:
+            pool_top = hp_rect.top - 17 if Character._blood_visual_enabled else hp_rect.top - 12
+            pool_rect = pygame.Rect(hp_rect.left, pool_top, hp_rect.width, 4)
+            pygame.draw.rect(surface, (30, 20, 22), pool_rect, border_radius=2)
+            pool_cap = max(1.0, self.max_hp * COLOSSUS_POOL_RATIO)
+            pool_ratio = clamp(self.design_colossus_pool / pool_cap, 0.0, 1.0)
+            if pool_ratio > 0:
+                fill = pool_rect.copy()
+                fill.width = max(1, int(pool_rect.width * pool_ratio))
+                pygame.draw.rect(surface, COLOSSUS_POOL_COLOR, fill, border_radius=2)
+            pygame.draw.rect(surface, (120, 62, 62), pool_rect, 1, border_radius=2)
         # 玄血条（仅玄血武者在场时显示）：血条上方第二生命暗红条；玄成时金边
         if Character._blood_visual_enabled and getattr(self, "design_blood_essence_max", 0.0) > 0:
             blood_rect = pygame.Rect(hp_rect.left, hp_rect.top - 12, hp_rect.width, 4)

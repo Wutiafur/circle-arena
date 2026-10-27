@@ -3663,6 +3663,10 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+    elif token == "colossus_slam":
+        # 136 血岩巨像【崩岩二连跳】：起跳 → 0.4 秒落地 AOE → 再起跳 → 落地 AOE + 击飞
+        caster.start_colossus_slam(game_state)
+        spawn_attack_impact(game_state, caster.pos, COLOSSUS_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "ripple_blessing":
         # 135 涟泉巫女【蓄势涟泉】：下一次普攻的治疗量提升至 200%（整条跳跃链），可保留至使用
         caster.design_ripple_empowered = True

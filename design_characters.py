@@ -246,6 +246,7 @@ ROLE_CONFIG_OVERRIDES = {
     133: {"skill_token": "crimson_frenzy", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 8.0},
     134: {"skill_token": "dawn_blessing", "basic_damage_kind": "spell"},
     135: {"skill_token": "ripple_blessing", "basic_damage_kind": "spell", "attack_range": 300.0},
+    136: {"skill_token": "colossus_slam", "basic_damage_kind": "physical"},
 }
 
 
@@ -329,6 +330,11 @@ def parse_mp_profile(text):
         points = max(1.0, float(heal_match.group(1)))
         amount = float(heal_match.group(2))
         return "healing_scaled", amount / points
+    taken_match = re.search(r"每受\s*([0-9.]+)\s*点伤害充能\s*([0-9.]+)%", text)
+    if taken_match:
+        points = max(1.0, float(taken_match.group(1)))
+        amount = float(taken_match.group(2))
+        return "damage_taken_scaled", amount / points
     if "随时间" in text:
         every_match = re.search(r"每([0-9.]+)秒充能([0-9.]+)%", text)
         if every_match:
