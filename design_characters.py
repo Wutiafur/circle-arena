@@ -244,7 +244,7 @@ ROLE_CONFIG_OVERRIDES = {
     131: {"skill_token": "bastion_quake", "basic_damage_kind": "physical", "mp_mode": "passive", "mp_rate": 8.0},
     132: {"skill_token": "blood_slash", "basic_damage_kind": "physical", "mp_mode": "passive", "mp_rate": 8.0},
     133: {"skill_token": "crimson_frenzy", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 8.0},
-    134: {"skill_token": "dawn_blessing", "basic_damage_kind": "spell", "mp_mode": "healing_scaled", "mp_rate": 0.1},
+    134: {"skill_token": "dawn_blessing", "basic_damage_kind": "spell"},
 }
 
 

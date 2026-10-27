@@ -3132,8 +3132,8 @@ def fire_design_basic_attack(attacker, target, game_state):
     if target is None or not target.alive:
         return
     if role_num == 134 and getattr(target, "owner_id", None) == attacker.owner_id:
-        # 134 曦光祭司【仁心普照】：普攻目标为友方 → 治疗（治疗量 = 当前普攻伤害）
-        heal_amount = attacker.get_current_basic_damage()
+        # 134 曦光祭司【仁心普照】：普攻目标为友方 → 治疗（治疗量 = 当前普攻伤害的 200%）
+        heal_amount = attacker.get_current_basic_damage() * RAINMENDER_BASIC_HEAL_RATIO
         healed = target.heal(heal_amount) if hasattr(target, "heal") else 0.0
         attacker.rainmender_apply_heal(target, healed, game_state)
         game_state["beam_events"].append(BeamEvent(attacker.pos, target.pos, RAINMENDER_HEAL_COLOR))
