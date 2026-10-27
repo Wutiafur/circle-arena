@@ -3409,11 +3409,25 @@ def fire_design_basic_attack(attacker, target, game_state):
         game_state["melee_effects"].append(MeleeSwingEffect(attacker.pos + direction * (attacker.radius + 2), attacker.pos + direction * (attacker.get_current_attack_range() + 10)))
         # 勇者满级(10级)：普攻双连击
         hero_twice = role_num == 98 and getattr(attacker, "design_hero_level10", False)
-        hit_steps = range(2) if hero_twice else range(repeats)
+        # 133 赤刃血姬【狂血二连】：狂血期间普攻变二连击
+        crimson_twice = role_num == 133 and getattr(attacker, "design_crimson_frenzy_timer", 0.0) > 0
+        hit_steps = range(2) if (hero_twice or crimson_twice) else range(repeats)
+        if crimson_twice:
+            game_state["melee_effects"].append(
+                MeleeSwingEffect(
+                    attacker.pos + direction.rotate(18.0) * (attacker.radius + 2),
+                    attacker.pos + direction.rotate(18.0) * (attacker.get_current_attack_range() + 12),
+                    CRIMSON_COLOR,
+                )
+            )
         for _ in hit_steps:
             dealt = target.take_damage(damage, source=attacker, damage_type=attacker.get_design_damage_type("basic_melee"), game_state=game_state)
             if dealt > 0:
                 apply_design_hit_effects(attacker, target, game_state, True)
+                # 133 赤刃血姬【噬血本能】：普攻命中回复该次伤害 20%（二连击每段分别结算）
+                if role_num == 133:
+                    attacker.heal(dealt * CRIMSON_LIFESTEAL_RATIO)
+                    spawn_damage_text(game_state, attacker, 0.0, text="+%d" % round(dealt * CRIMSON_LIFESTEAL_RATIO), color=CRIMSON_HILITE_COLOR)
                 # 勇者满级：每次命中额外造成 50% 普攻伤害的真实伤害
                 if hero_twice:
                     target.take_damage(damage * HERO_LEVEL10_TRUE_DAMAGE_RATIO, source=attacker, damage_type="true_hero_level10", game_state=game_state)
@@ -3622,6 +3636,14 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "sunfire_kagura":
         caster.clear_control_states()
         caster.sunfire_fire_timer = SUNFIRE_FIRE_DURATION
+    elif token == "crimson_frenzy":
+        # 133 赤刃血姬【狂血二连】：10 秒内普攻变二连击、每段 +80% 攻击力、75% 物理闪避
+        caster.design_crimson_frenzy_timer = CRIMSON_FRENZY_DURATION
+        caster.design_crimson_frenzy_pulse = 0.0
+        game_state["beam_events"].append(BeamEvent(caster.pos, caster.pos + pygame.Vector2(0, -1) * 46.0, CRIMSON_COLOR))
+        spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
+        game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
+        game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
     elif role_num == 96 or token == "tide_flood":
         caster.spawn_sea_fish(game_state, caster.pos)
         target = select_nearest_enemy(caster, game_state["characters"])
@@ -4890,10 +4912,12 @@ def cast_design_skill(caster, game_state, token=None):
         return True
     elif token == "bastion_quake":
         # 重垒壁【全场震裂】：对全体敌人 +8 强度 +3 层，并全员引爆一次
+        # 防线铁律：get_targetables 含 Banner/图腾/召唤物等非角色，角色专属方法必须 isinstance 过滤
         for other in get_targetables(game_state):
             if not other.alive or other.owner_id == caster.owner_id:
                 continue
-            other.gain_interrupt_potency(BASTION_QUAKE_POTENCY, BASTION_QUAKE_COUNT)
+            if isinstance(other, Character):
+                other.gain_interrupt_potency(BASTION_QUAKE_POTENCY, BASTION_QUAKE_COUNT)
             trigger_interrupt_break(other, game_state)
             spawn_attack_impact(game_state, other.pos, BASTION_COLOR, radius=14, thickness=3, burst_count=10)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.12)

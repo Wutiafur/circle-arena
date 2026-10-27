@@ -75,6 +75,8 @@ VISUAL_SHAPE_MAP = {
     "方砖形": "slab",
     "重盾形": "bulwark",
     "长剑形": "long_blade",
+    # 133 专属形状
+    "双刃形": "twin_blade",
     # 114/116/117/120 专属形状
     "指挥旗形": "squad_flag",
     "雀羽形": "sparrow_feather",
@@ -150,6 +152,8 @@ COLOR_MAP = {
     # 122/124 专属配色
     "幽绿色": (96, 180, 120),
     "暗紫绿色": (88, 66, 110),
+    # 133 专属配色
+    "猩红银白": (226, 74, 96),
 }
 
 ROLE_CONFIG_OVERRIDES = {
@@ -239,6 +243,7 @@ ROLE_CONFIG_OVERRIDES = {
     130: {"skill_token": "builder_construct", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 8.0},
     131: {"skill_token": "bastion_quake", "basic_damage_kind": "physical", "mp_mode": "passive", "mp_rate": 8.0},
     132: {"skill_token": "blood_slash", "basic_damage_kind": "physical", "mp_mode": "passive", "mp_rate": 8.0},
+    133: {"skill_token": "crimson_frenzy", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 8.0},
 }
 
 

@@ -361,6 +361,11 @@ class Character:
         self.design_blood_essence = 0.0
         self.design_blood_essence_max = 0.0
         self.design_blood_fused = False
+        # 133 赤刃血姬：血刃疾袭（攻速叠层）/ 狂血二连（二连击 + 攻击力 + 物理闪避）
+        self.design_crimson_stacks = 0
+        self.design_crimson_stack_idle = 0.0
+        self.design_crimson_frenzy_timer = 0.0
+        self.design_crimson_frenzy_pulse = 0.0
         self.design_construct_timer = DESIGN_CONSTRUCT_INTERVAL
         self.design_recently_hit = 0.0
         self.design_collect_fervor = 0
@@ -967,6 +972,9 @@ class Character:
             damage += PRELATE_LEAVATIN_ATTACK_BONUS
         if self.prelate_bless:
             damage *= 1.0 + PRELATE_FORT_DAMAGE
+        # 133 赤刃血姬【狂血二连】：技能期间每段普攻伤害 +80%
+        if self.job_name == CRIMSON_JOB_NAME and self.design_crimson_frenzy_timer > 0:
+            damage *= 1.0 + CRIMSON_FRENZY_ATTACK_BONUS
         return max(1.0, damage)
 
     def get_current_melee_stun_duration(self):
@@ -1354,6 +1362,9 @@ class Character:
             multiplier *= 1.0 + min(0.8, self.cold_stacks * 0.02)
         if self.design_bonus_attack_speed > 0:
             multiplier /= 1.0 + self.design_bonus_attack_speed
+        # 133 赤刃血姬【血刃疾袭】：每层普攻后 +2% 攻速（上限 150 层）
+        if self.job_name == CRIMSON_JOB_NAME and self.design_crimson_stacks > 0:
+            multiplier /= 1.0 + min(CRIMSON_AS_STACK_MAX, self.design_crimson_stacks) * CRIMSON_AS_PER_STACK
         if self.is_windstorm_fox() and self.windstorm_qi_stacks > 0:
             multiplier /= 1.0 + self.windstorm_qi_stacks * WINDSTORM_FOX_ATTACK_SPEED_BONUS_PER_QI
         if self.job_name == "Bloodwraith" and self.bloodwraith_rage_active:
@@ -1873,6 +1884,22 @@ class Character:
             self.builder_bar_decay_timer -= BUILDER_SELF_BAR_DECAY_INTERVAL
             self.design_interrupt_bar *= 1.0 - BUILDER_SELF_BAR_DECAY_RATIO
 
+    def update_crimson_frenzy(self, dt, game_state):
+        """133 赤刃血姬：狂血计时 + 攻速叠层闲置衰减（5 秒未普攻后每 5 秒掉 1 层）。"""
+        if self.job_name != CRIMSON_JOB_NAME:
+            return
+        if self.design_crimson_frenzy_timer > 0:
+            self.design_crimson_frenzy_timer = max(0.0, self.design_crimson_frenzy_timer - dt)
+            self.design_crimson_frenzy_pulse += dt
+        if self.design_crimson_stacks > 0:
+            self.design_crimson_stack_idle += dt
+            while self.design_crimson_stack_idle >= CRIMSON_AS_IDLE_DECAY_INTERVAL:
+                self.design_crimson_stack_idle -= CRIMSON_AS_IDLE_DECAY_INTERVAL
+                self.design_crimson_stacks = max(0, self.design_crimson_stacks - 1)
+                if self.design_crimson_stacks == 0:
+                    self.design_crimson_stack_idle = 0.0
+                    break
+
     def apply_builder_self_interrupt(self):
         """修筑师被动2【震荡自身】：使用技能时对自身施加 2 层【遮断】（+2 强度 +2 层）。"""
         if self.job_name != BUILDER_JOB_NAME or not self.alive:
@@ -1998,6 +2025,10 @@ class Character:
     def on_attack_committed(self):
         if not self.alive:
             return
+        if self.job_name == CRIMSON_JOB_NAME:
+            # 133 赤刃血姬【血刃疾袭】：每次普攻 +1 层攻速（二连击只算 1 次普攻）
+            self.design_crimson_stacks = min(CRIMSON_AS_STACK_MAX, self.design_crimson_stacks + 1)
+            self.design_crimson_stack_idle = 0.0
         if self.config["mp_mode"] == "attack_count":
             self.gain_mp(self.config["mp_rate"], "attack")
         if self.job_name == "Illusionist" and self.illusion_mirror_stacks > 0:
@@ -2252,6 +2283,9 @@ class Character:
         if not self.alive or amount <= 0:
             return
         if self.design_banished:
+            return
+        # 赤刃血姬【狂血二连】持续期间：不获得任何 MP 充能
+        if self.job_name == CRIMSON_JOB_NAME and self.design_crimson_frenzy_timer > 0:
             return
         # 聚光使【贯穿激光】引导期间：不回复 MP（被动充能/激光滋人回蓝均被阻止）
         if self.job_name == LIGHTWEAVER_JOB_NAME and getattr(self, "design_ray_channel_timer", 0.0) > 0:
@@ -2564,6 +2598,17 @@ class Character:
                 return 0.0
             if self.sunfire_evasion_timer > 0 and random.random() < SUNFIRE_EVADE_CHANCE:
                 return 0.0
+        # 133 赤刃血姬【狂血二连】：75% 物理闪避（仅物理伤害；法术/真伤照常承受）
+        if (
+            self.job_name == CRIMSON_JOB_NAME
+            and self.design_crimson_frenzy_timer > 0
+            and damage_kind == DAMAGE_KIND_PHYSICAL
+            and source_character is not self
+            and random.random() < CRIMSON_FRENZY_DODGE_CHANCE
+        ):
+            if game_state is not None:
+                spawn_damage_text(game_state, self, 0.0, text="闪", color=CRIMSON_HILITE_COLOR)
+            return 0.0
         if source_character is not None and source_character.owner_id == self.owner_id:
             pass
         elif self.job_name == "DesignRole67_martial_artist" and random.random() < 0.15:
@@ -4876,6 +4921,7 @@ class Character:
         self.update_chargemaster(dt, game_state)
         self.update_hammerman(dt, game_state)
         self.update_builder(dt, game_state)
+        self.update_crimson_frenzy(dt, game_state)
         self.update_soul_blade(dt, game_state)
         if self.design_overload_timer > 0:
             self.design_overload_timer = max(0.0, self.design_overload_timer - dt)
@@ -5460,6 +5506,15 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
+        # 133 赤刃血姬：狂血期间猩红脉动光环；血刃疾袭层数越高外圈越大
+        if self.job_name == CRIMSON_JOB_NAME:
+            if self.design_crimson_frenzy_timer > 0:
+                frenzy_pulse = 0.5 + 0.5 * math.sin(self.design_crimson_frenzy_pulse * 8.0)
+                pygame.draw.circle(surface, CRIMSON_COLOR, center, round(self.radius + 8 + frenzy_pulse * 5), 2)
+                pygame.draw.circle(surface, CRIMSON_HILITE_COLOR, center, round(self.radius + 14 + frenzy_pulse * 3), 1)
+            elif self.design_crimson_stacks > 0:
+                stack_ring = round(self.radius + 6 + min(8, self.design_crimson_stacks // 12))
+                pygame.draw.circle(surface, CRIMSON_COLOR, center, stack_ring, 2)
         # 充能师：能量过载激活时头顶脉动金色充能核（呼吸缩放 + 弧形微光）
         if self.job_name == CHARGE_MASTER_JOB_NAME and self.design_overload_timer > 0:
             overload_pulse = 0.5 + 0.5 * math.sin(self.design_overload_timer * 10.0)

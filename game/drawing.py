@@ -229,6 +229,25 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         ]
         pygame.draw.polygon(surface, color, blade)
         pygame.draw.line(surface, tuple(min(255, int(channel + 46)) for channel in color), (center[0], center[1] - radius * 1.15), (center[0], center[1] + radius * 0.5), max(1, int(radius * 0.14)))
+    elif shape == "twin_blade":
+        # 双刃形：交叉双刃 + 银白刃口高光（随朝向旋转）
+        for sign in (-1, 1):
+            blade = [
+                (center[0] + sign * radius * 0.18, center[1] - radius * 1.22),
+                (center[0] + sign * radius * 0.38, center[1] - radius * 0.02),
+                (center[0] + sign * radius * 0.22, center[1] + radius * 0.96),
+                (center[0] - sign * radius * 0.02, center[1] + radius * 0.96),
+                (center[0] - sign * radius * 0.10, center[1] - radius * 0.02),
+            ]
+            pygame.draw.polygon(surface, color, blade)
+            pygame.draw.line(
+                surface,
+                (246, 240, 246),
+                (center[0] + sign * radius * 0.24, center[1] - radius * 1.05),
+                (center[0] + sign * radius * 0.10, center[1] + radius * 0.72),
+                max(1, int(radius * 0.12)),
+            )
+        pygame.draw.circle(surface, (246, 240, 246), center, max(2, int(radius * 0.22)))
     elif shape == "squad_flag":
         # 指挥旗形：旗杆 + 上方指挥三角旗 + 底端旗穗
         pole = pygame.Rect(0, 0, radius * 0.18, radius * 2.1)
