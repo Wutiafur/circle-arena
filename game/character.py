@@ -381,8 +381,9 @@ class Character:
         self.design_ironvow_window_timer = IRONVOW_WINDOW
         self.design_ironvow_taunt_timer = 0.0
         self.design_ironvow_block_flash = 0.0
-        # 138 千刃游侠：5 击追加弹丸计数 / 连射压制
-        self.design_volley_counter = 0
+        # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
+        self.design_volley_attacks = 0
+        self.design_volley_stacks = 0
         self.design_volley_flash = 0.0
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
@@ -5872,18 +5873,24 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
-        # 138 千刃游侠：头顶 0~4 个箭点（第 5 击触发时闪光）
+        # 138 千刃游侠：头顶 5 格进度点（第 N%5 格亮）+ 追加弹丸层数刻条（无上限，最多画 10 格）
         if self.job_name == VOLLEY_JOB_NAME:
             dot_y = center[1] - self.radius - 13
-            for index in range(VOLLEY_EXTRA_EVERY - 1):
-                dot_x = center[0] - (VOLLEY_EXTRA_EVERY - 2) * 3 + index * 6
-                filled = index < self.design_volley_counter
+            progress = self.design_volley_attacks % VOLLEY_EXTRA_EVERY
+            for index in range(VOLLEY_EXTRA_EVERY):
+                dot_x = center[0] - (VOLLEY_EXTRA_EVERY - 1) * 3 + index * 6
                 pygame.draw.circle(
                     surface,
-                    VOLLEY_HILITE_COLOR if filled else (58, 70, 84),
+                    VOLLEY_HILITE_COLOR if index < progress else (58, 70, 84),
                     (dot_x, dot_y),
                     2,
                 )
+            if self.design_volley_stacks > 0:
+                bar_y = dot_y - 7
+                shown = min(10, self.design_volley_stacks)
+                for index in range(shown):
+                    bar_x = center[0] - (shown - 1) * 2 + index * 4
+                    pygame.draw.rect(surface, VOLLEY_COLOR, pygame.Rect(bar_x - 1, bar_y - 1, 3, 3))
             if self.design_volley_flash > 0:
                 pygame.draw.circle(surface, VOLLEY_HILITE_COLOR, center, round(self.radius + 8), 2)
         # 137 铁律守望：头顶三颗小方石，每挡掉一次熄灭一颗，1 秒窗口刷新后重新亮起

@@ -3611,21 +3611,25 @@ def fire_design_basic_attack(attacker, target, game_state):
                 )
         attacker.design_sentinel_lock = False
     if role_num == 138:
-        # 138 千刃游侠【千刃回响】：每 5 次普攻额外射出一发 20% 普攻伤害的弹丸（同方向，不触发命中特效）
-        attacker.design_volley_counter += 1
-        if attacker.design_volley_counter >= VOLLEY_EXTRA_EVERY:
-            attacker.design_volley_counter = 0
+        # 138 千刃游侠【千刃回响】：每完成 5 次普攻，永久 +1 发追加弹丸（无上限叠加）
+        completed = attacker.design_volley_attacks
+        attacker.design_volley_attacks = completed + 1
+        stacks = completed // VOLLEY_EXTRA_EVERY
+        if stacks > attacker.design_volley_stacks:
+            attacker.design_volley_stacks = stacks
             attacker.design_volley_flash = VOLLEY_FLASH_DURATION
+        if stacks > 0:
             extra_dir = direction.normalize() if direction.length_squared() > 0 else random_unit_vector()
-            spawn_design_projectile(
-                attacker,
-                game_state,
-                extra_dir,
-                damage * VOLLEY_EXTRA_RATIO,
-                attacker.get_design_damage_type("basic"),
-                VOLLEY_HILITE_COLOR,
-                max_range=attacker.get_current_attack_range(),
-            )
+            for _ in range(stacks):
+                spawn_design_projectile(
+                    attacker,
+                    game_state,
+                    extra_dir,
+                    damage * VOLLEY_EXTRA_RATIO,
+                    attacker.get_design_damage_type("basic"),
+                    VOLLEY_HILITE_COLOR,
+                    max_range=attacker.get_current_attack_range(),
+                )
     attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
     attacker.on_attack_committed()
 
