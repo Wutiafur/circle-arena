@@ -390,6 +390,8 @@ class Character:
         self.design_aether_shred_timer = 0.0
         self.design_aether_shred_amount = 0.0
         self.design_aether_regen_lock = 0.0
+        self.design_aether_absorb_second = 0.0
+        self.design_aether_absorb_timer = 1.0
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -1949,7 +1951,11 @@ class Character:
         self.design_aether_shred_timer = AETHER_RESIST_SHRED_DURATION
 
     def update_aether(self, dt, game_state):
-        """139 虚蓝咒士：护体断蓝计时 + 法抗削减到期恢复。"""
+        """139 虚蓝咒士：护体断蓝计时 + 每秒吸收额度刷新 + 法抗削减到期恢复。"""
+        self.design_aether_absorb_timer -= dt
+        if self.design_aether_absorb_timer <= 0:
+            self.design_aether_absorb_timer = 1.0
+            self.design_aether_absorb_second = 0.0
         if self.design_aether_regen_lock > 0:
             self.design_aether_regen_lock = max(0.0, self.design_aether_regen_lock - dt)
         if self.design_aether_shred_timer <= 0:
@@ -3147,12 +3153,15 @@ class Character:
                         game_state=game_state,
                     )
                     spawn_attack_impact(game_state, source_character.pos, IRONVOW_COLOR, radius=10, thickness=2, burst_count=5)
-        # 139 虚蓝咒士【法力护体】：非真实伤害优先由 MP 抵扣（1 点 MP 抵 8 点伤害）
+        # 139 虚蓝咒士【法力护体】：非真实伤害优先由 MP 抵扣（1 点 MP 抵 8 点伤害），
+        # 但每秒最多吸收 20 点（超出的伤害直接扣血），避免无限盾
         if self.job_name == AETHER_JOB_NAME and damage > 0 and not is_true_damage:
             absorb_capacity = self.mp * AETHER_MP_ABSORB_PER_POINT
-            if absorb_capacity > 0:
-                absorbed = min(damage, absorb_capacity)
+            per_second_room = max(0.0, AETHER_ABSORB_CAP_PER_SECOND - self.design_aether_absorb_second)
+            absorbed = min(damage, absorb_capacity, per_second_room)
+            if absorbed > 0:
                 self.mp = max(0.0, self.mp - absorbed / AETHER_MP_ABSORB_PER_POINT)
+                self.design_aether_absorb_second += absorbed
                 damage -= absorbed
                 self.design_aether_regen_lock = AETHER_MP_REGEN_LOCK
         damage = max(0.0, damage)
