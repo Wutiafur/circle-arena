@@ -3131,6 +3131,12 @@ def fire_design_basic_attack(attacker, target, game_state):
         return  # 雀影附着中不普攻
     if target is None or not target.alive:
         return
+    if role_num == 135 and getattr(target, "owner_id", None) == attacker.owner_id:
+        # 135 涟泉巫女【涟泉普照】：普攻治疗友方并沿链跳跃（最多 3 人，逐跳 ×0.75）
+        attacker.ripple_heal_chain(target, game_state)
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 134 and getattr(target, "owner_id", None) == attacker.owner_id:
         # 134 曦光祭司【仁心普照】：普攻目标为友方 → 治疗（治疗量 = 当前普攻伤害的 200%）
         heal_amount = attacker.get_current_basic_damage() * RAINMENDER_BASIC_HEAL_RATIO
@@ -3657,6 +3663,11 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+    elif token == "ripple_blessing":
+        # 135 涟泉巫女【蓄势涟泉】：下一次普攻的治疗量提升至 200%（整条跳跃链），可保留至使用
+        caster.design_ripple_empowered = True
+        spawn_attack_impact(game_state, caster.pos, RIPPLE_COLOR, radius=22, thickness=3, burst_count=14)
+        game_state["beam_events"].append(BeamEvent(caster.pos, caster.pos + pygame.Vector2(0, -1) * 40.0, RIPPLE_HEAL_COLOR))
     elif token == "dawn_blessing":
         # 134 曦光祭司【曦光祝祷】：治疗血量百分比最低的 3 名友方（含自身），并给 3 秒 -10% 受伤
         allies = [unit for unit in game_state.get("characters", []) if unit.alive and unit.owner_id == caster.owner_id]

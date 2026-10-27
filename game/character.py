@@ -369,6 +369,8 @@ class Character:
         # 134 曦光祭司：余晖回响（3 秒后追疗排期）+ 曦光祝祷减伤（挂给任意角色）
         self.design_rainmender_pending = []
         self.design_dawn_shelter_timer = 0.0
+        # 135 涟泉巫女：蓄势治疗增幅（下次普攻治疗量 200%）
+        self.design_ripple_empowered = False
         self.design_construct_timer = DESIGN_CONSTRUCT_INTERVAL
         self.design_recently_hit = 0.0
         self.design_collect_fervor = 0
@@ -1903,6 +1905,59 @@ class Character:
                     self.design_crimson_stack_idle = 0.0
                     break
 
+    def ripple_heal_chain(self, first_target, game_state):
+        """135 涟泉巫女【涟泉普照】：普攻治疗链——最多 3 名友方，逐跳治疗量 ×0.75。
+        蓄势（主动）时整条链治疗量提升至 200%；目标生命 <50% 额外 +50（单次上限 +100）。"""
+        if first_target is None or not first_target.alive:
+            return 0.0
+        ratio = RIPPLE_SKILL_HEAL_RATIO if self.design_ripple_empowered else RIPPLE_HEAL_RATIO
+        self.design_ripple_empowered = False
+        amount = self.get_current_basic_damage() * ratio
+        healed_ids = set()
+        bonus_total = 0.0
+        total_healed = 0.0
+        channel_start = pygame.Vector2(self.pos)
+        current = first_target
+        for _ in range(RIPPLE_CHAIN_TARGETS):
+            if current is None or not current.alive or id(current) in healed_ids:
+                break
+            healed_ids.add(id(current))
+            heal_amount = max(0.0, amount)
+            bonus = 0.0
+            if current.hp < current.max_hp * RIPPLE_LOW_HP_THRESHOLD and bonus_total < RIPPLE_LOW_HP_BONUS_CAP:
+                bonus = min(RIPPLE_LOW_HP_BONUS, RIPPLE_LOW_HP_BONUS_CAP - bonus_total)
+            healed = current.heal(heal_amount)
+            if bonus > 0:
+                healed += current.heal(bonus)
+                bonus_total += bonus
+            total_healed += healed
+            if self.config.get("mp_mode") == "healing_scaled":
+                self.gain_mp((heal_amount + bonus) * float(self.config.get("mp_rate", 0.0)), "healing_chain")
+            if game_state is not None:
+                game_state["beam_events"].append(BeamEvent(channel_start, current.pos, RIPPLE_HEAL_COLOR))
+                spawn_attack_impact(game_state, current.pos, RIPPLE_HEAL_COLOR, radius=12, thickness=2, burst_count=6)
+            channel_start = pygame.Vector2(current.pos)
+            amount *= RIPPLE_CHAIN_DECAY
+            candidates = []
+            if game_state is not None:
+                candidates = [
+                    unit
+                    for unit in game_state.get("characters", [])
+                    if unit.alive
+                    and unit.owner_id == self.owner_id
+                    and id(unit) not in healed_ids
+                    and (unit.pos - current.pos).length() <= RIPPLE_CHAIN_RADIUS
+                ]
+            current = (
+                min(
+                    candidates,
+                    key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - channel_start).length_squared()),
+                )
+                if candidates
+                else None
+            )
+        return total_healed
+
     def rainmender_apply_heal(self, target, healed, game_state=None, nominal=None):
         """134 曦光祭司：一次治疗结算后 → 累计充能 + 排期 3 秒后追加该次 50%。
         - 充能按「名义治疗量」计（nominal）：被玄血抵消、过量治疗的部分同样计入；
@@ -3328,6 +3383,20 @@ class Character:
         return modifier
 
     def get_target(self, game_state):
+        # 135 涟泉巫女【涟泉普照】：普攻目标永远是「血量比例最低」的友方（含自身，满血也照治）
+        if self.job_name == RIPPLE_JOB_NAME:
+            allies = [
+                unit
+                for unit in game_state.get("characters", [])
+                if unit.alive
+                and unit.owner_id == self.owner_id
+                and getattr(unit, "design_banished", False) is False
+            ]
+            if allies:
+                return min(
+                    allies,
+                    key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - self.pos).length_squared()),
+                )
         # 134 曦光祭司【仁心普照】：普攻目标优先变为「血量百分比最低且未满血」的友方（含自身）
         if self.job_name == RAINMENDER_JOB_NAME:
             wounded = [
@@ -5055,7 +5124,21 @@ class Character:
         if target is not None:
             to_target = target.pos - self.pos
             distance = to_target.length()
-            if distance > 0:
+            if distance <= 0.0:
+                # 目标与自身重叠（治疗型角色把自己当治疗目标时）：原地施放，不进入位移分支
+                desired = pygame.Vector2()
+                hold_position = True
+                apply_chase_noise = False
+                can_fire = (
+                    self.attack_cooldown <= 0
+                    and self.sniper_charge_timer <= 0
+                    and self.charm_timer <= 0
+                    and self.disarm_timer <= 0
+                    and self.blind_timer <= 0
+                )
+                if can_fire and self.held_weapon is None:
+                    self.fire_basic_attack(target, game_state)
+            else:
                 direction = to_target.normalize()
                 pursuit_direction = direction
                 if self.can_use_melee_dash():
@@ -5566,6 +5649,10 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
+        # 135 涟泉巫女：蓄势治疗增幅待命（蔚蓝水滴光环）
+        if self.job_name == RIPPLE_JOB_NAME and self.design_ripple_empowered:
+            pygame.draw.circle(surface, RIPPLE_HEAL_COLOR, center, round(self.radius + 9), 2)
+            pygame.draw.circle(surface, RIPPLE_COLOR, center, round(self.radius + 14), 1)
         # 134 曦光祭司：曦光祝祷庇护（受疗友方 3 秒金色圣环）
         if self.design_dawn_shelter_timer > 0:
             pygame.draw.circle(surface, RAINMENDER_HEAL_COLOR, center, round(self.radius + 10), 2)
