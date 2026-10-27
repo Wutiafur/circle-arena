@@ -248,6 +248,7 @@ ROLE_CONFIG_OVERRIDES = {
     135: {"skill_token": "ripple_blessing", "basic_damage_kind": "spell", "attack_range": 300.0},
     136: {"skill_token": "colossus_slam", "basic_damage_kind": "physical"},
     137: {"skill_token": "ironvow_taunt", "basic_damage_kind": "physical"},
+    138: {"skill_token": "volley_barrage", "basic_damage_kind": "physical"},
 }
 
 
@@ -365,7 +366,7 @@ def parse_mp_profile(text):
             return "distance_scaled", amount / max(1.0, distance)
         return "distance_scaled", 0.5
     if "每次普攻充能" in text or "每次攻击" in text:
-        amount_match = re.search(r"充能([0-9.]+)%", text)
+        amount_match = re.search(r"充能\s*([0-9.]+)\s*%", text)
         return "attack_count", float(amount_match.group(1)) if amount_match else 15.0
     if "静止" in text:
         return "stationary", 25.0

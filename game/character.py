@@ -381,6 +381,12 @@ class Character:
         self.design_ironvow_window_timer = IRONVOW_WINDOW
         self.design_ironvow_taunt_timer = 0.0
         self.design_ironvow_block_flash = 0.0
+        # 138 千刃游侠：5 击追加弹丸计数 / 连射压制
+        self.design_volley_counter = 0
+        self.design_volley_flash = 0.0
+        self.design_volley_barrage_timer = 0.0
+        self.design_volley_barrage_cooldown = 0.0
+        self.design_volley_barrage_shots = 0
         self.design_construct_timer = DESIGN_CONSTRUCT_INTERVAL
         self.design_recently_hit = 0.0
         self.design_collect_fervor = 0
@@ -1914,6 +1920,49 @@ class Character:
                 if self.design_crimson_stacks == 0:
                     self.design_crimson_stack_idle = 0.0
                     break
+
+    def update_volley(self, dt, game_state):
+        """138 千刃游侠：连射压制计时（2 秒 6 发，散布 ±6°）+ 5 击闪光。"""
+        if self.job_name != VOLLEY_JOB_NAME:
+            return
+        if self.design_volley_flash > 0:
+            self.design_volley_flash = max(0.0, self.design_volley_flash - dt)
+        if self.design_volley_barrage_timer <= 0:
+            return
+        self.design_volley_barrage_timer = max(0.0, self.design_volley_barrage_timer - dt)
+        self.design_volley_barrage_cooldown -= dt
+        if game_state is None:
+            return
+        while (
+            self.design_volley_barrage_cooldown <= 0
+            and self.design_volley_barrage_shots > 0
+            and self.design_volley_barrage_timer > 0
+        ):
+            self.design_volley_barrage_cooldown += VOLLEY_BARRAGE_DURATION / VOLLEY_BARRAGE_SHOTS
+            self.design_volley_barrage_shots -= 1
+            enemies = [
+                unit
+                for unit in get_targetables(game_state)
+                if unit.alive and unit.owner_id != self.owner_id
+            ]
+            if not enemies:
+                continue
+            target = min(enemies, key=lambda unit: (unit.pos - self.pos).length_squared())
+            direction = target.pos - self.pos
+            if direction.length_squared() <= 1e-6:
+                direction = random_unit_vector()
+            direction = direction.normalize().rotate(random.uniform(-VOLLEY_BARRAGE_SPREAD, VOLLEY_BARRAGE_SPREAD))
+            spawn_design_projectile(
+                self,
+                game_state,
+                direction,
+                self.get_current_basic_damage() * VOLLEY_BARRAGE_RATIO,
+                self.get_design_damage_type("basic"),
+                VOLLEY_COLOR,
+                max_range=self.get_current_attack_range(),
+            )
+        if self.design_volley_barrage_timer == 0:
+            self.design_volley_barrage_shots = 0
 
     def update_ironvow(self, dt, game_state):
         """137 铁律守望：1 秒固定窗口循环 + 嘲讽计时 + 格挡闪光。"""
@@ -5210,6 +5259,7 @@ class Character:
         self.update_rainmender(dt, game_state)
         self.update_colossus(dt, game_state)
         self.update_ironvow(dt, game_state)
+        self.update_volley(dt, game_state)
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(0.0, self.design_dawn_shelter_timer - dt)
         self.update_soul_blade(dt, game_state)
@@ -5822,6 +5872,20 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
+        # 138 千刃游侠：头顶 0~4 个箭点（第 5 击触发时闪光）
+        if self.job_name == VOLLEY_JOB_NAME:
+            dot_y = center[1] - self.radius - 13
+            for index in range(VOLLEY_EXTRA_EVERY - 1):
+                dot_x = center[0] - (VOLLEY_EXTRA_EVERY - 2) * 3 + index * 6
+                filled = index < self.design_volley_counter
+                pygame.draw.circle(
+                    surface,
+                    VOLLEY_HILITE_COLOR if filled else (58, 70, 84),
+                    (dot_x, dot_y),
+                    2,
+                )
+            if self.design_volley_flash > 0:
+                pygame.draw.circle(surface, VOLLEY_HILITE_COLOR, center, round(self.radius + 8), 2)
         # 137 铁律守望：头顶三颗小方石，每挡掉一次熄灭一颗，1 秒窗口刷新后重新亮起
         if self.job_name == IRONVOW_JOB_NAME:
             remaining = max(0, IRONVOW_HIT_LIMIT - self.design_ironvow_hits)

@@ -3131,6 +3131,10 @@ def fire_design_basic_attack(attacker, target, game_state):
         return  # 雀影附着中不普攻
     if target is None or not target.alive:
         return
+    if role_num == 138 and getattr(attacker, "design_volley_barrage_timer", 0.0) > 0:
+        # 138 千刃游侠【连射压制】期间：普攻由连射取代
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        return
     if role_num == 135 and getattr(target, "owner_id", None) == attacker.owner_id:
         # 135 涟泉巫女【涟泉普照】：普攻治疗友方并沿链跳跃（最多 3 人，逐跳 ×0.75）
         attacker.ripple_heal_chain(target, game_state)
@@ -3606,6 +3610,22 @@ def fire_design_basic_attack(attacker, target, game_state):
                     on_hit=(lambda proj, tgt, dealt, hgs: apply_design_hit_effects(attacker, tgt, hgs, False)) if role_num in {104, 106, 108} else None,
                 )
         attacker.design_sentinel_lock = False
+    if role_num == 138:
+        # 138 千刃游侠【千刃回响】：每 5 次普攻额外射出一发 20% 普攻伤害的弹丸（同方向，不触发命中特效）
+        attacker.design_volley_counter += 1
+        if attacker.design_volley_counter >= VOLLEY_EXTRA_EVERY:
+            attacker.design_volley_counter = 0
+            attacker.design_volley_flash = VOLLEY_FLASH_DURATION
+            extra_dir = direction.normalize() if direction.length_squared() > 0 else random_unit_vector()
+            spawn_design_projectile(
+                attacker,
+                game_state,
+                extra_dir,
+                damage * VOLLEY_EXTRA_RATIO,
+                attacker.get_design_damage_type("basic"),
+                VOLLEY_HILITE_COLOR,
+                max_range=attacker.get_current_attack_range(),
+            )
     attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
     attacker.on_attack_committed()
 
@@ -3663,6 +3683,12 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+    elif token == "volley_barrage":
+        # 138 千刃游侠【连射压制】：锁定最近敌人，2 秒内连射 6 发（每发 60% 普攻，散布 ±6°）
+        caster.design_volley_barrage_timer = VOLLEY_BARRAGE_DURATION
+        caster.design_volley_barrage_shots = VOLLEY_BARRAGE_SHOTS
+        caster.design_volley_barrage_cooldown = 0.0
+        spawn_attack_impact(game_state, caster.pos, VOLLEY_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "ironvow_taunt":
         # 137 铁律守望【铁律嘲讽】：范围内敌人 3 秒内强制攻击自己；期间每次被格挡反击 40% 普攻伤害
         caster.design_ironvow_taunt_timer = IRONVOW_TAUNT_DURATION
