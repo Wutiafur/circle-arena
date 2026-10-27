@@ -293,10 +293,15 @@ def parse_attack_profile(text):
             damage = float(damage_text)
     attack_type = "melee" if "近战" in text else "ranged"
     interval = 0.85
-    for label, value in ATTACK_SPEED_INTERVALS.items():
-        if label in text:
-            interval = value
-            break
+    # 显式「攻击间隔 X 秒」优先于攻速档位文字（如 133 的 0.8 秒、128 的 6 秒）
+    explicit_interval = re.search(r"攻击间隔\s*([0-9.]+)\s*秒", text)
+    if explicit_interval:
+        interval = float(explicit_interval.group(1))
+    else:
+        for label, value in ATTACK_SPEED_INTERVALS.items():
+            if label in text:
+                interval = value
+                break
     attack_range = 44.0 if attack_type == "melee" else 285.0
     if "超远程" in text:
         attack_range = 420.0
