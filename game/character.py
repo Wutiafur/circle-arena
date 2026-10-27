@@ -1916,12 +1916,14 @@ class Character:
         healed_ids = set()
         bonus_total = 0.0
         total_healed = 0.0
+        treated = 0
         channel_start = pygame.Vector2(self.pos)
         current = first_target
         for _ in range(RIPPLE_CHAIN_TARGETS):
             if current is None or not current.alive or id(current) in healed_ids:
                 break
             healed_ids.add(id(current))
+            treated += 1
             heal_amount = max(0.0, amount)
             bonus = 0.0
             if current.hp < current.max_hp * RIPPLE_LOW_HP_THRESHOLD and bonus_total < RIPPLE_LOW_HP_BONUS_CAP:
@@ -1956,6 +1958,26 @@ class Character:
                 if candidates
                 else None
             )
+        # 【涟泉余波】：治疗链结束后，对 50 范围内最近的敌人造成 30% 普攻伤害（范围内无敌人则不造成伤害）
+        if game_state is not None and treated > 0:
+            splash_targets = [
+                unit
+                for unit in get_targetables(game_state)
+                if unit.alive
+                and unit.owner_id != self.owner_id
+                and (unit.pos - self.pos).length() <= RIPPLE_SPLASH_RADIUS
+            ]
+            if splash_targets:
+                victim = min(splash_targets, key=lambda unit: (unit.pos - self.pos).length_squared())
+                splash_damage = self.get_current_basic_damage() * RIPPLE_SPLASH_RATIO
+                victim.take_damage(
+                    splash_damage,
+                    source=self,
+                    damage_type="design_spell_ripple_splash",
+                    game_state=game_state,
+                )
+                game_state["beam_events"].append(BeamEvent(self.pos, victim.pos, RIPPLE_COLOR))
+                spawn_attack_impact(game_state, victim.pos, RIPPLE_COLOR, radius=10, thickness=2, burst_count=5)
         return total_healed
 
     def rainmender_apply_heal(self, target, healed, game_state=None, nominal=None):
