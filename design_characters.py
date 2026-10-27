@@ -247,6 +247,7 @@ ROLE_CONFIG_OVERRIDES = {
     134: {"skill_token": "dawn_blessing", "basic_damage_kind": "spell"},
     135: {"skill_token": "ripple_blessing", "basic_damage_kind": "spell", "attack_range": 300.0},
     136: {"skill_token": "colossus_slam", "basic_damage_kind": "physical"},
+    137: {"skill_token": "ironvow_taunt", "basic_damage_kind": "physical"},
 }
 
 

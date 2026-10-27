@@ -376,6 +376,11 @@ class Character:
         self.design_colossus_stage = 0
         self.design_colossus_air_timer = 0.0
         self.design_colossus_land_pos = pygame.Vector2(self.pos)
+        # 137 铁律守望：每秒受击次数闸门 / 嘲讽反击
+        self.design_ironvow_hits = 0
+        self.design_ironvow_window_timer = IRONVOW_WINDOW
+        self.design_ironvow_taunt_timer = 0.0
+        self.design_ironvow_block_flash = 0.0
         self.design_construct_timer = DESIGN_CONSTRUCT_INTERVAL
         self.design_recently_hit = 0.0
         self.design_collect_fervor = 0
@@ -1910,6 +1915,21 @@ class Character:
                     self.design_crimson_stack_idle = 0.0
                     break
 
+    def update_ironvow(self, dt, game_state):
+        """137 铁律守望：1 秒固定窗口循环 + 嘲讽计时 + 格挡闪光。"""
+        if self.job_name != IRONVOW_JOB_NAME:
+            return
+        self.design_ironvow_window_timer -= dt
+        if self.design_ironvow_window_timer <= 0:
+            self.design_ironvow_window_timer += IRONVOW_WINDOW
+            if self.design_ironvow_window_timer <= 0:
+                self.design_ironvow_window_timer = IRONVOW_WINDOW
+            self.design_ironvow_hits = 0
+        if self.design_ironvow_taunt_timer > 0:
+            self.design_ironvow_taunt_timer = max(0.0, self.design_ironvow_taunt_timer - dt)
+        if self.design_ironvow_block_flash > 0:
+            self.design_ironvow_block_flash = max(0.0, self.design_ironvow_block_flash - dt)
+
     def colossus_pick_land_pos(self, game_state):
         """136 血岩巨像：取最近敌人方向上的落点（最多跳 120 距离，落点限制在场地内）。"""
         landing = pygame.Vector2(self.pos)
@@ -3007,6 +3027,29 @@ class Character:
         if self.config["mp_mode"] == "damage_event_any":
             self.gain_mp(self.config["mp_rate"], "damage_event_any")
 
+        # 137 铁律守望【三击铁律】：每 1 秒窗口内前 3 次伤害正常结算，之后的伤害减伤 80%；
+        # 嘲讽期间每次被格挡，立刻对来源反击 40% 普攻物理伤害（反击本身不再触发反击）
+        if self.job_name == IRONVOW_JOB_NAME and source_character is not self and damage > 0:
+            self.design_ironvow_hits += 1
+            if self.design_ironvow_hits > IRONVOW_HIT_LIMIT:
+                damage *= 1.0 - IRONVOW_BLOCK_REDUCTION
+                self.design_ironvow_block_flash = 0.25
+                if (
+                    game_state is not None
+                    and self.design_ironvow_taunt_timer > 0
+                    and "ironvow_counter" not in str(damage_type)
+                    and source_character is not None
+                    and source_character.alive
+                    and source_character.owner_id != self.owner_id
+                ):
+                    counter_damage = self.get_current_basic_damage() * IRONVOW_COUNTER_RATIO
+                    source_character.take_damage(
+                        counter_damage,
+                        source=self,
+                        damage_type="design_physical_ironvow_counter",
+                        game_state=game_state,
+                    )
+                    spawn_attack_impact(game_state, source_character.pos, IRONVOW_COLOR, radius=10, thickness=2, burst_count=5)
         damage = max(0.0, damage)
         if self.is_sea_sage() and damage > 0:
             self.gain_mp(3.0, "sea_sage_damage_taken")
@@ -5166,6 +5209,7 @@ class Character:
         self.update_crimson_frenzy(dt, game_state)
         self.update_rainmender(dt, game_state)
         self.update_colossus(dt, game_state)
+        self.update_ironvow(dt, game_state)
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(0.0, self.design_dawn_shelter_timer - dt)
         self.update_soul_blade(dt, game_state)
@@ -5778,6 +5822,21 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
+        # 137 铁律守望：头顶三颗小方石，每挡掉一次熄灭一颗，1 秒窗口刷新后重新亮起
+        if self.job_name == IRONVOW_JOB_NAME:
+            remaining = max(0, IRONVOW_HIT_LIMIT - self.design_ironvow_hits)
+            stone_y = center[1] - self.radius - 13
+            for index in range(IRONVOW_HIT_LIMIT):
+                stone_x = center[0] - (IRONVOW_HIT_LIMIT - 1) * 4 + index * 8
+                rect = pygame.Rect(0, 0, 6, 6)
+                rect.center = (stone_x, stone_y)
+                if index < remaining:
+                    pygame.draw.rect(surface, IRONVOW_STONE_COLOR, rect, border_radius=1)
+                else:
+                    pygame.draw.rect(surface, (52, 56, 50), rect, border_radius=1)
+                pygame.draw.rect(surface, (30, 34, 28), rect, 1, border_radius=1)
+            if self.design_ironvow_block_flash > 0:
+                pygame.draw.circle(surface, IRONVOW_STONE_COLOR, center, round(self.radius + 7), 2)
         # 135 涟泉巫女：蓄势治疗增幅待命（蔚蓝水滴光环）
         if self.job_name == RIPPLE_JOB_NAME and self.design_ripple_empowered:
             pygame.draw.circle(surface, RIPPLE_HEAL_COLOR, center, round(self.radius + 9), 2)

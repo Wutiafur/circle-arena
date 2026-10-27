@@ -3663,6 +3663,24 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+    elif token == "ironvow_taunt":
+        # 137 铁律守望【铁律嘲讽】：范围内敌人 3 秒内强制攻击自己；期间每次被格挡反击 40% 普攻伤害
+        caster.design_ironvow_taunt_timer = IRONVOW_TAUNT_DURATION
+        caster.design_taunt_timer = max(caster.design_taunt_timer, IRONVOW_TAUNT_DURATION)
+        taunted = 0
+        for unit in get_targetables(game_state):
+            if not unit.alive or unit.owner_id == caster.owner_id:
+                continue
+            if (unit.pos - caster.pos).length() > IRONVOW_TAUNT_RADIUS:
+                continue
+            if not isinstance(unit, Character):
+                continue
+            unit.design_taunt_timer = max(unit.design_taunt_timer, IRONVOW_TAUNT_DURATION)
+            unit.design_taunt_owner_id = caster.owner_id
+            taunted += 1
+        spawn_attack_impact(game_state, caster.pos, IRONVOW_COLOR, radius=IRONVOW_TAUNT_RADIUS * 0.6, thickness=3, burst_count=14)
+        if taunted > 0:
+            spawn_attack_impact(game_state, caster.pos, IRONVOW_STONE_COLOR, radius=IRONVOW_TAUNT_RADIUS * 0.35, thickness=2, burst_count=8)
     elif token == "colossus_slam":
         # 136 血岩巨像【崩岩二连跳】：起跳 → 0.4 秒落地 AOE → 再起跳 → 落地 AOE + 击飞
         caster.start_colossus_slam(game_state)
