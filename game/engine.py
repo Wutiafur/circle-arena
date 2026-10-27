@@ -3689,6 +3689,26 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+    elif token == "aether_drain":
+        # 139 虚蓝咒士【法力倾泻】：消耗全部 MP → (60 + MP×4) 法术伤害，并削减目标法抗 0.15（3 秒）
+        drain_target = select_nearest_enemy(caster, game_state["characters"])
+        if drain_target is None:
+            return False
+        consumed_mp = max(0.0, caster.mp)
+        gap_bonus = caster.get_aether_gap_bonus()
+        caster.mp = 0.0
+        drain_damage = (AETHER_DRAIN_BASE + consumed_mp * AETHER_DRAIN_PER_MP) * (1.0 + gap_bonus)
+        drain_target.take_damage(
+            drain_damage,
+            source=caster,
+            damage_type="design_spell_aether_drain",
+            game_state=game_state,
+        )
+        if isinstance(drain_target, Character) and getattr(drain_target, "alive", False):
+            drain_target.apply_aether_resist_shred()
+        game_state["beam_events"].append(BeamEvent(caster.pos, drain_target.pos, AETHER_COLOR))
+        spawn_attack_impact(game_state, drain_target.pos, AETHER_HILITE_COLOR, radius=22, thickness=3, burst_count=16)
+        spawn_attack_impact(game_state, caster.pos, AETHER_COLOR, radius=16, thickness=2, burst_count=10)
     elif token == "volley_barrage":
         # 138 千刃游侠【连射压制】：锁定最近敌人，2 秒内连射 6 发（每发 60% 普攻，散布 ±6°）
         caster.design_volley_barrage_timer = VOLLEY_BARRAGE_DURATION

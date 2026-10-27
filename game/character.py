@@ -386,6 +386,9 @@ class Character:
         self.design_volley_stacks = 0
         self.design_volley_idle = 0.0
         self.design_volley_flash = 0.0
+        # 139 虚蓝咒士：被倾泻目标的法抗削减
+        self.design_aether_shred_timer = 0.0
+        self.design_aether_shred_amount = 0.0
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -998,6 +1001,9 @@ class Character:
         # 133 赤刃血姬【狂血二连】：技能期间每段普攻伤害 +80%
         if self.job_name == CRIMSON_JOB_NAME and self.design_crimson_frenzy_timer > 0:
             damage *= 1.0 + CRIMSON_FRENZY_ATTACK_BONUS
+        # 139 虚蓝咒士【枯竭回响】：MP 越空，法术伤害越高（空蓝 +40%）
+        if self.job_name == AETHER_JOB_NAME:
+            damage *= 1.0 + self.get_aether_gap_bonus()
         return max(1.0, damage)
 
     def get_current_melee_stun_duration(self):
@@ -1922,6 +1928,33 @@ class Character:
                 if self.design_crimson_stacks == 0:
                     self.design_crimson_stack_idle = 0.0
                     break
+
+    def get_aether_gap_bonus(self):
+        """139 虚蓝咒士【枯竭回响】：MP 缺失比例 × 40%（空蓝 +40%）。"""
+        if self.job_name != AETHER_JOB_NAME:
+            return 0.0
+        missing_ratio = 1.0 - clamp(self.mp / max(1.0, MAX_MP), 0.0, 1.0)
+        return missing_ratio * AETHER_GAP_DAMAGE_MAX
+
+    def apply_aether_resist_shred(self):
+        """139 虚蓝咒士【法力倾泻】：法抗降低 0.15，持续 3 秒，到期恢复。"""
+        if not self.alive:
+            return
+        amount = min(AETHER_RESIST_SHRED, max(0.0, self.spell_resistance))
+        if amount <= 0:
+            return
+        self.spell_resistance -= amount
+        self.design_aether_shred_amount += amount
+        self.design_aether_shred_timer = AETHER_RESIST_SHRED_DURATION
+
+    def update_aether(self, dt, game_state):
+        """139 虚蓝咒士：法抗削减到期恢复。"""
+        if self.design_aether_shred_timer <= 0:
+            return
+        self.design_aether_shred_timer = max(0.0, self.design_aether_shred_timer - dt)
+        if self.design_aether_shred_timer == 0 and self.design_aether_shred_amount > 0:
+            self.spell_resistance += self.design_aether_shred_amount
+            self.design_aether_shred_amount = 0.0
 
     def update_volley(self, dt, game_state):
         """138 千刃游侠：连射压制计时（2 秒 6 发，散布 ±6°）+ 5 击闪光。"""
@@ -3108,6 +3141,13 @@ class Character:
                         game_state=game_state,
                     )
                     spawn_attack_impact(game_state, source_character.pos, IRONVOW_COLOR, radius=10, thickness=2, burst_count=5)
+        # 139 虚蓝咒士【法力护体】：非真实伤害优先由 MP 抵扣（1 点 MP 抵 8 点伤害）
+        if self.job_name == AETHER_JOB_NAME and damage > 0 and not is_true_damage:
+            absorb_capacity = self.mp * AETHER_MP_ABSORB_PER_POINT
+            if absorb_capacity > 0:
+                absorbed = min(damage, absorb_capacity)
+                self.mp = max(0.0, self.mp - absorbed / AETHER_MP_ABSORB_PER_POINT)
+                damage -= absorbed
         damage = max(0.0, damage)
         if self.is_sea_sage() and damage > 0:
             self.gain_mp(3.0, "sea_sage_damage_taken")
@@ -5269,6 +5309,7 @@ class Character:
         self.update_colossus(dt, game_state)
         self.update_ironvow(dt, game_state)
         self.update_volley(dt, game_state)
+        self.update_aether(dt, game_state)
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(0.0, self.design_dawn_shelter_timer - dt)
         self.update_soul_blade(dt, game_state)
@@ -5881,6 +5922,13 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
+        # 139 虚蓝咒士：MP 护体（紫环随剩余 MP 收缩）+ 被倾泻目标的法抗削减标记
+        if self.job_name == AETHER_JOB_NAME and self.mp > 0:
+            mp_ratio = clamp(self.mp / max(1.0, MAX_MP), 0.0, 1.0)
+            pygame.draw.circle(surface, AETHER_COLOR, center, round(self.radius + 6 + mp_ratio * 8), 2)
+            pygame.draw.circle(surface, AETHER_HILITE_COLOR, center, round(self.radius + 13), 1)
+        if self.design_aether_shred_timer > 0:
+            pygame.draw.circle(surface, (110, 60, 160), center, round(self.radius + 10), 1)
         # 138 千刃游侠：头顶 5 格进度点（第 N%5 格亮）+ 追加弹丸层数刻条（无上限，最多画 10 格）
         if self.job_name == VOLLEY_JOB_NAME:
             dot_y = center[1] - self.radius - 13
