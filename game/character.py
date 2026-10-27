@@ -386,9 +386,10 @@ class Character:
         self.design_volley_stacks = 0
         self.design_volley_idle = 0.0
         self.design_volley_flash = 0.0
-        # 139 虚蓝咒士：被倾泻目标的法抗削减
+        # 139 虚蓝咒士：被倾泻目标的法抗削减 + 护体断蓝计时
         self.design_aether_shred_timer = 0.0
         self.design_aether_shred_amount = 0.0
+        self.design_aether_regen_lock = 0.0
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -1948,7 +1949,9 @@ class Character:
         self.design_aether_shred_timer = AETHER_RESIST_SHRED_DURATION
 
     def update_aether(self, dt, game_state):
-        """139 虚蓝咒士：法抗削减到期恢复。"""
+        """139 虚蓝咒士：护体断蓝计时 + 法抗削减到期恢复。"""
+        if self.design_aether_regen_lock > 0:
+            self.design_aether_regen_lock = max(0.0, self.design_aether_regen_lock - dt)
         if self.design_aether_shred_timer <= 0:
             return
         self.design_aether_shred_timer = max(0.0, self.design_aether_shred_timer - dt)
@@ -2602,6 +2605,9 @@ class Character:
         # 赤刃血姬【狂血二连】持续期间：不获得任何 MP 充能
         if self.job_name == CRIMSON_JOB_NAME and self.design_crimson_frenzy_timer > 0:
             return
+        # 虚蓝咒士【法力护体】：护体抵挡伤害后 2 秒内无法回复 MP
+        if self.job_name == AETHER_JOB_NAME and self.design_aether_regen_lock > 0:
+            return
         # 聚光使【贯穿激光】引导期间：不回复 MP（被动充能/激光滋人回蓝均被阻止）
         if self.job_name == LIGHTWEAVER_JOB_NAME and getattr(self, "design_ray_channel_timer", 0.0) > 0:
             return
@@ -3148,6 +3154,7 @@ class Character:
                 absorbed = min(damage, absorb_capacity)
                 self.mp = max(0.0, self.mp - absorbed / AETHER_MP_ABSORB_PER_POINT)
                 damage -= absorbed
+                self.design_aether_regen_lock = AETHER_MP_REGEN_LOCK
         damage = max(0.0, damage)
         if self.is_sea_sage() and damage > 0:
             self.gain_mp(3.0, "sea_sage_damage_taken")
