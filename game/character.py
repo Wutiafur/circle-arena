@@ -384,6 +384,7 @@ class Character:
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
+        self.design_volley_idle = 0.0
         self.design_volley_flash = 0.0
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
@@ -1928,6 +1929,13 @@ class Character:
             return
         if self.design_volley_flash > 0:
             self.design_volley_flash = max(0.0, self.design_volley_flash - dt)
+        # 5 秒未普攻：掉 1 层（等价于已完成普攻数 -5，进度余数保持不变）
+        if self.design_volley_attacks > 0:
+            self.design_volley_idle += dt
+            while self.design_volley_idle >= VOLLEY_DECAY_IDLE and self.design_volley_attacks >= VOLLEY_EXTRA_EVERY:
+                self.design_volley_idle -= VOLLEY_DECAY_IDLE
+                self.design_volley_attacks = max(0, self.design_volley_attacks - VOLLEY_EXTRA_EVERY)
+                self.design_volley_stacks = self.design_volley_attacks // VOLLEY_EXTRA_EVERY
         if self.design_volley_barrage_timer <= 0:
             return
         self.design_volley_barrage_timer = max(0.0, self.design_volley_barrage_timer - dt)

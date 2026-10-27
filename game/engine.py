@@ -3614,9 +3614,11 @@ def fire_design_basic_attack(attacker, target, game_state):
         # 138 千刃游侠【千刃回响】：每完成 5 次普攻，永久 +1 发追加弹丸（无上限叠加）
         completed = attacker.design_volley_attacks
         attacker.design_volley_attacks = completed + 1
+        attacker.design_volley_idle = 0.0
         stacks = completed // VOLLEY_EXTRA_EVERY
-        if stacks > attacker.design_volley_stacks:
-            attacker.design_volley_stacks = stacks
+        display_stacks = attacker.design_volley_attacks // VOLLEY_EXTRA_EVERY
+        if display_stacks > attacker.design_volley_stacks:
+            attacker.design_volley_stacks = display_stacks
             attacker.design_volley_flash = VOLLEY_FLASH_DURATION
         if stacks > 0:
             extra_dir = direction.normalize() if direction.length_squared() > 0 else random_unit_vector()
