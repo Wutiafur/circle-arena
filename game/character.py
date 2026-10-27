@@ -1903,14 +1903,20 @@ class Character:
                     self.design_crimson_stack_idle = 0.0
                     break
 
-    def rainmender_apply_heal(self, target, healed, game_state=None):
-        """134 曦光祭司：一次治疗结算后 → 按治疗量累计充能 + 排期 3 秒后追加该次 50%。
-        每笔治疗独立排期（可叠加），追疗本身不再触发新的排期。"""
-        if healed is None or healed <= 0 or target is None:
+    def rainmender_apply_heal(self, target, healed, game_state=None, nominal=None):
+        """134 曦光祭司：一次治疗结算后 → 累计充能 + 排期 3 秒后追加该次 50%。
+        - 充能按「名义治疗量」计（nominal）：被玄血抵消、过量治疗的部分同样计入；
+        - 追疗按「实际治疗量」计（healed），玄血吃光时不产生空追疗；
+        - 每笔治疗独立排期（可叠加），追疗本身不再触发新排期。"""
+        if target is None:
+            return
+        counted = healed if nominal is None else nominal
+        if counted is None or counted <= 0:
             return
         if self.config.get("mp_mode") == "healing_scaled":
-            self.gain_mp(healed * float(self.config.get("mp_rate", 0.0)), "healing")
-        self.design_rainmender_pending.append([target, healed * RAINMENDER_DELAY_RATIO, RAINMENDER_DELAY])
+            self.gain_mp(counted * float(self.config.get("mp_rate", 0.0)), "healing")
+        if healed > 0:
+            self.design_rainmender_pending.append([target, healed * RAINMENDER_DELAY_RATIO, RAINMENDER_DELAY])
 
     def update_rainmender(self, dt, game_state):
         """134 曦光祭司【余晖回响】：3 秒到点对同一友方追加治疗（该次治疗量的 50%）。"""

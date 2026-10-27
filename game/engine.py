@@ -3135,7 +3135,7 @@ def fire_design_basic_attack(attacker, target, game_state):
         # 134 曦光祭司【仁心普照】：普攻目标为友方 → 治疗（治疗量 = 当前普攻伤害的 200%）
         heal_amount = attacker.get_current_basic_damage() * RAINMENDER_BASIC_HEAL_RATIO
         healed = target.heal(heal_amount) if hasattr(target, "heal") else 0.0
-        attacker.rainmender_apply_heal(target, healed, game_state)
+        attacker.rainmender_apply_heal(target, healed, game_state, nominal=heal_amount)
         game_state["beam_events"].append(BeamEvent(attacker.pos, target.pos, RAINMENDER_HEAL_COLOR))
         spawn_attack_impact(game_state, target.pos, RAINMENDER_HEAL_COLOR, radius=12, thickness=2, burst_count=6)
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
@@ -3664,7 +3664,7 @@ def cast_design_skill(caster, game_state, token=None):
         dawn_amount = RAINMENDER_SKILL_BASE + RAINMENDER_SKILL_HP_RATIO * caster.max_hp
         for ally in allies[:RAINMENDER_SKILL_TARGETS]:
             healed = ally.heal(dawn_amount)
-            caster.rainmender_apply_heal(ally, healed, game_state)
+            caster.rainmender_apply_heal(ally, healed, game_state, nominal=dawn_amount)
             ally.design_dawn_shelter_timer = max(ally.design_dawn_shelter_timer, RAINMENDER_SHELTER_DURATION)
             game_state["beam_events"].append(BeamEvent(caster.pos, ally.pos, RAINMENDER_COLOR))
             spawn_attack_impact(game_state, ally.pos, RAINMENDER_HEAL_COLOR, radius=14, thickness=2, burst_count=8)
