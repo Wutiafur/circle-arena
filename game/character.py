@@ -1917,6 +1917,7 @@ class Character:
         bonus_total = 0.0
         total_healed = 0.0
         treated = 0
+        first_heal_pos = None
         channel_start = pygame.Vector2(self.pos)
         current = first_target
         for _ in range(RIPPLE_CHAIN_TARGETS):
@@ -1924,6 +1925,8 @@ class Character:
                 break
             healed_ids.add(id(current))
             treated += 1
+            if first_heal_pos is None:
+                first_heal_pos = pygame.Vector2(current.pos)
             heal_amount = max(0.0, amount)
             bonus = 0.0
             if current.hp < current.max_hp * RIPPLE_LOW_HP_THRESHOLD and bonus_total < RIPPLE_LOW_HP_BONUS_CAP:
@@ -1958,17 +1961,18 @@ class Character:
                 if candidates
                 else None
             )
-        # 【涟泉余波】：治疗链结束后，对 50 范围内最近的敌人造成 30% 普攻伤害（范围内无敌人则不造成伤害）
-        if game_state is not None and treated > 0:
+        # 【涟泉余波】：治疗链结束后，以「本次首个被治疗友方」为中心 50 范围内最近的敌人
+        # 受到 30% 普攻伤害（范围内没有敌人则不造成伤害）
+        if game_state is not None and treated > 0 and first_heal_pos is not None:
             splash_targets = [
                 unit
                 for unit in get_targetables(game_state)
                 if unit.alive
                 and unit.owner_id != self.owner_id
-                and (unit.pos - self.pos).length() <= RIPPLE_SPLASH_RADIUS
+                and (unit.pos - first_heal_pos).length() <= RIPPLE_SPLASH_RADIUS
             ]
             if splash_targets:
-                victim = min(splash_targets, key=lambda unit: (unit.pos - self.pos).length_squared())
+                victim = min(splash_targets, key=lambda unit: (unit.pos - first_heal_pos).length_squared())
                 splash_damage = self.get_current_basic_damage() * RIPPLE_SPLASH_RATIO
                 victim.take_damage(
                     splash_damage,
@@ -1976,7 +1980,7 @@ class Character:
                     damage_type="design_spell_ripple_splash",
                     game_state=game_state,
                 )
-                game_state["beam_events"].append(BeamEvent(self.pos, victim.pos, RIPPLE_COLOR))
+                game_state["beam_events"].append(BeamEvent(first_heal_pos, victim.pos, RIPPLE_COLOR))
                 spawn_attack_impact(game_state, victim.pos, RIPPLE_COLOR, radius=10, thickness=2, burst_count=5)
         return total_healed
 
