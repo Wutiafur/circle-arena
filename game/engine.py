@@ -3195,8 +3195,8 @@ def fire_design_basic_attack(attacker, target, game_state):
         return
     repeats = max(1, int(attacker.config.get("attack_repeat", 1)))
     damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target)
-    if role_num == 134:
-        # 134 曦光祭司：没有可治疗的友方时对敌人只造成 80% 普攻伤害
+    if role_num == 134 or role_num == 135:
+        # 134/135 治疗型：没有可治疗的友方时对敌人只造成 80% 普攻伤害
         damage *= RAINMENDER_ENEMY_DAMAGE_RATIO
     if role_num == 63 and target.hp > 0 and target.hp <= target.max_hp * 0.5:
         damage *= 1.2

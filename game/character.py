@@ -3383,7 +3383,8 @@ class Character:
         return modifier
 
     def get_target(self, game_state):
-        # 135 涟泉巫女【涟泉普照】：普攻目标永远是「血量比例最低」的友方（含自身，满血也照治）
+        # 135 涟泉巫女【涟泉普照】：普攻优先治疗「血量比例最低且未满血」的友方（含自身）；
+        # 全员满血（无人需要治疗）时回落为敌方目标，避免纯奶角色完全无法推进战局
         if self.job_name == RIPPLE_JOB_NAME:
             allies = [
                 unit
@@ -3392,9 +3393,10 @@ class Character:
                 and unit.owner_id == self.owner_id
                 and getattr(unit, "design_banished", False) is False
             ]
-            if allies:
+            wounded = [unit for unit in allies if unit.hp < unit.max_hp - 0.5]
+            if wounded:
                 return min(
-                    allies,
+                    wounded,
                     key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - self.pos).length_squared()),
                 )
         # 134 曦光祭司【仁心普照】：普攻目标优先变为「血量百分比最低且未满血」的友方（含自身）
