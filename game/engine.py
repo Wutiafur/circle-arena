@@ -3131,6 +3131,16 @@ def fire_design_basic_attack(attacker, target, game_state):
         return  # 雀影附着中不普攻
     if target is None or not target.alive:
         return
+    if role_num == 134 and getattr(target, "owner_id", None) == attacker.owner_id:
+        # 134 曦光祭司【仁心普照】：普攻目标为友方 → 治疗（治疗量 = 当前普攻伤害）
+        heal_amount = attacker.get_current_basic_damage()
+        healed = target.heal(heal_amount) if hasattr(target, "heal") else 0.0
+        attacker.rainmender_apply_heal(target, healed, game_state)
+        game_state["beam_events"].append(BeamEvent(attacker.pos, target.pos, RAINMENDER_HEAL_COLOR))
+        spawn_attack_impact(game_state, target.pos, RAINMENDER_HEAL_COLOR, radius=12, thickness=2, burst_count=6)
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 128:
         # 聚光使被动【激光滋人】：普攻替换为锁定目标照射 3 秒的激光（逐秒 30/40/50 法伤），攻击间隔 6 秒
         add_design_effect(
@@ -3179,6 +3189,9 @@ def fire_design_basic_attack(attacker, target, game_state):
         return
     repeats = max(1, int(attacker.config.get("attack_repeat", 1)))
     damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target)
+    if role_num == 134:
+        # 134 曦光祭司：没有可治疗的友方时对敌人只造成 80% 普攻伤害
+        damage *= RAINMENDER_ENEMY_DAMAGE_RATIO
     if role_num == 63 and target.hp > 0 and target.hp <= target.max_hp * 0.5:
         damage *= 1.2
     if role_num == 59 and isinstance(target, Character) and attacker.design_ranger_lock_timer > 0 and attacker.design_ranger_lock_target_id == target.id:
@@ -3644,6 +3657,18 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+    elif token == "dawn_blessing":
+        # 134 曦光祭司【曦光祝祷】：治疗血量百分比最低的 3 名友方（含自身），并给 3 秒 -10% 受伤
+        allies = [unit for unit in game_state.get("characters", []) if unit.alive and unit.owner_id == caster.owner_id]
+        allies.sort(key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - caster.pos).length_squared()))
+        dawn_amount = RAINMENDER_SKILL_BASE + RAINMENDER_SKILL_HP_RATIO * caster.max_hp
+        for ally in allies[:RAINMENDER_SKILL_TARGETS]:
+            healed = ally.heal(dawn_amount)
+            caster.rainmender_apply_heal(ally, healed, game_state)
+            ally.design_dawn_shelter_timer = max(ally.design_dawn_shelter_timer, RAINMENDER_SHELTER_DURATION)
+            game_state["beam_events"].append(BeamEvent(caster.pos, ally.pos, RAINMENDER_COLOR))
+            spawn_attack_impact(game_state, ally.pos, RAINMENDER_HEAL_COLOR, radius=14, thickness=2, burst_count=8)
+        spawn_attack_impact(game_state, caster.pos, RAINMENDER_COLOR, radius=22, thickness=3, burst_count=14)
     elif role_num == 96 or token == "tide_flood":
         caster.spawn_sea_fish(game_state, caster.pos)
         target = select_nearest_enemy(caster, game_state["characters"])

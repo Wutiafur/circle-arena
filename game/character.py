@@ -366,6 +366,9 @@ class Character:
         self.design_crimson_stack_idle = 0.0
         self.design_crimson_frenzy_timer = 0.0
         self.design_crimson_frenzy_pulse = 0.0
+        # 134 曦光祭司：余晖回响（3 秒后追疗排期）+ 曦光祝祷减伤（挂给任意角色）
+        self.design_rainmender_pending = []
+        self.design_dawn_shelter_timer = 0.0
         self.design_construct_timer = DESIGN_CONSTRUCT_INTERVAL
         self.design_recently_hit = 0.0
         self.design_collect_fervor = 0
@@ -1900,6 +1903,36 @@ class Character:
                     self.design_crimson_stack_idle = 0.0
                     break
 
+    def rainmender_apply_heal(self, target, healed, game_state=None):
+        """134 曦光祭司：一次治疗结算后 → 按治疗量累计充能 + 排期 3 秒后追加该次 50%。
+        每笔治疗独立排期（可叠加），追疗本身不再触发新的排期。"""
+        if healed is None or healed <= 0 or target is None:
+            return
+        if self.config.get("mp_mode") == "healing_scaled":
+            self.gain_mp(healed * float(self.config.get("mp_rate", 0.0)), "healing")
+        self.design_rainmender_pending.append([target, healed * RAINMENDER_DELAY_RATIO, RAINMENDER_DELAY])
+
+    def update_rainmender(self, dt, game_state):
+        """134 曦光祭司【余晖回响】：3 秒到点对同一友方追加治疗（该次治疗量的 50%）。"""
+        if self.job_name != RAINMENDER_JOB_NAME:
+            return
+        if not self.design_rainmender_pending:
+            return
+        remaining = []
+        for entry in self.design_rainmender_pending:
+            target, amount, timer = entry
+            timer -= dt
+            if timer > 0:
+                remaining.append([target, amount, timer])
+                continue
+            if target is not None and getattr(target, "alive", False) and amount > 0:
+                healed = target.heal(amount)
+                if self.config.get("mp_mode") == "healing_scaled":
+                    self.gain_mp(healed * float(self.config.get("mp_rate", 0.0)), "healing_echo")
+                if game_state is not None and healed > 0:
+                    spawn_attack_impact(game_state, target.pos, RAINMENDER_HEAL_COLOR, radius=9, thickness=2, burst_count=4)
+        self.design_rainmender_pending = remaining
+
     def apply_builder_self_interrupt(self):
         """修筑师被动2【震荡自身】：使用技能时对自身施加 2 层【遮断】（+2 强度 +2 层）。"""
         if self.job_name != BUILDER_JOB_NAME or not self.alive:
@@ -2680,6 +2713,9 @@ class Character:
             damage *= 1.0 - GLADIATOR_DAMAGE_REDUCTION
         if self.design_damage_reduction > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - self.design_damage_reduction)
+        # 134 曦光祭司【曦光祝祷】：受疗友方 3 秒内受到伤害 -10%
+        if self.design_dawn_shelter_timer > 0 and not is_true_damage:
+            damage *= max(0.0, 1.0 - RAINMENDER_SHELTER_RATIO)
         if self.faction_bonus.get("reduction", 0.0) > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - self.faction_bonus["reduction"])
         if self.soul_fire > 0 and not is_true_damage:
@@ -3286,6 +3322,21 @@ class Character:
         return modifier
 
     def get_target(self, game_state):
+        # 134 曦光祭司【仁心普照】：普攻目标优先变为「血量百分比最低且未满血」的友方（含自身）
+        if self.job_name == RAINMENDER_JOB_NAME:
+            wounded = [
+                unit
+                for unit in game_state.get("characters", [])
+                if unit.alive
+                and unit.owner_id == self.owner_id
+                and unit.hp < unit.max_hp - 0.5
+                and getattr(unit, "design_banished", False) is False
+            ]
+            if wounded:
+                return min(
+                    wounded,
+                    key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - self.pos).length_squared()),
+                )
         forced_owner_id = getattr(self, "design_taunt_owner_id", None)
         if self.design_taunt_timer > 0 and forced_owner_id is not None:
             forced = [
@@ -4922,6 +4973,9 @@ class Character:
         self.update_hammerman(dt, game_state)
         self.update_builder(dt, game_state)
         self.update_crimson_frenzy(dt, game_state)
+        self.update_rainmender(dt, game_state)
+        if self.design_dawn_shelter_timer > 0:
+            self.design_dawn_shelter_timer = max(0.0, self.design_dawn_shelter_timer - dt)
         self.update_soul_blade(dt, game_state)
         if self.design_overload_timer > 0:
             self.design_overload_timer = max(0.0, self.design_overload_timer - dt)
@@ -5506,6 +5560,9 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
+        # 134 曦光祭司：曦光祝祷庇护（受疗友方 3 秒金色圣环）
+        if self.design_dawn_shelter_timer > 0:
+            pygame.draw.circle(surface, RAINMENDER_HEAL_COLOR, center, round(self.radius + 10), 2)
         # 133 赤刃血姬：狂血期间猩红脉动光环；血刃疾袭层数越高外圈越大
         if self.job_name == CRIMSON_JOB_NAME:
             if self.design_crimson_frenzy_timer > 0:
