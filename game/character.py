@@ -399,6 +399,8 @@ class Character:
         self.design_jurist_timer = 0.0
         self.design_jurist_ban_timer = 0.0
         self.design_jurist_owner_id = None
+        # 通用：施法条件不满足时的重试冷却
+        self.design_cast_retry_cooldown = 0.0
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -4059,6 +4061,9 @@ class Character:
             return
         if self.design_banished:
             return
+        # 施法失败后的短重试冷却：避免"满蓝但技能无条件释放"的角色每帧空转
+        if self.design_cast_retry_cooldown > 0:
+            return
 
         skill_id = self.config["skill_id"]
         if self.is_design_role():
@@ -4082,6 +4087,9 @@ class Character:
                         lifetime=SKILL_PRECAST_DURATION,
                     ),
                 )
+            else:
+                # 技能条件不满足（如无队友可分蓝）：0.35 秒后再试，避免每帧空转
+                self.design_cast_retry_cooldown = 0.35
             return
         if self.stun_timer > 0 and skill_id != "time_rewind":
             return
@@ -5418,6 +5426,8 @@ class Character:
         self.update_aether(dt, game_state)
         self.update_conduit(dt, game_state)
         self.update_jurist(dt, game_state)
+        if self.design_cast_retry_cooldown > 0:
+            self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(0.0, self.design_dawn_shelter_timer - dt)
         self.update_soul_blade(dt, game_state)
