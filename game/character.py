@@ -394,6 +394,11 @@ class Character:
         self.design_aether_absorb_timer = 1.0
         # 140 蓝脉导体：溢流注入的视觉效果计时
         self.design_conduit_glow = 0.0
+        # 141 蓝律巫祝：蓝律层数 / 禁蓝（挂给任意角色）
+        self.design_jurist_stacks = 0
+        self.design_jurist_timer = 0.0
+        self.design_jurist_ban_timer = 0.0
+        self.design_jurist_owner_id = None
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -1937,6 +1942,55 @@ class Character:
                     self.design_crimson_stack_idle = 0.0
                     break
 
+    def apply_jurist_stack(self, target, game_state=None):
+        """141 蓝律巫祝【蓝律】：普攻命中给目标挂 1 层（最多 4 层，7 秒，命中刷新）。"""
+        if target is None or not getattr(target, "alive", False):
+            return
+        if not hasattr(target, "design_jurist_stacks"):
+            return
+        target.design_jurist_stacks = min(JURIST_MAX_STACKS, target.design_jurist_stacks + 1)
+        target.design_jurist_timer = JURIST_STACK_DURATION
+        target.design_jurist_owner_id = self.owner_id
+        if game_state is not None:
+            spawn_attack_impact(game_state, target.pos, JURIST_HILITE_COLOR, radius=10, thickness=2, burst_count=4)
+
+    def on_mp_spent(self, consumed, game_state=None):
+        """141 蓝律巫祝：目标消耗 MP 时按层数受法术伤害；禁蓝期间施法额外眩晕 + 8% 最大生命伤害。"""
+        if consumed <= 0:
+            return
+        owner = None
+        if game_state is not None and self.design_jurist_owner_id is not None:
+            for unit in game_state.get("characters", []):
+                if unit.alive and unit.owner_id == self.design_jurist_owner_id and unit.job_name == JURIST_JOB_NAME:
+                    owner = unit
+                    break
+        if self.design_jurist_ban_timer > 0:
+            self.design_jurist_ban_timer = 0.0
+            self.apply_stun(JURIST_BAN_STUN)
+            self.take_damage(
+                self.max_hp * JURIST_BAN_HP_RATIO,
+                source=owner,
+                damage_type="design_spell_jurist_ban",
+                game_state=game_state,
+            )
+            if game_state is not None:
+                game_state["beam_events"].append(BeamEvent(self.pos, self.pos + pygame.Vector2(0, -1) * 30.0, JURIST_HILITE_COLOR))
+        if self.design_jurist_stacks > 0:
+            burn = consumed * self.design_jurist_stacks * JURIST_BURN_PER_MP
+            self.take_damage(burn, source=owner, damage_type="design_spell_jurist_burn", game_state=game_state)
+            if game_state is not None:
+                spawn_attack_impact(game_state, self.pos, JURIST_COLOR, radius=13, thickness=2, burst_count=8)
+
+    def update_jurist(self, dt, game_state):
+        """141 蓝律巫祝：蓝律层数与禁蓝计时。"""
+        if self.design_jurist_timer > 0:
+            self.design_jurist_timer = max(0.0, self.design_jurist_timer - dt)
+            if self.design_jurist_timer == 0:
+                self.design_jurist_stacks = 0
+                self.design_jurist_owner_id = None
+        if self.design_jurist_ban_timer > 0:
+            self.design_jurist_ban_timer = max(0.0, self.design_jurist_ban_timer - dt)
+
     def update_conduit(self, dt, game_state):
         """140 蓝脉导体：溢流注入闪光计时。"""
         if self.design_conduit_glow > 0:
@@ -2618,6 +2672,11 @@ class Character:
             return
         if self.design_banished:
             return
+        # 141 蓝律巫祝【蓝律】：每层降低目标 MP 获取速度；【禁蓝】期间完全无法获得 MP
+        if self.design_jurist_ban_timer > 0:
+            return
+        if self.design_jurist_stacks > 0:
+            amount *= max(0.0, 1.0 - self.design_jurist_stacks * JURIST_MP_SLOW_PER_STACK)
         # 赤刃血姬【狂血二连】持续期间：不获得任何 MP 充能
         if self.job_name == CRIMSON_JOB_NAME and self.design_crimson_frenzy_timer > 0:
             return
@@ -4008,7 +4067,9 @@ class Character:
             if self.stun_timer > 0 and self.design_meta.get("skill_token") not in {"phase_shift", "sunfire_kagura"}:
                 return
             if cast_design_skill(self, game_state):
+                spent_mp = max(0.0, self.mp)
                 self.mp = 0.0
+                self.on_mp_spent(spent_mp, game_state)
                 self.apply_builder_self_interrupt()
                 self.apply_sanctuary_ally_shield(game_state)
                 add_design_effect(
@@ -5356,6 +5417,7 @@ class Character:
         self.update_volley(dt, game_state)
         self.update_aether(dt, game_state)
         self.update_conduit(dt, game_state)
+        self.update_jurist(dt, game_state)
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(0.0, self.design_dawn_shelter_timer - dt)
         self.update_soul_blade(dt, game_state)
@@ -5968,6 +6030,19 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
+        # 141 蓝律巫祝：蓝律层数（头顶紫色菱形）+ 禁蓝标记（紫色戒环）
+        if self.design_jurist_stacks > 0:
+            mark_y = center[1] - self.radius - 14
+            for index in range(self.design_jurist_stacks):
+                mark_x = center[0] - (JURIST_MAX_STACKS - 1) * 3 + index * 6
+                pygame.draw.polygon(
+                    surface,
+                    JURIST_HILITE_COLOR,
+                    [(mark_x, mark_y - 3), (mark_x + 3, mark_y), (mark_x, mark_y + 3), (mark_x - 3, mark_y)],
+                )
+        if self.design_jurist_ban_timer > 0:
+            pygame.draw.circle(surface, JURIST_HILITE_COLOR, center, round(self.radius + 11), 2)
+            pygame.draw.circle(surface, JURIST_COLOR, center, round(self.radius + 15), 1)
         # 140 蓝脉导体：溢流时分蓝辉光；常驻荧光蓝导环
         if self.job_name == CONDUIT_JOB_NAME:
             pygame.draw.circle(surface, CONDUIT_COLOR, center, round(self.radius + 8), 2)

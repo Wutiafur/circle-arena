@@ -3539,6 +3539,17 @@ def fire_design_basic_attack(attacker, target, game_state):
                 max_range=attacker.get_current_attack_range(),
                 on_hit=lambda proj, tgt, dealt, hgs: apply_design_hit_effects(attacker, tgt, hgs, False),
             )
+        elif role_num == 141:  # 141 蓝律巫祝：普攻命中挂【蓝律】
+            spawn_design_projectile(
+                attacker,
+                game_state,
+                direction,
+                damage,
+                attacker.get_design_damage_type("basic"),
+                JURIST_COLOR,
+                max_range=attacker.get_current_attack_range(),
+                on_hit=lambda proj, tgt, dealt, hgs: attacker.apply_jurist_stack(tgt, hgs),
+            )
         elif role_num == 110:  # 噬魂蝶母：常态蚀鳞粉 / 幻蝶形态双发幻蝶
             form_active = getattr(attacker, "design_soul_moth_form", False)
             if form_active:
@@ -3689,6 +3700,16 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+    elif token == "jurist_ban":
+        # 141 蓝律巫祝【断律裁决】：目标 3 秒内无法获得 MP；期间施法额外眩晕 1 秒并受 8% 最大生命伤害
+        ban_target = select_nearest_enemy(caster, game_state["characters"])
+        if ban_target is None:
+            return False
+        if isinstance(ban_target, Character):
+            ban_target.design_jurist_ban_timer = JURIST_BAN_DURATION
+            ban_target.design_jurist_owner_id = caster.owner_id
+        game_state["beam_events"].append(BeamEvent(caster.pos, ban_target.pos, JURIST_HILITE_COLOR))
+        spawn_attack_impact(game_state, ban_target.pos, JURIST_COLOR, radius=18, thickness=3, burst_count=14)
     elif token == "conduit_infuse":
         # 140 蓝脉导体【蓝脉灌注】：自身当前 MP 的 70% 平均 1:1 转给 MP 比例最低的 2 名队友
         infuse_allies = [
