@@ -401,6 +401,16 @@ class Character:
         self.design_jurist_owner_id = None
         # 通用：施法条件不满足时的重试冷却
         self.design_cast_retry_cooldown = 0.0
+        # 142 审判悬剑者【达摩克利斯之剑】：每名敌人整场一次
+        self.design_damocles_timer = 0.0
+        self.design_damocles_accum = 0.0
+        self.design_damocles_threshold = VERDICT_THRESHOLD
+        self.design_damocles_armed = False
+        self.design_damocles_failed = False
+        self.design_damocles_owner_id = None
+        # 142 主动【加速审判】的增伤窗口
+        self.design_verdict_target_id = None
+        self.design_verdict_timer = 0.0
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -1446,6 +1456,14 @@ class Character:
         return max(0.05, cooldown)
 
     def get_target_attack_bonus(self, target):
+        # 142 审判悬剑者【加速审判】：3 秒内对被审判目标伤害 +30%
+        if (
+            self.job_name == VERDICT_JOB_NAME
+            and self.design_verdict_timer > 0
+            and target is not None
+            and self.design_verdict_target_id == getattr(target, "id", None)
+        ):
+            return 1.0 + VERDICT_HASTE_DAMAGE_BONUS
         if self.job_name == "Bounty Hunter" and target is not None and target.owner_id == self.bounty_target_id:
             return 1.0 + BOUNTY_DAMAGE_BONUS
         if self.job_name == "DesignRole73_illuminator" and getattr(target, "job_name", None) == "DesignRole72_soul_eater":
@@ -1982,6 +2000,58 @@ class Character:
             self.take_damage(burn, source=owner, damage_type="design_spell_jurist_burn", game_state=game_state)
             if game_state is not None:
                 spawn_attack_impact(game_state, self.pos, JURIST_COLOR, radius=13, thickness=2, burst_count=8)
+
+    def arm_damocles(self, source_character, game_state=None):
+        """142 审判悬剑者：首次对某敌人造成伤害时，为其挂上达摩克利斯之剑（每名敌人整场一次）。"""
+        if self.design_damocles_armed or self.design_damocles_failed or self.design_damocles_timer > 0:
+            return
+        self.design_damocles_timer = VERDICT_WINDOW
+        self.design_damocles_accum = 0.0
+        self.design_damocles_threshold = VERDICT_THRESHOLD
+        self.design_damocles_owner_id = getattr(source_character, "owner_id", None)
+        if game_state is not None:
+            spawn_attack_impact(game_state, self.pos, VERDICT_HILITE_COLOR, radius=16, thickness=2, burst_count=10)
+
+    def trigger_damocles(self, game_state=None, source_character=None):
+        """142 审判悬剑者：阈值达成 → 落剑，造成 1888 真实伤害。"""
+        if self.design_damocles_timer <= 0:
+            return
+        self.design_damocles_armed = True
+        self.design_damocles_timer = 0.0
+        self.design_damocles_accum = 0.0
+        owner = source_character
+        if owner is None and game_state is not None and self.design_damocles_owner_id is not None:
+            for unit in game_state.get("characters", []):
+                if unit.alive and unit.owner_id == self.design_damocles_owner_id and unit.job_name == VERDICT_JOB_NAME:
+                    owner = unit
+                    break
+        if game_state is not None:
+            game_state["beam_events"].append(BeamEvent(self.pos + pygame.Vector2(0, -60), self.pos, VERDICT_HILITE_COLOR))
+            spawn_attack_impact(game_state, self.pos, VERDICT_COLOR, radius=26, thickness=4, burst_count=22)
+            game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.18)
+            game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 7.0)
+        self.take_damage(
+            VERDICT_SWORD_DAMAGE,
+            source=owner,
+            damage_type="true_verdict_damocles",
+            game_state=game_state,
+        )
+
+    def update_damocles(self, dt, game_state):
+        """142 审判悬剑者：悬剑 15 秒计时，超时则该敌人本场不再被标记。"""
+        if self.design_damocles_timer <= 0:
+            return
+        self.design_damocles_timer = max(0.0, self.design_damocles_timer - dt)
+        if self.design_damocles_timer == 0 and not self.design_damocles_armed:
+            self.design_damocles_failed = True
+            self.design_damocles_accum = 0.0
+
+    def update_verdict(self, dt, game_state):
+        """142 审判悬剑者：加速审判的增伤窗口计时。"""
+        if self.design_verdict_timer > 0:
+            self.design_verdict_timer = max(0.0, self.design_verdict_timer - dt)
+            if self.design_verdict_timer == 0:
+                self.design_verdict_target_id = None
 
     def update_jurist(self, dt, game_state):
         """141 蓝律巫祝：蓝律层数与禁蓝计时。"""
@@ -3254,6 +3324,15 @@ class Character:
                 self.design_aether_absorb_second += absorbed
                 damage -= absorbed
                 self.design_aether_regen_lock = AETHER_MP_REGEN_LOCK
+        # 142 审判悬剑者【达摩克利斯之剑】：标记 / 悬剑期间受伤 +10% / 累计阈值 / 落剑
+        if self.design_damocles_timer > 0:
+            damage *= VERDICT_MARK_VULN
+        if damage > 0 and source_character is not None and source_character.job_name == VERDICT_JOB_NAME:
+            self.arm_damocles(source_character, game_state)
+        if self.design_damocles_timer > 0 and damage > 0:
+            self.design_damocles_accum += damage
+            if self.design_damocles_accum >= self.design_damocles_threshold:
+                self.trigger_damocles(game_state, source_character)
         damage = max(0.0, damage)
         if self.is_sea_sage() and damage > 0:
             self.gain_mp(3.0, "sea_sage_damage_taken")
@@ -5426,6 +5505,8 @@ class Character:
         self.update_aether(dt, game_state)
         self.update_conduit(dt, game_state)
         self.update_jurist(dt, game_state)
+        self.update_damocles(dt, game_state)
+        self.update_verdict(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -6040,6 +6121,23 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
+        # 142 审判悬剑者：悬剑目标头顶的剑与阈值进度条
+        if self.design_damocles_timer > 0:
+            sword_y = center[1] - self.radius - 26
+            pygame.draw.line(surface, VERDICT_HILITE_COLOR, (center[0], sword_y - 8), (center[0], sword_y + 6), 2)
+            pygame.draw.polygon(
+                surface,
+                VERDICT_COLOR,
+                [(center[0] - 4, sword_y + 2), (center[0] + 4, sword_y + 2), (center[0], sword_y + 9)],
+            )
+            bar = pygame.Rect(center[0] - 16, sword_y + 12, 32, 4)
+            pygame.draw.rect(surface, (34, 32, 30), bar, border_radius=2)
+            progress = clamp(self.design_damocles_accum / max(1.0, self.design_damocles_threshold), 0.0, 1.0)
+            if progress > 0:
+                fill = bar.copy()
+                fill.width = max(1, int(bar.width * progress))
+                pygame.draw.rect(surface, VERDICT_HILITE_COLOR, fill, border_radius=2)
+            pygame.draw.rect(surface, VERDICT_COLOR, bar, 1, border_radius=2)
         # 141 蓝律巫祝：蓝律层数（头顶紫色菱形）+ 禁蓝标记（紫色戒环）
         if self.design_jurist_stacks > 0:
             mark_y = center[1] - self.radius - 14

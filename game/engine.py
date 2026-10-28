@@ -3700,6 +3700,28 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+    elif token == "accel_verdict":
+        # 142 审判悬剑者【加速审判】：悬剑剩余阈值 -30% 并自身对其 +30% 伤害；悬剑已用则保底 120 物理伤害
+        verdict_target = select_nearest_enemy(caster, game_state["characters"])
+        if verdict_target is None:
+            return False
+        if isinstance(verdict_target, Character) and verdict_target.design_damocles_timer > 0:
+            verdict_target.design_damocles_threshold = max(
+                VERDICT_THRESHOLD * VERDICT_THRESHOLD_RATIO,
+                verdict_target.design_damocles_threshold * VERDICT_THRESHOLD_RATIO,
+            )
+            caster.design_verdict_target_id = verdict_target.id
+            caster.design_verdict_timer = VERDICT_HASTE_DURATION
+            game_state["beam_events"].append(BeamEvent(caster.pos, verdict_target.pos, VERDICT_HILITE_COLOR))
+            spawn_attack_impact(game_state, verdict_target.pos, VERDICT_COLOR, radius=16, thickness=3, burst_count=12)
+        else:
+            verdict_target.take_damage(
+                VERDICT_FALLBACK_DAMAGE,
+                source=caster,
+                damage_type="design_physical_verdict_strike",
+                game_state=game_state,
+            )
+            spawn_attack_impact(game_state, verdict_target.pos, VERDICT_COLOR, radius=14, thickness=3, burst_count=10)
     elif token == "jurist_ban":
         # 141 蓝律巫祝【断律裁决】：目标 3 秒内无法获得 MP；期间施法额外眩晕 1 秒并受 8% 最大生命伤害
         ban_target = select_nearest_enemy(caster, game_state["characters"])
