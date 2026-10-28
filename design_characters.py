@@ -250,6 +250,7 @@ ROLE_CONFIG_OVERRIDES = {
     137: {"skill_token": "ironvow_taunt", "basic_damage_kind": "physical"},
     138: {"skill_token": "volley_barrage", "basic_damage_kind": "physical"},
     139: {"skill_token": "aether_drain", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 8.0},
+    140: {"skill_token": "conduit_infuse", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 14.0},
 }
 
 

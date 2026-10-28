@@ -392,6 +392,8 @@ class Character:
         self.design_aether_regen_lock = 0.0
         self.design_aether_absorb_second = 0.0
         self.design_aether_absorb_timer = 1.0
+        # 140 蓝脉导体：溢流注入的视觉效果计时
+        self.design_conduit_glow = 0.0
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -1007,6 +1009,9 @@ class Character:
         # 139 虚蓝咒士【枯竭回响】：MP 越空，法术伤害越高（空蓝 +40%）
         if self.job_name == AETHER_JOB_NAME:
             damage *= 1.0 + self.get_aether_gap_bonus()
+        # 140 蓝脉导体：充能型法器，普攻只有 60% 伤害
+        if self.job_name == CONDUIT_JOB_NAME:
+            damage *= CONDUIT_BASIC_DAMAGE_RATIO
         return max(1.0, damage)
 
     def get_current_melee_stun_duration(self):
@@ -1932,6 +1937,11 @@ class Character:
                     self.design_crimson_stack_idle = 0.0
                     break
 
+    def update_conduit(self, dt, game_state):
+        """140 蓝脉导体：溢流注入闪光计时。"""
+        if self.design_conduit_glow > 0:
+            self.design_conduit_glow = max(0.0, self.design_conduit_glow - dt)
+
     def get_aether_gap_bonus(self):
         """139 虚蓝咒士【枯竭回响】：MP 缺失比例 × 40%（空蓝 +40%）。"""
         if self.job_name != AETHER_JOB_NAME:
@@ -2617,6 +2627,25 @@ class Character:
         # 聚光使【贯穿激光】引导期间：不回复 MP（被动充能/激光滋人回蓝均被阻止）
         if self.job_name == LIGHTWEAVER_JOB_NAME and getattr(self, "design_ray_channel_timer", 0.0) > 0:
             return
+        # 140 蓝脉导体【溢流】：MP 已满时，溢出的充能以 60% 效率转给「MP 比例最低」的队友
+        if (
+            self.job_name == CONDUIT_JOB_NAME
+            and reason != "conduit_overflow"
+            and self.mp >= MAX_MP - 1e-6
+            and runtime._LIVE_GAME_STATE is not None
+        ):
+            allies = [
+                unit
+                for unit in runtime._LIVE_GAME_STATE.get("characters", [])
+                if unit.alive
+                and unit.owner_id == self.owner_id
+                and unit is not self
+                and unit.mp < MAX_MP - 1e-6
+            ]
+            if allies:
+                receiver = min(allies, key=lambda unit: (unit.mp / MAX_MP, (unit.pos - self.pos).length_squared()))
+                receiver.gain_mp(amount * CONDUIT_OVERFLOW_RATIO, "conduit_overflow")
+                self.design_conduit_glow = 0.25
         # 充能师被动【能量过载】：期间同队充能效率 +50%（每获得 1 点 MP 额外 +0.5）
         if getattr(self, "design_overload_timer", 0.0) > 0:
             amount *= CHARGE_OVERLOAD_MP_MULT
@@ -5326,6 +5355,7 @@ class Character:
         self.update_ironvow(dt, game_state)
         self.update_volley(dt, game_state)
         self.update_aether(dt, game_state)
+        self.update_conduit(dt, game_state)
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(0.0, self.design_dawn_shelter_timer - dt)
         self.update_soul_blade(dt, game_state)
@@ -5938,6 +5968,11 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
+        # 140 蓝脉导体：溢流时分蓝辉光；常驻荧光蓝导环
+        if self.job_name == CONDUIT_JOB_NAME:
+            pygame.draw.circle(surface, CONDUIT_COLOR, center, round(self.radius + 8), 2)
+            if self.design_conduit_glow > 0:
+                pygame.draw.circle(surface, CONDUIT_HILITE_COLOR, center, round(self.radius + 13), 2)
         # 139 虚蓝咒士：MP 护体（紫环随剩余 MP 收缩）+ 被倾泻目标的法抗削减标记
         if self.job_name == AETHER_JOB_NAME and self.mp > 0:
             mp_ratio = clamp(self.mp / max(1.0, MAX_MP), 0.0, 1.0)

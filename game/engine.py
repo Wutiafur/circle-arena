@@ -3689,6 +3689,26 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+    elif token == "conduit_infuse":
+        # 140 蓝脉导体【蓝脉灌注】：自身当前 MP 的 70% 平均 1:1 转给 MP 比例最低的 2 名队友
+        infuse_allies = [
+            unit
+            for unit in game_state.get("characters", [])
+            if unit.alive and unit.owner_id == caster.owner_id and unit is not caster
+        ]
+        if not infuse_allies or caster.mp <= 0:
+            return False
+        infuse_allies.sort(key=lambda unit: (unit.mp / MAX_MP, (unit.pos - caster.pos).length_squared()))
+        chosen = infuse_allies[:CONDUIT_INFUSE_TARGETS]
+        pool = caster.mp * CONDUIT_INFUSE_RATIO
+        share = pool / len(chosen)
+        caster.mp = max(0.0, caster.mp - pool)
+        caster.design_conduit_glow = 0.35
+        for ally in chosen:
+            ally.gain_mp(share, "conduit_infuse")
+            game_state["beam_events"].append(BeamEvent(caster.pos, ally.pos, CONDUIT_COLOR))
+            spawn_attack_impact(game_state, ally.pos, CONDUIT_HILITE_COLOR, radius=12, thickness=2, burst_count=8)
+        spawn_attack_impact(game_state, caster.pos, CONDUIT_COLOR, radius=16, thickness=2, burst_count=10)
     elif token == "aether_drain":
         # 139 虚蓝咒士【法力倾泻】：消耗全部 MP → (60 + MP×4) 法术伤害，并削减目标法抗 0.15（3 秒）
         drain_target = select_nearest_enemy(caster, game_state["characters"])
