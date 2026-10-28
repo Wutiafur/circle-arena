@@ -3330,7 +3330,13 @@ class Character:
         if damage > 0 and source_character is not None and source_character.job_name == VERDICT_JOB_NAME:
             self.arm_damocles(source_character, game_state)
         if self.design_damocles_timer > 0 and damage > 0:
-            self.design_damocles_accum += damage
+            # 悬剑持有者本人造成的伤害按 2 倍计入阈值，其余来源按 1 倍
+            from_bearer = (
+                source_character is not None
+                and source_character.job_name == VERDICT_JOB_NAME
+                and source_character.owner_id == self.design_damocles_owner_id
+            )
+            self.design_damocles_accum += damage * (VERDICT_SELF_ACCUM_MULT if from_bearer else 1.0)
             if self.design_damocles_accum >= self.design_damocles_threshold:
                 self.trigger_damocles(game_state, source_character)
         damage = max(0.0, damage)
