@@ -93,6 +93,7 @@ def create_game_state(player_count, timed_weapon_orb_drops_enabled=True):
         "global_starfall_timer": 0.0,
         "global_starfall_owner": None,
         "global_starfall_tick": 0.0,
+        "global_starfall_spawned": 0,
         "rain_splashes": [],
         "last_design_skill_token": None,
         "weapon_orbs": weapon_orbs,
@@ -167,35 +168,53 @@ def update_world_lists(game_state, dt):
         game_state["global_starfall_timer"] = max(0.0, game_state["global_starfall_timer"] - dt)
         game_state["global_starfall_tick"] += dt
         owner_id = game_state.get("global_starfall_owner")
-        while game_state["global_starfall_tick"] >= STARFALL_INTERVAL and game_state["global_starfall_timer"] > 0:
+        while (
+            game_state["global_starfall_tick"] >= STARFALL_INTERVAL
+            and game_state.get("global_starfall_spawned", 0) < STARFALL_TOTAL
+        ):
             game_state["global_starfall_tick"] -= STARFALL_INTERVAL
+            game_state["global_starfall_spawned"] = game_state.get("global_starfall_spawned", 0) + 1
             caster = next((c for c in game_state["characters"] if c.alive and c.owner_id == owner_id), None)
             enemies = [u for u in get_targetables(game_state) if u.alive and u.owner_id != owner_id]
             if not enemies:
                 continue
             marked = [u for u in enemies if getattr(u, "design_star_marks", 0) > 0]
-            anchor = random.choice(marked) if marked else random.choice(enemies)
-            landing = pygame.Vector2(anchor.pos) + pygame.Vector2(
-                random.uniform(-STARFALL_SCATTER, STARFALL_SCATTER),
-                random.uniform(-STARFALL_SCATTER, STARFALL_SCATTER),
-            )
+            # 30% 追击星标目标（保证威胁），70% 全场随机落点（营造漫天星陨）
+            if marked and random.random() < STARFALL_PURSUE_RATIO:
+                anchor = random.choice(marked)
+                landing = pygame.Vector2(anchor.pos) + pygame.Vector2(
+                    random.uniform(-STARFALL_SCATTER, STARFALL_SCATTER),
+                    random.uniform(-STARFALL_SCATTER, STARFALL_SCATTER),
+                )
+            else:
+                landing = pygame.Vector2(
+                    random.uniform(ARENA_RECT.left + 8, ARENA_RECT.right - 8),
+                    random.uniform(ARENA_RECT.top + 8, ARENA_RECT.bottom - 8),
+                )
             landing.x = clamp(landing.x, ARENA_RECT.left + 6, ARENA_RECT.right - 6)
             landing.y = clamp(landing.y, ARENA_RECT.top + 6, ARENA_RECT.bottom - 6)
             game_state["beam_events"].append(
                 BeamEvent(landing + pygame.Vector2(-46, -230), landing, STARFALL_HILITE_COLOR)
             )
             spawn_attack_impact(game_state, landing, STARFALL_COLOR, radius=STARFALL_RADIUS * 0.55, thickness=3, burst_count=12)
+            now = float(game_state.get("elapsed_time", 0.0))
             for victim in get_targetables(game_state):
                 if not victim.alive or victim.owner_id == owner_id:
                     continue
-                if (victim.pos - landing).length() <= STARFALL_RADIUS + getattr(victim, "radius", 0.0):
-                    marks = int(getattr(victim, "design_star_marks", 0))
-                    victim.take_damage(
-                        STARFALL_DAMAGE * (1.0 + marks * STAR_MARK_BONUS_PER_STACK),
-                        source=caster,
-                        damage_type="design_spell_starfall",
-                        game_state=game_state,
-                    )
+                if (victim.pos - landing).length() > STARFALL_RADIUS + getattr(victim, "radius", 0.0):
+                    continue
+                # 同一目标每 0.5 秒最多承受 1 颗流星（防止一坨流星瞬间秒杀）
+                last_hit = float(getattr(victim, "design_starfall_last_hit", -999.0))
+                if now - last_hit < STARFALL_HIT_INTERVAL:
+                    continue
+                victim.design_starfall_last_hit = now
+                marks = int(getattr(victim, "design_star_marks", 0))
+                victim.take_damage(
+                    STARFALL_DAMAGE * (1.0 + marks * STAR_MARK_BONUS_PER_STACK),
+                    source=caster,
+                    damage_type="design_spell_starfall",
+                    game_state=game_state,
+                )
         if game_state["global_starfall_timer"] == 0:
             caster = next((c for c in game_state["characters"] if c.alive and c.owner_id == owner_id), None)
             for victim in get_targetables(game_state):

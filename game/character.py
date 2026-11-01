@@ -423,6 +423,7 @@ class Character:
         self.design_star_marks = 0
         self.design_star_mark_timer = 0.0
         self.design_star_mark_owner_id = None
+        self.design_starfall_last_hit = -999.0
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0

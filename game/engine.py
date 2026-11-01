@@ -3727,6 +3727,7 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_starfall_timer"] = STARFALL_DURATION
         game_state["global_starfall_owner"] = caster.owner_id
         game_state["global_starfall_tick"] = 0.0
+        game_state["global_starfall_spawned"] = 0
         spawn_attack_impact(game_state, caster.pos, STARFALL_HILITE_COLOR, radius=26, thickness=3, burst_count=16)
     elif token == "rites_burst":
         # 143 不死葬仪者【葬仪震荡】：90 半径内每个敌人 30 真伤；每命中 1 人最大生命 +0.5%、获得 50 护盾
