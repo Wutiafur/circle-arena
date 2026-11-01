@@ -3550,6 +3550,17 @@ def fire_design_basic_attack(attacker, target, game_state):
                 max_range=attacker.get_current_attack_range(),
                 on_hit=lambda proj, tgt, dealt, hgs: apply_design_hit_effects(attacker, tgt, hgs, False),
             )
+        elif role_num == 144:  # 144 苍穹术士：普攻命中挂【星标】
+            spawn_design_projectile(
+                attacker,
+                game_state,
+                direction,
+                damage,
+                attacker.get_design_damage_type("basic"),
+                STARFALL_COLOR,
+                max_range=attacker.get_current_attack_range(),
+                on_hit=lambda proj, tgt, dealt, hgs: attacker.apply_star_mark(tgt, hgs),
+            )
         elif role_num == 141:  # 141 蓝律巫祝：普攻命中挂【蓝律】
             spawn_design_projectile(
                 attacker,
@@ -3711,6 +3722,12 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+    elif token == "starfall":
+        # 144 苍穹术士【星陨天穹】：全屏星陨 4 秒（每 0.5 秒一颗流星），结束时全场 120 法伤
+        game_state["global_starfall_timer"] = STARFALL_DURATION
+        game_state["global_starfall_owner"] = caster.owner_id
+        game_state["global_starfall_tick"] = 0.0
+        spawn_attack_impact(game_state, caster.pos, STARFALL_HILITE_COLOR, radius=26, thickness=3, burst_count=16)
     elif token == "rites_burst":
         # 143 不死葬仪者【葬仪震荡】：90 半径内每个敌人 30 真伤；每命中 1 人最大生命 +0.5%、获得 50 护盾
         burst_hits = 0

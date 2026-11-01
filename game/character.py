@@ -419,6 +419,10 @@ class Character:
         self.design_rites_true_bonus = 0.0
         self.design_rites_reduction = 0.0
         self.design_rites_invuln_timer = 0.0
+        # 144 苍穹术士：星标（挂给任意角色）
+        self.design_star_marks = 0
+        self.design_star_mark_timer = 0.0
+        self.design_star_mark_owner_id = None
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -2056,6 +2060,27 @@ class Character:
             damage_type="true_verdict_damocles",
             game_state=game_state,
         )
+
+    def apply_star_mark(self, target, game_state=None):
+        """144 苍穹术士【星标】：普攻命中挂 1 层（最多 3 层，6 秒刷新）。"""
+        if target is None or not getattr(target, "alive", False):
+            return
+        if not hasattr(target, "design_star_marks"):
+            return
+        target.design_star_marks = min(STAR_MARK_MAX, target.design_star_marks + 1)
+        target.design_star_mark_timer = STAR_MARK_DURATION
+        target.design_star_mark_owner_id = self.owner_id
+        if game_state is not None:
+            spawn_attack_impact(game_state, target.pos, STARFALL_HILITE_COLOR, radius=9, thickness=2, burst_count=4)
+
+    def update_star_mark(self, dt, game_state):
+        """144 苍穹术士：星标到期清空。"""
+        if self.design_star_mark_timer <= 0:
+            return
+        self.design_star_mark_timer = max(0.0, self.design_star_mark_timer - dt)
+        if self.design_star_mark_timer == 0:
+            self.design_star_marks = 0
+            self.design_star_mark_owner_id = None
 
     def revive_as_rites(self, game_state=None):
         """143 不死葬仪者：五次复活——最大生命减半、按新上限 70% 复活、清负面 + 1 秒无敌，
@@ -5600,6 +5625,7 @@ class Character:
         self.update_damocles(dt, game_state)
         self.update_verdict(dt, game_state)
         self.update_rites(dt, game_state)
+        self.update_star_mark(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -6214,6 +6240,17 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
+        # 144 苍穹术士：头顶星标（紫色小星，每层一颗）
+        if self.design_star_marks > 0:
+            star_y = center[1] - self.radius - 14
+            for index in range(self.design_star_marks):
+                star_x = center[0] - (STAR_MARK_MAX - 1) * 3 + index * 6
+                points = []
+                for step in range(8):
+                    angle = -math.pi / 2 + step * math.pi / 4
+                    radius_step = 4 if step % 2 == 0 else 1.6
+                    points.append((star_x + math.cos(angle) * radius_step, star_y + math.sin(angle) * radius_step))
+                pygame.draw.polygon(surface, STARFALL_HILITE_COLOR, points)
         # 143 不死葬仪者：头顶显示剩余复活次数（暗红小方块）与已解锁阶段
         if self.job_name == RESURGENT_JOB_NAME:
             pip_y = center[1] - self.radius - 14

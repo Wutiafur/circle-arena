@@ -89,6 +89,10 @@ def create_game_state(player_count, timed_weapon_orb_drops_enabled=True):
         "global_rain_timer": 0.0,
         "global_rain_owner": None,
         "global_rain_tick": 0.0,
+        # 144 苍穹术士【星陨天穹】全屏流星雨
+        "global_starfall_timer": 0.0,
+        "global_starfall_owner": None,
+        "global_starfall_tick": 0.0,
         "rain_splashes": [],
         "last_design_skill_token": None,
         "weapon_orbs": weapon_orbs,
@@ -157,6 +161,53 @@ def update_world_lists(game_state, dt):
         if game_state["global_rain_timer"] == 0:
             game_state["global_rain_owner"] = None
             game_state["rain_splashes"] = []
+
+    # 144 苍穹术士【星陨天穹】：每 0.5 秒落一颗流星（优先星标目标），结束时全场 120 法伤
+    if game_state.get("global_starfall_timer", 0.0) > 0:
+        game_state["global_starfall_timer"] = max(0.0, game_state["global_starfall_timer"] - dt)
+        game_state["global_starfall_tick"] += dt
+        owner_id = game_state.get("global_starfall_owner")
+        while game_state["global_starfall_tick"] >= STARFALL_INTERVAL and game_state["global_starfall_timer"] > 0:
+            game_state["global_starfall_tick"] -= STARFALL_INTERVAL
+            caster = next((c for c in game_state["characters"] if c.alive and c.owner_id == owner_id), None)
+            enemies = [u for u in get_targetables(game_state) if u.alive and u.owner_id != owner_id]
+            if not enemies:
+                continue
+            marked = [u for u in enemies if getattr(u, "design_star_marks", 0) > 0]
+            anchor = random.choice(marked) if marked else random.choice(enemies)
+            landing = pygame.Vector2(anchor.pos) + pygame.Vector2(
+                random.uniform(-STARFALL_SCATTER, STARFALL_SCATTER),
+                random.uniform(-STARFALL_SCATTER, STARFALL_SCATTER),
+            )
+            landing.x = clamp(landing.x, ARENA_RECT.left + 6, ARENA_RECT.right - 6)
+            landing.y = clamp(landing.y, ARENA_RECT.top + 6, ARENA_RECT.bottom - 6)
+            game_state["beam_events"].append(
+                BeamEvent(landing + pygame.Vector2(-46, -230), landing, STARFALL_HILITE_COLOR)
+            )
+            spawn_attack_impact(game_state, landing, STARFALL_COLOR, radius=STARFALL_RADIUS * 0.55, thickness=3, burst_count=12)
+            for victim in get_targetables(game_state):
+                if not victim.alive or victim.owner_id == owner_id:
+                    continue
+                if (victim.pos - landing).length() <= STARFALL_RADIUS + getattr(victim, "radius", 0.0):
+                    marks = int(getattr(victim, "design_star_marks", 0))
+                    victim.take_damage(
+                        STARFALL_DAMAGE * (1.0 + marks * STAR_MARK_BONUS_PER_STACK),
+                        source=caster,
+                        damage_type="design_spell_starfall",
+                        game_state=game_state,
+                    )
+        if game_state["global_starfall_timer"] == 0:
+            caster = next((c for c in game_state["characters"] if c.alive and c.owner_id == owner_id), None)
+            for victim in get_targetables(game_state):
+                if victim.alive and victim.owner_id != owner_id:
+                    victim.take_damage(
+                        STARFALL_FINAL_DAMAGE,
+                        source=caster,
+                        damage_type="design_spell_starfall_final",
+                        game_state=game_state,
+                    )
+            game_state["global_starfall_owner"] = None
+            game_state["global_starfall_tick"] = 0.0
 
     for damage_text in game_state["damage_texts"]:
         damage_text.update(dt)
@@ -276,6 +327,26 @@ def draw_world(surface, game_state, label_font):
             radius = 2.0 + splash_progress * 5.0
             pygame.draw.circle(surface, RAIN_SPLASH_COLOR, (round(splash["x"]), round(splash["y"])), max(1, round(radius)), max(1, round(1 + alpha * 2)))
             pygame.draw.circle(surface, (210, 232, 252), (round(splash["x"]), round(splash["y"])), max(1, round(radius * 0.3)))
+    # 144 苍穹术士【星陨天穹】：全屏变暗 + 闪烁星空（流星本体走 beam_events）
+    if game_state.get("global_starfall_timer", 0.0) > 0:
+        remaining = game_state["global_starfall_timer"]
+        progress = 1.0 - remaining / max(0.01, STARFALL_DURATION)
+        alpha = int(150 * max(0.0, min(1.0, min(progress * 4.0, remaining * 3.0))))
+        if alpha > 0:
+            overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+            overlay.fill((8, 10, 30, alpha))
+            surface.blit(overlay, (0, 0))
+        elapsed = STARFALL_DURATION - remaining
+        for index in range(STARFALL_STAR_COUNT):
+            star_x = ARENA_RECT.left + (((index * 73) % 997) / 997.0) * ARENA_RECT.width
+            star_y = ARENA_RECT.top + (((index * 151) % 991) / 991.0) * ARENA_RECT.height
+            twinkle = 0.5 + 0.5 * math.sin(elapsed * 5.0 + index * 1.7)
+            pygame.draw.circle(
+                surface,
+                STARFALL_HILITE_COLOR,
+                (round(star_x), round(star_y)),
+                1 + int(twinkle * 2),
+            )
     for character in game_state["characters"]:
         character.draw(surface, label_font)
     executioner_present = any(
