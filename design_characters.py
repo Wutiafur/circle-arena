@@ -253,6 +253,7 @@ ROLE_CONFIG_OVERRIDES = {
     140: {"skill_token": "conduit_infuse", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 14.0},
     141: {"skill_token": "jurist_ban", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 8.0},
     142: {"skill_token": "accel_verdict", "basic_damage_kind": "physical", "mp_mode": "passive", "mp_rate": 8.0},
+    143: {"skill_token": "rites_burst", "basic_damage_kind": "physical", "mp_mode": "passive", "mp_rate": 8.0},
 }
 
 

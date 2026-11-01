@@ -3451,6 +3451,17 @@ def fire_design_basic_attack(attacker, target, game_state):
                 if role_num == 133:
                     attacker.heal(dealt * CRIMSON_LIFESTEAL_RATIO)
                     spawn_damage_text(game_state, attacker, 0.0, text="+%d" % round(dealt * CRIMSON_LIFESTEAL_RATIO), color=CRIMSON_HILITE_COLOR)
+                # 143 不死葬仪者：第 3 次复活普攻吸血 15%、第 4 次复活普攻附带 30% 真伤
+                if role_num == 143:
+                    if getattr(attacker, "design_rites_lifesteal", 0.0) > 0:
+                        attacker.heal(dealt * attacker.design_rites_lifesteal)
+                    if getattr(attacker, "design_rites_true_bonus", 0.0) > 0:
+                        target.take_damage(
+                            damage * attacker.design_rites_true_bonus,
+                            source=attacker,
+                            damage_type="true_rites_true",
+                            game_state=game_state,
+                        )
                 # 勇者满级：每次命中额外造成 50% 普攻伤害的真实伤害
                 if hero_twice:
                     target.take_damage(damage * HERO_LEVEL10_TRUE_DAMAGE_RATIO, source=attacker, damage_type="true_hero_level10", game_state=game_state)
@@ -3700,6 +3711,23 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, CRIMSON_COLOR, radius=26, thickness=3, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+    elif token == "rites_burst":
+        # 143 不死葬仪者【葬仪震荡】：90 半径内每个敌人 30 真伤；每命中 1 人最大生命 +0.5%、获得 50 护盾
+        burst_hits = 0
+        for unit in get_targetables(game_state):
+            if not unit.alive or unit.owner_id == caster.owner_id:
+                continue
+            if (unit.pos - caster.pos).length() > RESURGENT_BURST_RADIUS + getattr(unit, "radius", 0.0):
+                continue
+            unit.take_damage(RESURGENT_BURST_DAMAGE, source=caster, damage_type="true_rites_burst", game_state=game_state)
+            burst_hits += 1
+            grow = caster.max_hp * RESURGENT_BURST_HP_RATIO
+            caster.max_hp += grow
+            caster.hp = min(caster.max_hp, caster.hp + grow)
+            caster.add_true_shield(RESURGENT_BURST_SHIELD)
+        spawn_attack_impact(game_state, caster.pos, RESURGENT_COLOR, radius=RESURGENT_BURST_RADIUS * 0.6 + 10, thickness=3, burst_count=16)
+        if burst_hits > 0:
+            spawn_attack_impact(game_state, caster.pos, (255, 214, 170), radius=RESURGENT_BURST_RADIUS * 0.35, thickness=2, burst_count=10)
     elif token == "accel_verdict":
         # 142 审判悬剑者【加速审判】：悬剑剩余阈值 -30% 并自身对其 +30% 伤害；悬剑已用则保底 120 物理伤害
         verdict_target = select_nearest_enemy(caster, game_state["characters"])

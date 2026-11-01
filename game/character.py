@@ -411,6 +411,14 @@ class Character:
         # 142 主动【加速审判】的增伤窗口
         self.design_verdict_target_id = None
         self.design_verdict_timer = 0.0
+        # 143 不死葬仪者：复活次数 / 阶梯强化 / 复活无敌
+        self.design_rites_revives = 0
+        self.design_rites_attack_bonus = 0.0
+        self.design_rites_haste = 0.0
+        self.design_rites_lifesteal = 0.0
+        self.design_rites_true_bonus = 0.0
+        self.design_rites_reduction = 0.0
+        self.design_rites_invuln_timer = 0.0
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -1029,6 +1037,9 @@ class Character:
         # 140 蓝脉导体：充能型法器，普攻只有 60% 伤害
         if self.job_name == CONDUIT_JOB_NAME:
             damage *= CONDUIT_BASIC_DAMAGE_RATIO
+        # 143 不死葬仪者：第 1 次复活后攻击力 +20%
+        if self.job_name == RESURGENT_JOB_NAME and self.design_rites_attack_bonus > 0:
+            damage *= 1.0 + self.design_rites_attack_bonus
         return max(1.0, damage)
 
     def get_current_melee_stun_duration(self):
@@ -1440,6 +1451,9 @@ class Character:
             multiplier /= 1.0 + WILD_BREW_HASTE
         if self.faction_bonus.get("attack_speed", 0.0) > 0:
             multiplier /= 1.0 + self.faction_bonus["attack_speed"]
+        # 143 不死葬仪者：第 2 次复活后攻速 +12%
+        if self.job_name == RESURGENT_JOB_NAME and self.design_rites_haste > 0:
+            multiplier /= 1.0 + self.design_rites_haste
         if self.attack_slow_timer > 0:
             multiplier *= 1.0 + ZASHIKI_WARDEN_AS_SLOW
         return max(0.05, multiplier)
@@ -2036,6 +2050,38 @@ class Character:
             damage_type="true_verdict_damocles",
             game_state=game_state,
         )
+
+    def revive_as_rites(self, game_state=None):
+        """143 不死葬仪者：五次复活——最大生命减半、按新上限 70% 复活、清负面 + 1 秒无敌，
+        并依次解锁永久强化（攻击 / 攻速 / 吸血 / 普攻真伤 / 受伤 -80%）。"""
+        self.design_rites_revives += 1
+        stage = self.design_rites_revives
+        self.max_hp = max(1.0, self.max_hp * RESURGENT_HP_HALVE)
+        self.hp = max(1.0, self.max_hp * RESURGENT_REVIVE_HP_RATIO)
+        self.alive = True
+        self.clear_negative_states()
+        self.design_rites_invuln_timer = RESURGENT_REVIVE_INVULN
+        if stage == 1:
+            self.design_rites_attack_bonus = RESURGENT_ATK_BONUS
+        elif stage == 2:
+            self.design_rites_haste = RESURGENT_HASTE
+        elif stage == 3:
+            self.design_rites_lifesteal = RESURGENT_LIFESTEAL
+        elif stage == 4:
+            self.design_rites_true_bonus = RESURGENT_TRUE_BONUS
+        elif stage >= 5:
+            self.design_rites_reduction = RESURGENT_LAST_REDUCTION
+        if game_state is not None:
+            game_state["beam_events"].append(BeamEvent(self.pos + pygame.Vector2(0, -50), self.pos, RESURGENT_COLOR))
+            spawn_attack_impact(game_state, self.pos, RESURGENT_COLOR, radius=30, thickness=4, burst_count=22)
+            spawn_damage_text(game_state, self, 0.0, text=f"葬仪 {stage}", color=RESURGENT_COLOR)
+            game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.16)
+            game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 6.0)
+
+    def update_rites(self, dt, game_state):
+        """143 不死葬仪者：复活无敌计时。"""
+        if self.design_rites_invuln_timer > 0:
+            self.design_rites_invuln_timer = max(0.0, self.design_rites_invuln_timer - dt)
 
     def update_damocles(self, dt, game_state):
         """142 审判悬剑者：悬剑 15 秒计时，超时则该敌人本场不再被标记。"""
@@ -3085,6 +3131,9 @@ class Character:
                 return 0.0
             if self.sunfire_evasion_timer > 0 and random.random() < SUNFIRE_EVADE_CHANCE:
                 return 0.0
+        # 143 不死葬仪者：复活后 1 秒无敌
+        if self.design_rites_invuln_timer > 0:
+            return 0.0
         # 133 赤刃血姬【狂血二连】：75% 物理闪避（仅物理伤害；法术/真伤照常承受）
         if (
             self.job_name == CRIMSON_JOB_NAME
@@ -3167,6 +3216,9 @@ class Character:
             damage *= 1.0 - GLADIATOR_DAMAGE_REDUCTION
         if self.design_damage_reduction > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - self.design_damage_reduction)
+        # 143 不死葬仪者：第 5 次复活后受到伤害 -80%
+        if self.design_rites_reduction > 0 and not is_true_damage:
+            damage *= max(0.0, 1.0 - self.design_rites_reduction)
         # 134 曦光祭司【曦光祝祷】：受疗友方 3 秒内受到伤害 -10%
         if self.design_dawn_shelter_timer > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - RAINMENDER_SHELTER_RATIO)
@@ -3572,6 +3624,9 @@ class Character:
                 self.bloodwraith_shield_timer = 0.0
                 self.bloodwraith_shield_hp = 0.0
                 self.hp = self.max_hp
+                return damage
+            if self.job_name == RESURGENT_JOB_NAME and self.design_rites_revives < RESURGENT_MAX_REVIVES:
+                self.revive_as_rites(game_state)
                 return damage
             self.hp = 0
             self.alive = False
@@ -5513,6 +5568,7 @@ class Character:
         self.update_jurist(dt, game_state)
         self.update_damocles(dt, game_state)
         self.update_verdict(dt, game_state)
+        self.update_rites(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -6127,6 +6183,22 @@ class Character:
             for i in range(3):
                 pygame.draw.circle(surface, (238, 200, 90), (center[0], round(flame_y + i * 3)), 5 - i)
                 pygame.draw.circle(surface, (120, 60, 20), (center[0], round(flame_y + i * 3)), 5 - i, 1)
+        # 143 不死葬仪者：头顶显示剩余复活次数（暗红小方块）与已解锁阶段
+        if self.job_name == RESURGENT_JOB_NAME:
+            pip_y = center[1] - self.radius - 14
+            for index in range(RESURGENT_MAX_REVIVES):
+                pip_x = center[0] - (RESURGENT_MAX_REVIVES - 1) * 3 + index * 6
+                rect = pygame.Rect(0, 0, 5, 5)
+                rect.center = (pip_x, pip_y)
+                if index < self.design_rites_revives:
+                    pygame.draw.rect(surface, RESURGENT_COLOR, rect, border_radius=1)
+                else:
+                    pygame.draw.rect(surface, (232, 224, 214), rect, border_radius=1)
+                pygame.draw.rect(surface, (40, 32, 30), rect, 1, border_radius=1)
+            if self.design_rites_reduction > 0:
+                pygame.draw.circle(surface, (255, 170, 120), center, round(self.radius + 9), 2)
+            elif self.design_rites_revives > 0 and self.design_rites_invuln_timer > 0:
+                pygame.draw.circle(surface, (255, 226, 190), center, round(self.radius + 12), 2)
         # 142 审判悬剑者：悬剑目标头顶的剑与阈值进度条
         if self.design_damocles_timer > 0:
             sword_y = center[1] - self.radius - 26
