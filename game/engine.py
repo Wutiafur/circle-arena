@@ -4463,11 +4463,15 @@ def cast_design_skill(caster, game_state, token=None):
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None and target.alive:
             target_mp = max(0.0, float(getattr(target, "mp", 0.0)))
-            # 能量强夺：削减 15% 当前 MP + 12 法伤；转化 5% 目标当前 MP 存入 stash，
-            # 待 cast_skill 技能消耗(mp=0)后在下一帧 update 注入自身，避免被归零抹掉
+            # 能量强夺：削减 30% 当前 MP，并造成（40 + 目标最大生命 1%）法术伤害；
+            # 转化 12% 目标当前 MP 存入 stash，待 cast_skill 消耗后下一帧注入自身
             target.mp = max(0.0, target_mp - target_mp * CHARGE_DRAIN_MP_RATIO)
             caster.design_drain_stash = getattr(caster, "design_drain_stash", 0.0) + target_mp * CHARGE_DRAIN_SELF_MP_RATIO
-            target.take_damage(CHARGE_DRAIN_DAMAGE, source=caster, damage_type="design_spell_charge_drain", game_state=game_state)
+            drain_damage = CHARGE_DRAIN_DAMAGE + getattr(target, "max_hp", 0.0) * CHARGE_DRAIN_HP_RATIO
+            if target_mp <= 0.0:
+                # 目标没有可夺取的 MP（不靠蓝的角色）→ 额外造成 3% 最大生命法伤
+                drain_damage += getattr(target, "max_hp", 0.0) * CHARGE_DRAIN_NO_MP_HP_RATIO
+            target.take_damage(drain_damage, source=caster, damage_type="design_spell_charge_drain", game_state=game_state)
             game_state["beam_events"].append(BeamEvent(caster.pos, target.pos, CHARGE_GOLD))
             spawn_attack_impact(game_state, target.pos, CHARGE_GOLD, radius=13, thickness=3, burst_count=10)
             # 吸能流光：0.4 秒金色光点从目标飞向充能师

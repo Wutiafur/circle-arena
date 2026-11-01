@@ -1040,6 +1040,9 @@ class Character:
         # 143 不死葬仪者：第 1 次复活后攻击力 +20%
         if self.job_name == RESURGENT_JOB_NAME and self.design_rites_attack_bonus > 0:
             damage *= 1.0 + self.design_rites_attack_bonus
+        # 127 充能师【能量过载】：激活期间自身法术伤害 +20%
+        if self.job_name == CHARGE_MASTER_JOB_NAME and self.design_overload_timer > 0:
+            damage *= 1.0 + CHARGE_OVERLOAD_SELF_DAMAGE_BONUS
         return max(1.0, damage)
 
     def get_current_melee_stun_duration(self):
@@ -1903,9 +1906,12 @@ class Character:
         self.design_overload_tick -= dt
         if self.design_overload_tick <= 0:
             self.design_overload_tick += CHARGE_OVERLOAD_INTERVAL
-            for ally in game_state.get("characters", []):
-                if ally.alive and ally.owner_id == self.owner_id:
-                    ally.design_overload_timer = max(getattr(ally, "design_overload_timer", 0.0), CHARGE_OVERLOAD_DURATION)
+            allies = [ally for ally in game_state.get("characters", []) if ally.alive and ally.owner_id == self.owner_id]
+            # 激活瞬间先给一次 MP 注入（此时还没挂上过载，避免被 +80% 效率放大）
+            for ally in allies:
+                ally.gain_mp(CHARGE_OVERLOAD_BURST_MP, "charge_overload_burst")
+            for ally in allies:
+                ally.design_overload_timer = max(getattr(ally, "design_overload_timer", 0.0), CHARGE_OVERLOAD_DURATION)
 
     def update_hammerman(self, dt, game_state):
         """钉锤工：钉子施加/漆黑加护计时/保存转换/保存神域。”
@@ -2823,9 +2829,31 @@ class Character:
                 receiver = min(allies, key=lambda unit: (unit.mp / MAX_MP, (unit.pos - self.pos).length_squared()))
                 receiver.gain_mp(amount * CONDUIT_OVERFLOW_RATIO, "conduit_overflow")
                 self.design_conduit_glow = 0.25
-        # 充能师被动【能量过载】：期间同队充能效率 +50%（每获得 1 点 MP 额外 +0.5）
+        # 充能师被动【能量过载】：期间同队充能效率 +80%（每获得 1 点 MP 额外 +0.8）
         if getattr(self, "design_overload_timer", 0.0) > 0:
             amount *= CHARGE_OVERLOAD_MP_MULT
+        # 127 充能师【电容回流】：自身 MP 已满时，之后获得的 MP 100% 转给最缺蓝的队友
+        if (
+            self.job_name == CHARGE_MASTER_JOB_NAME
+            and reason != "charge_overflow"
+            and self.mp >= MAX_MP - 1e-6
+            and runtime._LIVE_GAME_STATE is not None
+        ):
+            overflow_allies = [
+                unit
+                for unit in runtime._LIVE_GAME_STATE.get("characters", [])
+                if unit.alive
+                and unit.owner_id == self.owner_id
+                and unit is not self
+                and unit.mp < MAX_MP - 1e-6
+            ]
+            if overflow_allies:
+                receiver = min(
+                    overflow_allies,
+                    key=lambda unit: (unit.mp / MAX_MP, (unit.pos - self.pos).length_squared()),
+                )
+                receiver.gain_mp(amount, "charge_overflow")
+                return
         self.mp = clamp(self.mp + amount, 0.0, MAX_MP)
 
     def apply_slow(self, amount, duration):
@@ -3219,6 +3247,9 @@ class Character:
         # 143 不死葬仪者：第 5 次复活后受到伤害 -80%
         if self.design_rites_reduction > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - self.design_rites_reduction)
+        # 127 充能师【能量过载】：激活期间自身受伤 -10%
+        if self.job_name == CHARGE_MASTER_JOB_NAME and self.design_overload_timer > 0 and not is_true_damage:
+            damage *= max(0.0, 1.0 - CHARGE_OVERLOAD_SELF_REDUCTION)
         # 134 曦光祭司【曦光祝祷】：受疗友方 3 秒内受到伤害 -10%
         if self.design_dawn_shelter_timer > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - RAINMENDER_SHELTER_RATIO)
