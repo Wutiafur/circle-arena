@@ -50,6 +50,12 @@ def draw_ui(surface, title_font, small_font, game_state):
     alive_label = small_font.render(f"存活 {len(alive_characters)}/{len(game_state.get('battle_participants', []))}", True, (110, 190, 140))
     surface.blit(alive_label, alive_label.get_rect(topright=(header_rect.right - 16, header_rect.top + 13)))
 
+    # 终局坍缩提示：开战后 60 秒起安全圈收缩
+    safe_radius = game_state.get("arena_safe_radius")
+    if safe_radius is not None and safe_radius < SHRINK_INITIAL_RADIUS - 0.5:
+        shrink_label = small_font.render("终局坍缩 · 撤入安全圈", True, SHRINK_HILITE_COLOR)
+        surface.blit(shrink_label, (header_rect.left + 470, header_rect.top + 13))
+
     if game_state["winner_text"]:
         banner = title_font.render(game_state["winner_text"], True, BORDER_COLOR)
         banner_rect = banner.get_rect(center=(SCREEN_WIDTH // 2, 64))
@@ -97,6 +103,10 @@ def create_game_state(player_count, timed_weapon_orb_drops_enabled=True):
         # 145 断界剑豪【十方断界】刀痕光带 + 起手全屏冷光
         "global_riftblade_segments": [],
         "global_riftblade_flash": 0.0,
+        # 终局坍缩：安全圈半径 / 圈外伤害结算计时
+        "arena_safe_radius": SHRINK_INITIAL_RADIUS,
+        "shrink_tick": 0.0,
+        "shrink_overtime": 0.0,
         "rain_splashes": [],
         "last_design_skill_token": None,
         "weapon_orbs": weapon_orbs,
@@ -239,6 +249,26 @@ def update_world_lists(game_state, dt):
         game_state["global_riftblade_segments"] = [segment for segment in segments if segment["life"] > 0]
     if game_state.get("global_riftblade_flash", 0.0) > 0:
         game_state["global_riftblade_flash"] = max(0.0, game_state["global_riftblade_flash"] - dt)
+
+    # 终局坍缩：开战 60 秒后安全圈收缩，圈外角色持续受到递增的真实伤害
+    battle_elapsed = float(game_state.get("elapsed_time", 0.0))
+    if battle_elapsed >= SHRINK_START_TIME:
+        safe_radius = float(game_state.get("arena_safe_radius", SHRINK_INITIAL_RADIUS))
+        safe_radius = max(SHRINK_MIN_RADIUS, safe_radius - SHRINK_SPEED * dt)
+        game_state["arena_safe_radius"] = safe_radius
+        overtime = battle_elapsed - SHRINK_START_TIME
+        game_state["shrink_overtime"] = overtime
+        game_state["shrink_tick"] = game_state.get("shrink_tick", 0.0) + dt
+        center = pygame.Vector2(ARENA_RECT.center)
+        while game_state["shrink_tick"] >= SHRINK_TICK:
+            game_state["shrink_tick"] -= SHRINK_TICK
+            tick_damage = (SHRINK_DAMAGE_BASE + SHRINK_DAMAGE_RAMP * overtime) * SHRINK_TICK
+            for unit in game_state.get("characters", []):
+                if not unit.alive:
+                    continue
+                if (unit.pos - center).length() <= safe_radius + getattr(unit, "radius", 0.0):
+                    continue
+                unit.take_damage(tick_damage, source=None, damage_type="true_shrink_collapse", game_state=game_state)
 
     for damage_text in game_state["damage_texts"]:
         damage_text.update(dt)
@@ -405,6 +435,17 @@ def draw_world(surface, game_state, label_font):
         surface.blit(rift_overlay, (0, 0))
     for character in game_state["characters"]:
         character.draw(surface, label_font)
+    # 终局坍缩：安全圈外的危险区域压暗 + 收缩边界脉动
+    shrink_radius = game_state.get("arena_safe_radius")
+    if shrink_radius is not None and shrink_radius < SHRINK_INITIAL_RADIUS - 0.5:
+        shrink_center = ARENA_RECT.center
+        shrink_overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        shrink_overlay.fill((248, 92, 64, SHRINK_OUTSIDE_ALPHA))
+        pygame.draw.circle(shrink_overlay, (0, 0, 0, 0), shrink_center, int(shrink_radius))
+        surface.blit(shrink_overlay, (0, 0))
+        shrink_pulse = 0.5 + 0.5 * math.sin(float(game_state.get("elapsed_time", 0.0)) * 6.0)
+        pygame.draw.circle(surface, SHRINK_COLOR, shrink_center, int(shrink_radius), 3)
+        pygame.draw.circle(surface, SHRINK_HILITE_COLOR, shrink_center, int(shrink_radius) + 4 + int(shrink_pulse * 3), 1)
     # 145 断界剑豪：起手全屏冷光闪一帧（无震屏）
     rift_flash = game_state.get("global_riftblade_flash", 0.0)
     if rift_flash > 0:
