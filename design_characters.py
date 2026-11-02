@@ -394,8 +394,18 @@ def parse_mp_profile(text):
 
 
 def parse_skill_block(text):
-    skill_names = re.findall(r"\*\*([^*]+)\*\*", text)
-    skill_name = skill_names[-1].strip() if skill_names else "技能"
+    """技能名 = 第一个「主动-xxx」加粗；无则第一个「技能-xxx」；再无可取第一个加粗。
+
+    历史坑：旧实现取「最后一个加粗」，导致 110/111/115/128 这类在描述里额外加粗
+    （形态技能、状态名、补充说明）的角色技能名被解析成整句说明。
+    """
+    skill_names = [name.strip() for name in re.findall(r"\*\*([^*]+)\*\*", text)]
+    skill_name = "技能"
+    if skill_names:
+        primary = next((name for name in skill_names if name.startswith("主动")), None)
+        if primary is None:
+            primary = next((name for name in skill_names if name.startswith("技能")), None)
+        skill_name = primary or skill_names[0]
     description = re.sub(r"\*\*([^*]+)\*\*：?", r"\1：", text).strip()
     description = re.sub(r"^\-\s*", "", description)
     return skill_name, description
