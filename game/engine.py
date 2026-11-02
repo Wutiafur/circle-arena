@@ -3443,6 +3443,15 @@ def fire_design_basic_attack(attacker, target, game_state):
                     CRIMSON_COLOR,
                 )
             )
+        if role_num == 145:
+            # 145 断界剑豪：断界斩为双弧冷色刀光
+            game_state["melee_effects"].append(
+                MeleeSwingEffect(
+                    attacker.pos + direction.rotate(-16.0) * (attacker.radius + 2),
+                    attacker.pos + direction.rotate(-16.0) * (attacker.get_current_attack_range() + 12),
+                    RIFTBLADE_HILITE_COLOR,
+                )
+            )
         for _ in hit_steps:
             dealt = target.take_damage(damage, source=attacker, damage_type=attacker.get_design_damage_type("basic_melee"), game_state=game_state)
             if dealt > 0:
@@ -3451,6 +3460,9 @@ def fire_design_basic_attack(attacker, target, game_state):
                 if role_num == 133:
                     attacker.heal(dealt * CRIMSON_LIFESTEAL_RATIO)
                     spawn_damage_text(game_state, attacker, 0.0, text="+%d" % round(dealt * CRIMSON_LIFESTEAL_RATIO), color=CRIMSON_HILITE_COLOR)
+                # 145 断界剑豪【刃痕】：普攻命中叠 1 层（最多 5 层）
+                if role_num == 145:
+                    attacker.apply_rift_mark(target, game_state)
                 # 143 不死葬仪者：第 3 次复活普攻吸血 15%、第 4 次复活普攻附带 30% 真伤
                 if role_num == 143:
                     if getattr(attacker, "design_rites_lifesteal", 0.0) > 0:
@@ -3729,6 +3741,12 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_starfall_tick"] = 0.0
         game_state["global_starfall_spawned"] = 0
         spawn_attack_impact(game_state, caster.pos, STARFALL_HILITE_COLOR, radius=26, thickness=3, burst_count=16)
+    elif token == "tenfold_rift":
+        # 145 断界剑豪【十方断界】：1.2 秒内瞬斩全场最多 8 名敌人（优先刃痕层数最多者），
+        # 每刀留下一条刀痕，结束时所有刀痕同时炸裂；无敌人则不消耗充能
+        if not caster.begin_riftblade(game_state, enemies):
+            return False
+        return True
     elif token == "rites_burst":
         # 143 不死葬仪者【葬仪震荡】：90 半径内每个敌人 30 真伤；每命中 1 人最大生命 +0.5%、获得 50 护盾
         burst_hits = 0
@@ -5215,5 +5233,5 @@ class Decoy(_TargetableProps):
         pygame.draw.polygon(surface, BORDER_COLOR, points, 1)
 
 
-ROTATABLE_SHAPES = {"triangle", "triangle_down", "half_circle", "crescent", "arrow", "chevron", "hammer", "long_blade", "squad_flag", "sparrow_feather", "raikiri_blade", "shiro_fox", "zashiki_lantern"}
+ROTATABLE_SHAPES = {"triangle", "triangle_down", "half_circle", "crescent", "arrow", "chevron", "hammer", "long_blade", "squad_flag", "sparrow_feather", "raikiri_blade", "shiro_fox", "zashiki_lantern", "star4"}
 

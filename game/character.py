@@ -424,6 +424,17 @@ class Character:
         self.design_star_mark_timer = 0.0
         self.design_star_mark_owner_id = None
         self.design_starfall_last_hit = -999.0
+        # 145 断界剑豪：刃痕（挂给任意角色）/ 十方断界瞬斩状态机
+        self.design_rift_marks = 0
+        self.design_rift_mark_timer = 0.0
+        self.design_rift_mark_owner_id = None
+        self.design_rift_explode_hits = 0
+        self.design_rift_timer = 0.0
+        self.design_rift_step = 0.0
+        self.design_rift_strikes = 0
+        self.design_rift_queue = []
+        self.design_rift_origin = None
+        self.design_rift_segments = []
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -2083,6 +2094,152 @@ class Character:
             self.design_star_marks = 0
             self.design_star_mark_owner_id = None
 
+    def apply_rift_mark(self, target, game_state=None):
+        """145 断界剑豪【刃痕】：普攻命中叠 1 层（最多 5 层，5 秒刷新）。"""
+        if target is None or not getattr(target, "alive", False):
+            return
+        if not hasattr(target, "design_rift_marks"):
+            return
+        target.design_rift_marks = min(RIFTBLADE_MARK_MAX, int(target.design_rift_marks) + 1)
+        target.design_rift_mark_timer = RIFTBLADE_MARK_DURATION
+        target.design_rift_mark_owner_id = self.owner_id
+        if game_state is not None:
+            spawn_attack_impact(game_state, target.pos, RIFTBLADE_HILITE_COLOR, radius=8, thickness=2, burst_count=4)
+
+    def update_rift_mark(self, dt, game_state):
+        """145 断界剑豪：刃痕到期清空。"""
+        if self.design_rift_mark_timer <= 0:
+            return
+        self.design_rift_mark_timer = max(0.0, self.design_rift_mark_timer - dt)
+        if self.design_rift_mark_timer == 0:
+            self.design_rift_marks = 0
+            self.design_rift_mark_owner_id = None
+
+    def begin_riftblade(self, game_state, candidates=None):
+        """145 断界剑豪【十方断界】：排定瞬斩名单（优先刃痕层数最多者，其次最近）。"""
+        pool = []
+        for unit in candidates or []:
+            if not isinstance(unit, Character) or not unit.alive:
+                continue
+            if unit.owner_id == self.owner_id:
+                continue
+            pool.append(unit)
+        pool.sort(key=lambda unit: (-int(getattr(unit, "design_rift_marks", 0)), (unit.pos - self.pos).length_squared()))
+        self.design_rift_queue = [unit.id for unit in pool[:RIFTBLADE_STRIKE_COUNT]]
+        self.design_rift_segments = []
+        self.design_rift_step = 0.0
+        self.design_rift_strikes = 0
+        if not self.design_rift_queue:
+            self.design_rift_timer = 0.0
+            self.design_rift_origin = None
+            return False
+        self.design_rift_timer = RIFTBLADE_STRIKE_DURATION
+        self.design_rift_origin = pygame.Vector2(self.pos)
+        for unit in get_targetables(game_state):
+            if isinstance(unit, Character):
+                unit.design_rift_explode_hits = 0
+        game_state["global_riftblade_flash"] = RIFTBLADE_FLASH_DURATION
+        spawn_attack_impact(game_state, self.pos, RIFTBLADE_HILITE_COLOR, radius=28, thickness=3, burst_count=18)
+        return True
+
+    def update_riftblade(self, dt, game_state):
+        """145 断界剑豪：十方断界逐段瞬斩推进，末尾刀痕同时炸裂。"""
+        if self.design_rift_timer <= 0 and not self.design_rift_queue:
+            return
+        if game_state is None:
+            return
+        self.design_rift_timer = max(0.0, self.design_rift_timer - dt)
+        self.design_rift_step += dt
+        while self.design_rift_step >= RIFTBLADE_STRIKE_INTERVAL and self.design_rift_queue:
+            self.design_rift_step -= RIFTBLADE_STRIKE_INTERVAL
+            self._riftblade_strike(game_state)
+        if self.design_rift_timer <= 0 or not self.design_rift_queue:
+            self._riftblade_finish(game_state)
+
+    def _riftblade_strike(self, game_state):
+        target = None
+        while self.design_rift_queue:
+            target_id = self.design_rift_queue.pop(0)
+            target = next((unit for unit in game_state.get("characters", []) if unit.alive and unit.id == target_id), None)
+            if target is not None:
+                break
+        if target is None:
+            return
+        start_pos = pygame.Vector2(self.pos)
+        approach = self.pos - target.pos
+        if approach.length_squared() == 0:
+            approach = random_unit_vector()
+        approach = approach.normalize()
+        stand_pos = target.pos + approach * (target.radius + self.radius + 10.0)
+        stand_pos.x = clamp(stand_pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+        stand_pos.y = clamp(stand_pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+        self.pos = pygame.Vector2(stand_pos)
+        self.update_rect()
+        if (stand_pos - start_pos).length_squared() > 0:
+            self.recent_move_dir = (stand_pos - start_pos).normalize()
+        marks = min(RIFTBLADE_MARK_MAX, int(getattr(target, "design_rift_marks", 0)))
+        strike_damage = RIFTBLADE_STRIKE_BASE + self.get_current_basic_damage() * RIFTBLADE_STRIKE_ATTACK_RATIO
+        target.take_damage(strike_damage, source=self, damage_type="design_physical_riftblade_slash", game_state=game_state)
+        if marks > 0:
+            target.design_rift_marks = 0
+            target.design_rift_mark_timer = 0.0
+            target.take_damage(marks * RIFTBLADE_MARK_TRUE_PER, source=self, damage_type="true_riftblade_mark", game_state=game_state)
+            spawn_damage_text(game_state, target, 0.0, text="刃痕%d" % marks, color=RIFTBLADE_HILITE_COLOR)
+        segment = {
+            "start": start_pos,
+            "end": pygame.Vector2(stand_pos),
+            "life": RIFTBLADE_TRAIL_LIFETIME,
+            "total": RIFTBLADE_TRAIL_LIFETIME,
+            "exploded": False,
+        }
+        game_state.setdefault("global_riftblade_segments", []).append(segment)
+        self.design_rift_segments.append(segment)
+        self.design_rift_strikes += 1
+        # 刀光弧：在落点朝目标挥出一记标准近战弧
+        strike_dir = target.pos - stand_pos
+        if strike_dir.length_squared() == 0:
+            strike_dir = random_unit_vector()
+        strike_dir = strike_dir.normalize()
+        game_state["melee_effects"].append(
+            MeleeSwingEffect(
+                stand_pos + strike_dir * (self.radius + 2),
+                stand_pos + strike_dir * (self.get_current_attack_range() + 10),
+                RIFTBLADE_HILITE_COLOR,
+            )
+        )
+        spawn_attack_impact(game_state, target.pos, RIFTBLADE_COLOR, radius=16, thickness=3, burst_count=10)
+
+    def _riftblade_finish(self, game_state):
+        """所有刀痕同时炸裂：每条 45 物理伤害，同一敌人被多条命中时每条递减 15%。"""
+        segments = [segment for segment in self.design_rift_segments if not segment.get("exploded")]
+        hit_counts = {}
+        for segment in segments:
+            segment["exploded"] = True
+            segment["life"] = min(segment["life"], 0.55)
+            segment["total"] = max(0.01, segment["life"])
+            for victim in get_targetables(game_state):
+                if not victim.alive or victim.owner_id == self.owner_id:
+                    continue
+                if distance_point_to_segment(victim.pos, segment["start"], segment["end"]) > RIFTBLADE_EXPLODE_RADIUS + getattr(victim, "radius", 0.0):
+                    continue
+                hits = hit_counts.get(id(victim), 0)
+                hit_counts[id(victim)] = hits + 1
+                victim.take_damage(
+                    RIFTBLADE_EXPLODE_DAMAGE * (RIFTBLADE_EXPLODE_DECAY ** hits),
+                    source=self,
+                    damage_type="design_physical_riftblade_burst",
+                    game_state=game_state,
+                )
+            spawn_attack_impact(game_state, (segment["start"] + segment["end"]) * 0.5, RIFTBLADE_HILITE_COLOR, radius=24, thickness=2, burst_count=12)
+        if self.design_rift_origin is not None and self.alive:
+            self.pos = pygame.Vector2(self.design_rift_origin)
+            self.update_rect()
+        self.design_rift_origin = None
+        self.design_rift_segments = []
+        self.design_rift_queue = []
+        self.design_rift_timer = 0.0
+        self.design_rift_step = 0.0
+
     def revive_as_rites(self, game_state=None):
         """143 不死葬仪者：五次复活——最大生命减半、按新上限 70% 复活、清负面 + 1 秒无敌，
         并依次解锁永久强化（攻击 / 攻速 / 吸血 / 普攻真伤 / 受伤 -80%）。"""
@@ -3161,6 +3318,9 @@ class Character:
                 src_char.heal(damage * lifesteal_rate)
             if self.design_kenshi_mark > 0 and src_char.design_meta.get("role_num") == 120:
                 damage *= 1.0 + KENSHI_MARK_DAMAGE_PER * min(KENSHI_MARK_MAX, self.design_kenshi_mark)
+            # 145 断界剑豪【刃痕】：每层使其对带刃痕目标造成的伤害 +6%
+            if getattr(self, "design_rift_marks", 0) > 0 and src_char.design_meta.get("role_num") == 145:
+                damage *= 1.0 + RIFTBLADE_MARK_DAMAGE_PER * min(RIFTBLADE_MARK_MAX, self.design_rift_marks)
         if self.job_name == KENSHI_JOB_NAME and damage > 0 and src_char is not None and src_char.owner_id != self.owner_id and self.design_kenshi_counter_cd <= 0:
             self.design_kenshi_counter_cd = KENSHI_COUNTER_CD
             away = self.pos - src_char.pos
@@ -5627,6 +5787,8 @@ class Character:
         self.update_verdict(dt, game_state)
         self.update_rites(dt, game_state)
         self.update_star_mark(dt, game_state)
+        self.update_rift_mark(dt, game_state)
+        self.update_riftblade(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -6252,6 +6414,18 @@ class Character:
                     radius_step = 4 if step % 2 == 0 else 1.6
                     points.append((star_x + math.cos(angle) * radius_step, star_y + math.sin(angle) * radius_step))
                 pygame.draw.polygon(surface, STARFALL_HILITE_COLOR, points)
+        # 145 断界剑豪：头顶刃痕（冰蓝小菱形，每层一颗）
+        if getattr(self, "design_rift_marks", 0) > 0:
+            mark_y = center[1] - self.radius - 14
+            for index in range(min(RIFTBLADE_MARK_MAX, int(self.design_rift_marks))):
+                mark_x = center[0] - (RIFTBLADE_MARK_MAX - 1) * 3 + index * 6
+                points = [
+                    (mark_x, mark_y - 4),
+                    (mark_x + 3, mark_y),
+                    (mark_x, mark_y + 4),
+                    (mark_x - 3, mark_y),
+                ]
+                pygame.draw.polygon(surface, RIFTBLADE_HILITE_COLOR, points)
         # 143 不死葬仪者：头顶显示剩余复活次数（暗红小方块）与已解锁阶段
         if self.job_name == RESURGENT_JOB_NAME:
             pip_y = center[1] - self.radius - 14

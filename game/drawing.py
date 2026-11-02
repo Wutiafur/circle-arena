@@ -50,6 +50,9 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         pygame.draw.polygon(surface, color, star_points(center, radius, radius * 0.45, 5))
     elif shape == "star6":
         pygame.draw.polygon(surface, color, star_points(center, radius, radius * 0.52, 6))
+    elif shape == "star4":
+        # 145 断界剑豪：细长四芒星（刀光棱形）
+        pygame.draw.polygon(surface, color, star_points(center, radius, radius * 0.24, 4))
     elif shape == "hourglass":
         points = [
             (center[0] - radius, center[1] - radius),

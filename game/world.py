@@ -94,6 +94,9 @@ def create_game_state(player_count, timed_weapon_orb_drops_enabled=True):
         "global_starfall_owner": None,
         "global_starfall_tick": 0.0,
         "global_starfall_spawned": 0,
+        # 145 断界剑豪【十方断界】刀痕光带 + 起手全屏冷光
+        "global_riftblade_segments": [],
+        "global_riftblade_flash": 0.0,
         "rain_splashes": [],
         "last_design_skill_token": None,
         "weapon_orbs": weapon_orbs,
@@ -227,6 +230,15 @@ def update_world_lists(game_state, dt):
                     )
             game_state["global_starfall_owner"] = None
             game_state["global_starfall_tick"] = 0.0
+
+    # 145 断界剑豪【十方断界】：刀痕光带存活计时（炸裂后 0.55 秒淡出）
+    segments = game_state.get("global_riftblade_segments")
+    if segments:
+        for segment in segments:
+            segment["life"] -= dt
+        game_state["global_riftblade_segments"] = [segment for segment in segments if segment["life"] > 0]
+    if game_state.get("global_riftblade_flash", 0.0) > 0:
+        game_state["global_riftblade_flash"] = max(0.0, game_state["global_riftblade_flash"] - dt)
 
     for damage_text in game_state["damage_texts"]:
         damage_text.update(dt)
@@ -366,8 +378,41 @@ def draw_world(surface, game_state, label_font):
                 (round(star_x), round(star_y)),
                 1 + int(twinkle * 2),
             )
+    # 145 断界剑豪【十方断界】：全屏刀痕光带（瞬斩轨迹，冰蓝白呼吸；炸裂后快速淡出）
+    rift_segments = game_state.get("global_riftblade_segments") or []
+    if rift_segments:
+        rift_overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        rift_elapsed = float(game_state.get("elapsed_time", 0.0))
+        for segment in rift_segments:
+            remaining = max(0.0, float(segment["life"]))
+            total = max(0.01, float(segment.get("total", RIFTBLADE_TRAIL_LIFETIME)))
+            ratio = remaining / total
+            if segment.get("exploded"):
+                alpha = int(170 * ratio)
+                width = 4
+            else:
+                breathe = 0.5 + 0.5 * math.sin(rift_elapsed * 6.0 + segment["start"].x * 0.05)
+                alpha = int(130 + 90 * breathe)
+                width = 8
+            if alpha <= 0:
+                continue
+            pygame.draw.line(rift_overlay, (*RIFTBLADE_COLOR, max(0, alpha // 3)), segment["start"], segment["end"], width + 16)
+            pygame.draw.line(rift_overlay, (*RIFTBLADE_COLOR, max(0, int(alpha * 0.62))), segment["start"], segment["end"], width + 7)
+            pygame.draw.line(rift_overlay, (*RIFTBLADE_HILITE_COLOR, alpha), segment["start"], segment["end"], width)
+            # 刀痕两端的斩点光斑
+            for tip in (segment["start"], segment["end"]):
+                pygame.draw.circle(rift_overlay, (*RIFTBLADE_HILITE_COLOR, alpha), (round(tip.x), round(tip.y)), max(2, width // 2 + 2))
+        surface.blit(rift_overlay, (0, 0))
     for character in game_state["characters"]:
         character.draw(surface, label_font)
+    # 145 断界剑豪：起手全屏冷光闪一帧（无震屏）
+    rift_flash = game_state.get("global_riftblade_flash", 0.0)
+    if rift_flash > 0:
+        flash_alpha = int(RIFTBLADE_FLASH_ALPHA * clamp(rift_flash / max(0.01, RIFTBLADE_FLASH_DURATION), 0.0, 1.0))
+        if flash_alpha > 0:
+            flash_overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+            flash_overlay.fill((92, 152, 216, flash_alpha))
+            surface.blit(flash_overlay, (0, 0))
     executioner_present = any(
         character.alive and character.design_meta.get("role_num") == 63 for character in game_state["characters"]
     )
