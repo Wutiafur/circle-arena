@@ -64,6 +64,13 @@ def draw_ui(surface, title_font, small_font, game_state):
         surface.blit(banner, banner_rect)
 
 
+def get_shrink_start_time(game_state):
+    """终局坍缩的开战秒数：基准 75 秒，每多 1 名参战角色提前 1 秒（20 人死斗 → 61 秒）。"""
+    participants = game_state.get("battle_participants") or game_state.get("characters") or []
+    extra_players = max(0, len(participants) - SHRINK_BASE_PLAYERS)
+    return max(SHRINK_MIN_START_TIME, SHRINK_START_TIME - extra_players * SHRINK_PER_PLAYER)
+
+
 def create_game_state(player_count, timed_weapon_orb_drops_enabled=True):
     # 每场开局重置玄血条登场记忆
     Character._blood_visual_seen = False
@@ -250,13 +257,14 @@ def update_world_lists(game_state, dt):
     if game_state.get("global_riftblade_flash", 0.0) > 0:
         game_state["global_riftblade_flash"] = max(0.0, game_state["global_riftblade_flash"] - dt)
 
-    # 终局坍缩：开战 60 秒后安全圈收缩，圈外角色持续受到递增的真实伤害
+    # 终局坍缩：开战（按人数提前的）秒数后安全圈收缩，圈外角色持续受到递增的真实伤害
     battle_elapsed = float(game_state.get("elapsed_time", 0.0))
-    if battle_elapsed >= SHRINK_START_TIME:
+    shrink_start = get_shrink_start_time(game_state)
+    if battle_elapsed >= shrink_start:
         safe_radius = float(game_state.get("arena_safe_radius", SHRINK_INITIAL_RADIUS))
         safe_radius = max(SHRINK_MIN_RADIUS, safe_radius - SHRINK_SPEED * dt)
         game_state["arena_safe_radius"] = safe_radius
-        overtime = battle_elapsed - SHRINK_START_TIME
+        overtime = battle_elapsed - shrink_start
         game_state["shrink_overtime"] = overtime
         game_state["shrink_tick"] = game_state.get("shrink_tick", 0.0) + dt
         center = pygame.Vector2(ARENA_RECT.center)
