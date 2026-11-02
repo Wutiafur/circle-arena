@@ -444,6 +444,36 @@ def draw_world(surface, game_state, label_font):
                         (round(member.pos.x), round(member.pos.y)),
                         2,
                     )
+    # 146 誓盾守卫【誓约链接】：守卫与受保护队友之间的金色流动锁链
+    oath_members = [
+        c
+        for c in game_state.get("characters", [])
+        if c.alive and getattr(c, "design_oath_guard_id", None) is not None and getattr(c, "design_oath_protect_timer", 0.0) > 0
+    ]
+    if oath_members:
+        oath_elapsed = float(game_state.get("elapsed_time", 0.0))
+        for member in oath_members:
+            guard = next(
+                (c for c in game_state.get("characters", []) if c.alive and c.id == member.design_oath_guard_id),
+                None,
+            )
+            if guard is None:
+                continue
+            start = pygame.Vector2(guard.pos)
+            end = pygame.Vector2(member.pos)
+            direction = end - start
+            length = direction.length()
+            pygame.draw.line(surface, OATH_COLOR, start, end, 2)
+            if length <= 1.0:
+                continue
+            unit_dir = direction / length
+            step = 16.0
+            along = (oath_elapsed * 46.0) % step
+            while along < length:
+                point = start + unit_dir * along
+                pygame.draw.circle(surface, OATH_HILITE_COLOR, (round(point.x), round(point.y)), 3)
+                pygame.draw.circle(surface, OATH_COLOR, (round(point.x), round(point.y)), 5, 1)
+                along += step
 
 
 def apply_faction_bonuses(game_state):

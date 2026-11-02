@@ -3452,6 +3452,15 @@ def fire_design_basic_attack(attacker, target, game_state):
                     RIFTBLADE_HILITE_COLOR,
                 )
             )
+        if role_num == 146:
+            # 146 誓盾守卫：誓盾重砸为琥珀金厚弧
+            game_state["melee_effects"].append(
+                MeleeSwingEffect(
+                    attacker.pos + direction.rotate(14.0) * (attacker.radius + 4),
+                    attacker.pos + direction.rotate(14.0) * (attacker.get_current_attack_range() + 16),
+                    OATH_HILITE_COLOR,
+                )
+            )
         for _ in hit_steps:
             dealt = target.take_damage(damage, source=attacker, damage_type=attacker.get_design_damage_type("basic_melee"), game_state=game_state)
             if dealt > 0:
@@ -3747,6 +3756,9 @@ def cast_design_skill(caster, game_state, token=None):
         if not caster.begin_riftblade(game_state, enemies):
             return False
         return True
+    elif token == "oath_ward":
+        # 146 誓盾守卫【誓盾共鸣】：链接最近 2 名同队队友，其受到伤害的 60% 转移给自己；无队友则自保
+        return caster.begin_oath_ward(game_state)
     elif token == "rites_burst":
         # 143 不死葬仪者【葬仪震荡】：90 半径内每个敌人 30 真伤；每命中 1 人最大生命 +0.5%、获得 50 护盾
         burst_hits = 0
