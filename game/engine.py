@@ -578,6 +578,7 @@ class MeleeSwingEffect:
             self.alive = False
 
     def draw(self, surface):
+        progress = 1.0 - clamp(self.timer / self.total_timer, 0.0, 1.0)
         alpha = int(255 * clamp(self.timer / self.total_timer, 0.0, 1.0))
         direction = self.end_pos - self.start_pos
         if direction.length_squared() == 0:
@@ -591,8 +592,10 @@ class MeleeSwingEffect:
         overlay_center = (overlay.get_width() // 2, overlay.get_height() // 2)
         arc_rect = pygame.Rect(0, 0, arc_radius * 2, arc_radius * 2)
         arc_rect.center = overlay_center
+        # 动态扫过：弧从起手角逐渐展开到收势角（刀光转瞬划过，而非静止残影）
         sweep_start = math.radians(198)
-        sweep_end = math.radians(342)
+        sweep_span = math.radians(342 - 198)
+        sweep_end = sweep_start + sweep_span * progress
         # 残影层：三层同心弧（外宽内窄），形成挥动残影
         for layer_index, (scale_f, alpha_mul, width) in enumerate(((0.94, 0.30, 5), (1.0, 0.62, 6), (1.07, 1.0, 7))):
             layer_rect = pygame.Rect(0, 0, int(arc_radius * 2 * scale_f), int(arc_radius * 2 * scale_f))
@@ -606,35 +609,125 @@ class MeleeSwingEffect:
                 sweep_end,
                 width,
             )
-        # 亮核月牙（实心带：外弧-内弧多边形）
+        # 亮核月牙（实心带：外弧-内弧多边形）——随扫过角度增长
         core_radius = arc_radius * 1.0
         inner_radius = arc_radius * 0.78
         mid_angle = (sweep_start + sweep_end) / 2.0
         half_sweep = (sweep_end - sweep_start) / 2.0
-        steps = 10
-        outer_points = [
-            pygame.Vector2(overlay_center) + pygame.Vector2(math.cos(a), math.sin(a)) * core_radius
-            for a in [mid_angle - half_sweep + (sweep_end - sweep_start) * i / steps for i in range(steps + 1)]
-        ]
-        inner_points = [
-            pygame.Vector2(overlay_center) + pygame.Vector2(math.cos(a), math.sin(a)) * inner_radius
-            for a in [mid_angle + half_sweep - (sweep_end - sweep_start) * i / steps for i in range(steps + 1)]
-        ]
-        crescent_poly = [(round(p.x), round(p.y)) for p in outer_points + inner_points]
-        pygame.draw.polygon(overlay, (*mix_color(self.color, (255, 255, 255), 0.45), int(alpha * 0.8)), crescent_poly)
-        # 高光尾尖
+        if half_sweep > 0.03:
+            steps = 10
+            outer_points = [
+                pygame.Vector2(overlay_center) + pygame.Vector2(math.cos(a), math.sin(a)) * core_radius
+                for a in [mid_angle - half_sweep + (sweep_end - sweep_start) * i / steps for i in range(steps + 1)]
+            ]
+            inner_points = [
+                pygame.Vector2(overlay_center) + pygame.Vector2(math.cos(a), math.sin(a)) * inner_radius
+                for a in [mid_angle + half_sweep - (sweep_end - sweep_start) * i / steps for i in range(steps + 1)]
+            ]
+            crescent_poly = [(round(p.x), round(p.y)) for p in outer_points + inner_points]
+            pygame.draw.polygon(overlay, (*mix_color(self.color, (255, 255, 255), 0.45), int(alpha * 0.8)), crescent_poly)
+        # 高光尾尖 + 火花点（随扫过淡入，避免提前突兀出现）
+        tip_alpha = int(alpha * progress)
         tip_start = pygame.Vector2(overlay_center) + pygame.Vector2(arc_radius * 0.15, -arc_radius * 0.18)
         tip_end = pygame.Vector2(overlay_center) + pygame.Vector2(arc_radius * 0.78, arc_radius * 0.12)
-        pygame.draw.line(overlay, (*mix_color(self.color, (255, 255, 255), 0.7), max(60, alpha)), tip_start, tip_end, 3)
+        pygame.draw.line(overlay, (*mix_color(self.color, (255, 255, 255), 0.7), max(0, tip_alpha)), tip_start, tip_end, 3)
         sparkle = [
             (overlay_center[0] + arc_radius * 0.42, overlay_center[1] - arc_radius * 0.08),
-            (overlay_center[0] + arc_radius * 0.58, overlay_center[1] - arc_radius * 0.26),
-            (overlay_center[0] + arc_radius * 0.76, overlay_center[1] - arc_radius * 0.02),
-            (overlay_center[0] + arc_radius * 0.60, overlay_center[1] + arc_radius * 0.20),
+            (overlay_center[0] + arc_radius * 0.56, overlay_center[1] - arc_radius * 0.24),
+            (overlay_center[0] + arc_radius * 0.74, overlay_center[1] - arc_radius * 0.04),
+            (overlay_center[0] + arc_radius * 0.60, overlay_center[1] + arc_radius * 0.18),
         ]
-        pygame.draw.polygon(overlay, (*mix_color(self.color, (255, 255, 255), 0.55), max(48, alpha)), sparkle)
+        pygame.draw.polygon(overlay, (*mix_color(self.color, (255, 255, 255), 0.55), max(0, int(alpha * progress * 0.9))), sparkle)
         rotated = pygame.transform.rotozoom(overlay, angle, 1.0)
         surface.blit(rotated, rotated.get_rect(center=(round(center.x), round(center.y))))
+
+
+class MeleeHitSpark:
+    """近战命中火花（克制档）：命中点迸出少量粒子 + 一帧白闪；重击型多一圈冲击环。"""
+
+    def __init__(self, pos, direction, color, heavy=False, light=False):
+        self.alive = True
+        self.timer = MELEE_SPARK_LIFETIME
+        self.flash_timer = MELEE_SPARK_FLASH_LIFETIME
+        self.color = color
+        self.shockwave = heavy
+        if heavy:
+            count, size, speed = MELEE_SPARK_HEAVY_COUNT, MELEE_SPARK_HEAVY_SIZE, MELEE_SPARK_HEAVY_SPEED
+        elif light:
+            count, size, speed = MELEE_SPARK_LIGHT_COUNT, MELEE_SPARK_LIGHT_SIZE, MELEE_SPARK_LIGHT_SPEED
+        else:
+            count, size, speed = MELEE_SPARK_NORMAL_COUNT, MELEE_SPARK_NORMAL_SIZE, MELEE_SPARK_NORMAL_SPEED
+        self.origin = pygame.Vector2(pos)
+        base_angle = math.atan2(direction.y, direction.x)
+        self.particles = []
+        for _ in range(count):
+            angle = base_angle + random.uniform(-0.9, 0.9)
+            speed_i = speed * random.uniform(0.55, 1.0)
+            self.particles.append(
+                {
+                    "pos": pygame.Vector2(pos),
+                    "vel": pygame.Vector2(math.cos(angle), math.sin(angle)) * speed_i,
+                    "size": size * random.uniform(0.7, 1.2),
+                }
+            )
+
+    def update(self, dt):
+        self.timer -= dt
+        self.flash_timer -= dt
+        for particle in self.particles:
+            particle["pos"] += particle["vel"] * dt
+            particle["vel"] *= 0.86
+            particle["size"] = max(0.4, particle["size"] * 0.92)
+        if self.timer <= 0:
+            self.alive = False
+
+    def draw(self, surface):
+        alpha = int(255 * clamp(self.timer / MELEE_SPARK_LIFETIME, 0.0, 1.0))
+        for particle in self.particles:
+            pygame.draw.circle(
+                surface,
+                mix_color(self.color, (255, 255, 255), 0.25),
+                (round(particle["pos"].x), round(particle["pos"].y)),
+                max(1, round(particle["size"])),
+            )
+        if self.shockwave:
+            ring_radius = round((1.0 - self.timer / MELEE_SPARK_LIFETIME) * 16.0 + 3.0)
+            if ring_radius > 2:
+                pygame.draw.circle(
+                    surface,
+                    mix_color(self.color, (255, 255, 255), 0.6),
+                    (round(self.origin.x), round(self.origin.y)),
+                    ring_radius,
+                    1,
+                )
+        if self.flash_timer > 0:
+            pygame.draw.circle(
+                surface,
+                (255, 255, 255),
+                (round(self.origin.x), round(self.origin.y)),
+                3,
+            )
+
+
+def spawn_melee_hit_spark(attacker, target, game_state):
+    """近战命中火花：在命中点沿撞击方向迸出粒子（重击大粒少、轻灵细粒多）。"""
+    if not isinstance(target, Character) or not target.alive:
+        return
+    direction = target.pos - attacker.pos
+    if direction.length_squared() == 0:
+        direction = random_unit_vector()
+    else:
+        direction = direction.normalize()
+    role_num = attacker.design_meta.get("role_num")
+    game_state.setdefault("melee_sparks", []).append(
+        MeleeHitSpark(
+            target.pos,
+            direction,
+            attacker.get_visual_color(),
+            heavy=role_num in MELEE_SPARK_HEAVY_ROLES,
+            light=role_num in MELEE_SPARK_LIGHT_ROLES,
+        )
+    )
 
 
 class WeaponOrb:
@@ -3121,6 +3214,9 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
                 call_target_method(target, "apply_stun", 0.8)
     if role_num == 71 and is_melee:
         spawn_design_projectile(attacker, game_state, target.pos - attacker.pos, 3.0, "design_spell_spellblade_orb", (214, 168, 255), speed=280.0, max_range=160.0)
+    # 近战命中火花（克制档）：重击大粒少 / 轻灵细粒多，统一在命中入口接入
+    if is_melee:
+        spawn_melee_hit_spark(attacker, target, game_state)
 
 
 def fire_design_basic_attack(attacker, target, game_state):

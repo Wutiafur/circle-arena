@@ -83,6 +83,7 @@ def create_game_state(player_count, timed_weapon_orb_drops_enabled=True):
         "battle_participants": list(characters),
         "projectiles": [],
         "melee_effects": [],
+        "melee_sparks": [],
         "summons": [],
         "mines": [],
         "decoys": [],
@@ -288,6 +289,8 @@ def update_world_lists(game_state, dt):
         particle.update(dt)
     for melee_effect in game_state["melee_effects"]:
         melee_effect.update(dt)
+    for spark in game_state.get("melee_sparks", []):
+        spark.update(dt)
     for projectile in game_state["projectiles"]:
         projectile.update(dt, game_state)
     for summon in game_state["summons"]:
@@ -334,6 +337,7 @@ def update_world_lists(game_state, dt):
     game_state["kill_banners"] = [banner for banner in game_state.get("kill_banners", []) if banner.alive]
     game_state["spell_trail_particles"] = [particle for particle in game_state["spell_trail_particles"] if particle.alive]
     game_state["melee_effects"] = [melee_effect for melee_effect in game_state["melee_effects"] if melee_effect.alive]
+    game_state["melee_sparks"] = [spark for spark in game_state.get("melee_sparks", []) if spark.alive]
     if game_state["shake_timer"] > 0:
         game_state["shake_timer"] = max(0.0, game_state["shake_timer"] - dt)
         if game_state["shake_timer"] == 0:
@@ -443,6 +447,9 @@ def draw_world(surface, game_state, label_font):
         surface.blit(rift_overlay, (0, 0))
     for character in game_state["characters"]:
         character.draw(surface, label_font)
+    # 近战命中火花：盖在角色之上，短促迸溅
+    for spark in game_state.get("melee_sparks", []):
+        spark.draw(surface)
     # 147 圣咏医师【圣咏领域】：满场上升的金色音符 + 柔和金色底光
     if any(getattr(c, "design_hymn_domain_timer", 0.0) > 0 for c in game_state.get("characters", [])):
         hymn_elapsed = float(game_state.get("elapsed_time", 0.0))
