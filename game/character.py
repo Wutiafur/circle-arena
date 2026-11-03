@@ -3050,7 +3050,7 @@ class Character:
         if self.job_name == "Pyro" and self.pyro_ember_stacks > 0:
             self.pyro_ember_timer = PYRO_EMBER_DURATION
         if self.is_sunfire_blademaster():
-            self.gain_mp(10.0, "sunfire_attack")
+            self.gain_mp(SUNFIRE_ATTACK_MP, "sunfire_attack")
         if self.is_windstorm_fox():
             self.windstorm_idle_timer = 0.0
             self.windstorm_decay_timer = 0.0
@@ -3980,7 +3980,7 @@ class Character:
                 self.sea_tide_damage_bank -= SEA_SAGE_DAMAGE_BANK_THRESHOLD
                 self.spawn_sea_fish(game_state, self.pos)
         if self.is_sunfire_blademaster() and damage > 0 and source_character is not self:
-            self.gain_mp(5.0, "sunfire_hit")
+            self.gain_mp(SUNFIRE_HIT_MP, "sunfire_hit")
         if self.job_name == "Knight" and self.guard_timer > 0:
             self.knight_recorded_damage += damage
         pre_damage_hp = self.hp
