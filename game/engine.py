@@ -3151,6 +3151,16 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 147 and getattr(target, "owner_id", None) == attacker.owner_id:
+        # 147 圣咏医师【仁心圣咏】：普攻目标为友方 → 治疗（普攻伤害 350%，吃【合唱共鸣】加成）
+        heal_amount = attacker.get_current_basic_damage() * HYMN_BASIC_HEAL_RATIO * attacker.hymn_heal_multiplier(game_state)
+        healed = target.heal(heal_amount) if hasattr(target, "heal") else 0.0
+        attacker.hymn_apply_heal(target, healed, game_state, nominal=heal_amount)
+        game_state["beam_events"].append(BeamEvent(attacker.pos, target.pos, HYMN_HILITE_COLOR))
+        spawn_attack_impact(game_state, target.pos, HYMN_COLOR, radius=12, thickness=2, burst_count=6)
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 128:
         # 聚光使被动【激光滋人】：普攻替换为锁定目标照射 3 秒的激光（逐秒 30/40/50 法伤），攻击间隔 6 秒
         add_design_effect(
@@ -3199,9 +3209,9 @@ def fire_design_basic_attack(attacker, target, game_state):
         return
     repeats = max(1, int(attacker.config.get("attack_repeat", 1)))
     damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target)
-    if role_num == 134 or role_num == 135:
-        # 134/135 治疗型：没有可治疗的友方时对敌人只造成 80% 普攻伤害
-        damage *= RAINMENDER_ENEMY_DAMAGE_RATIO
+    if role_num == 134 or role_num == 135 or role_num == 147:
+        # 134/135/147 治疗型：没有可治疗的友方时对敌人只造成衰减普攻伤害
+        damage *= RAINMENDER_ENEMY_DAMAGE_RATIO if role_num != 147 else HYMN_ENEMY_DAMAGE_RATIO
     if role_num == 63 and target.hp > 0 and target.hp <= target.max_hp * 0.5:
         damage *= 1.2
     if role_num == 59 and isinstance(target, Character) and attacker.design_ranger_lock_timer > 0 and attacker.design_ranger_lock_target_id == target.id:
@@ -3756,6 +3766,9 @@ def cast_design_skill(caster, game_state, token=None):
         if not caster.begin_riftblade(game_state, enemies):
             return False
         return True
+    elif token == "hymn_domain":
+        # 147 圣咏医师【圣咏领域】：全体同队友方 8 秒回血 + 30% 受伤延迟清算 + 伤害 +12%
+        return caster.begin_hymn_domain(game_state)
     elif token == "oath_ward":
         # 146 誓盾守卫【誓盾共鸣】：链接最近 2 名同队队友，其受到伤害的 60% 转移给自己；无队友则自保
         return caster.begin_oath_ward(game_state)

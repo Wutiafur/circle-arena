@@ -448,6 +448,13 @@ class Character:
         self.design_oath_flash = 0.0
         self._oath_transfer_incoming = False
         self._oath_base_move_speed = None
+        # 147 圣咏医师：圣咏领域 / 余音池（被延迟结算的伤害）/ 余音回响排队
+        self.design_hymn_ally_timer = 0.0
+        self.design_hymn_pool = 0.0
+        self.design_hymn_settling = False
+        self.design_hymn_domain_timer = 0.0
+        self.design_hymn_heal_tick = 0.0
+        self.design_hymn_echo_queue = []
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -2367,6 +2374,95 @@ class Character:
             if self.design_oath_link_timer == 0:
                 self.end_oath_link(game_state)
 
+    # ---------------- 147 圣咏医师：圣咏领域 / 余音池 / 余音回响 ----------------
+    def hymn_heal_multiplier(self, game_state=None):
+        """【合唱共鸣】：场上每有 1 名同队友方（含自身）+10% 治疗与法伤，最多 +40%。"""
+        allies = 1
+        if game_state is not None:
+            allies = max(
+                1,
+                sum(1 for unit in game_state.get("characters", []) if unit.alive and unit.owner_id == self.owner_id),
+            )
+        return 1.0 + HYMN_CHORUS_PER_ALLY * min(HYMN_CHORUS_MAX_ALLY, allies)
+
+    def hymn_gain_heal_mp(self, healed, reason="healing"):
+        if healed > 0 and self.config.get("mp_mode") == "healing_scaled":
+            self.gain_mp(healed * float(self.config.get("mp_rate", 0.0)), reason)
+
+    def hymn_apply_heal(self, target, healed, game_state=None, nominal=None):
+        """147 圣咏医师：治疗友方后排队【余音回响】（2.5 秒后再治疗该次治疗量的 50%）。"""
+        amount = healed if healed else (nominal or 0.0)
+        counted = healed if nominal is None else nominal
+        self.hymn_gain_heal_mp(counted if counted else amount, "healing")
+        if amount > 0 and hasattr(target, "design_hymn_echo_queue"):
+            target.design_hymn_echo_queue.append([HYMN_ECHO_DELAY, amount * HYMN_ECHO_RATIO])
+        if game_state is not None:
+            spawn_attack_impact(game_state, target.pos, HYMN_HILITE_COLOR, radius=10, thickness=2, burst_count=5)
+
+    def begin_hymn_domain(self, game_state):
+        """147 圣咏医师【圣咏领域】：全体同队友方 8 秒内持续回血、30% 受伤延迟到结束清算、伤害 +12%。"""
+        allies = [
+            unit
+            for unit in game_state.get("characters", [])
+            if unit.alive and unit.owner_id == self.owner_id
+        ]
+        self.design_hymn_domain_timer = HYMN_DOMAIN_DURATION
+        self.design_hymn_heal_tick = 0.0
+        for ally in allies:
+            ally.design_hymn_ally_timer = HYMN_DOMAIN_DURATION
+            game_state["beam_events"].append(BeamEvent(self.pos, ally.pos, HYMN_COLOR))
+        spawn_attack_impact(game_state, self.pos, HYMN_HILITE_COLOR, radius=44, thickness=4, burst_count=26)
+        return True
+
+    def settle_hymn_pool(self, game_state):
+        """领域结束：余音池一次性清算（可致死）。"""
+        pool = self.design_hymn_pool
+        self.design_hymn_pool = 0.0
+        if pool <= 0 or not self.alive:
+            return
+        self.design_hymn_settling = True
+        try:
+            self.take_damage(pool, source=None, damage_type="true_hymn_requiem", game_state=game_state)
+        finally:
+            self.design_hymn_settling = False
+        if game_state is not None:
+            spawn_attack_impact(game_state, self.pos, HYMN_POOL_COLOR, radius=28, thickness=3, burst_count=18)
+            spawn_damage_text(game_state, self, 0.0, text="终章 %d" % round(pool), color=HYMN_POOL_COLOR)
+
+    def update_hymn(self, dt, game_state):
+        # 余音回响：延迟治疗逐笔到期
+        if self.design_hymn_echo_queue:
+            remaining_echo = []
+            for entry in self.design_hymn_echo_queue:
+                entry[0] -= dt
+                if entry[0] <= 0:
+                    if self.alive:
+                        echo_healed = self.heal(entry[1])
+                        self.hymn_gain_heal_mp(echo_healed, "healing_echo")
+                        if game_state is not None:
+                            spawn_damage_text(game_state, self, 0.0, text="+%d" % round(entry[1]), color=HYMN_HILITE_COLOR)
+                else:
+                    remaining_echo.append(entry)
+            self.design_hymn_echo_queue = remaining_echo
+        # 领域：发起者每秒为全体同队回血
+        if self.design_hymn_domain_timer > 0:
+            self.design_hymn_domain_timer = max(0.0, self.design_hymn_domain_timer - dt)
+            self.design_hymn_heal_tick += dt
+            while self.design_hymn_heal_tick >= 1.0:
+                self.design_hymn_heal_tick -= 1.0
+                for ally in game_state.get("characters", []) if game_state is not None else []:
+                    if not ally.alive or ally.owner_id != self.owner_id:
+                        continue
+                    if getattr(ally, "design_banished", False):
+                        continue
+                    domain_healed = ally.heal(ally.max_hp * HYMN_DOMAIN_HEAL_RATIO)
+                    self.hymn_gain_heal_mp(domain_healed, "healing_domain")
+        # 领域成员：计时结束 → 清算余音池
+        if self.design_hymn_ally_timer > 0:
+            self.design_hymn_ally_timer = max(0.0, self.design_hymn_ally_timer - dt)
+            if self.design_hymn_ally_timer == 0 and self.design_hymn_pool > 0:
+                self.settle_hymn_pool(game_state)
+
     def revive_as_rites(self, game_state=None):
         """143 不死葬仪者：五次复活——最大生命减半、按新上限 70% 复活、清负面 + 1 秒无敌，
         并依次解锁永久强化（攻击 / 攻速 / 吸血 / 普攻真伤 / 受伤 -80%）。"""
@@ -3456,6 +3552,9 @@ class Character:
                 src_char.heal(damage * lifesteal_rate)
             if self.design_kenshi_mark > 0 and src_char.design_meta.get("role_num") == 120:
                 damage *= 1.0 + KENSHI_MARK_DAMAGE_PER * min(KENSHI_MARK_MAX, self.design_kenshi_mark)
+            # 147 圣咏医师【圣咏领域】：领域内友方造成的伤害 +12%
+            if getattr(src_char, "design_hymn_ally_timer", 0.0) > 0:
+                damage *= 1.0 + HYMN_DOMAIN_DAMAGE_BONUS
             # 145 断界剑豪【刃痕】：每层使其对带刃痕目标造成的伤害 +6%
             if getattr(self, "design_rift_marks", 0) > 0 and src_char.design_meta.get("role_num") == 145:
                 damage *= 1.0 + RIFTBLADE_MARK_DAMAGE_PER * min(RIFTBLADE_MARK_MAX, self.design_rift_marks)
@@ -3747,13 +3846,7 @@ class Character:
             if self.design_damocles_accum >= self.design_damocles_threshold:
                 self.trigger_damocles(game_state, source_character)
         # 146 誓盾守卫【誓约链接】：被保护的队友本次伤害的 60% 转移给守卫（守卫按自身抗性结算）
-        if (
-            self.design_oath_protect_timer > 0
-            and self.design_oath_guard_id is not None
-            and not self._oath_transfer_incoming
-            and damage > 0
-            and game_state is not None
-        ):
+        if self.design_oath_protect_timer > 0 and self.design_oath_guard_id is not None and not self._oath_transfer_incoming and damage > 0 and game_state is not None:
             oath_guard = next(
                 (unit for unit in game_state.get("characters", []) if unit.alive and unit.id == self.design_oath_guard_id),
                 None,
@@ -3770,6 +3863,13 @@ class Character:
                         oath_guard.receive_oath_transfer(transfer, source=source, damage_type=damage_type, game_state=game_state)
                     finally:
                         self._oath_transfer_incoming = False
+        # 147 圣咏医师【圣咏领域】：领域内受到的伤害 30% 记入余音池，领域结束时一次性清算（真伤同样延迟）
+        if self.design_hymn_ally_timer > 0 and not self.design_hymn_settling and damage > 0:
+            delayed = damage * HYMN_DOMAIN_DELAY_RATIO
+            damage -= delayed
+            self.design_hymn_pool += delayed
+            if game_state is not None:
+                spawn_damage_text(game_state, self, 0.0, text="余音 -%d" % round(delayed), color=HYMN_POOL_COLOR)
         damage = max(0.0, damage)
         if self.is_sea_sage() and damage > 0:
             self.gain_mp(3.0, "sea_sage_damage_taken")
@@ -4283,6 +4383,21 @@ class Character:
                 and getattr(unit, "design_banished", False) is False
             ]
             wounded = [unit for unit in allies if unit.hp < unit.max_hp - 0.5]
+            if wounded:
+                return min(
+                    wounded,
+                    key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - self.pos).length_squared()),
+                )
+        # 147 圣咏医师【仁心圣咏】：普攻目标优先变为「血量百分比最低且未满血」的友方（含自身）
+        if self.job_name == HYMN_JOB_NAME:
+            wounded = [
+                unit
+                for unit in game_state.get("characters", [])
+                if unit.alive
+                and unit.owner_id == self.owner_id
+                and unit.hp < unit.max_hp - 0.5
+                and getattr(unit, "design_banished", False) is False
+            ]
             if wounded:
                 return min(
                     wounded,
@@ -5961,6 +6076,7 @@ class Character:
         self.update_rift_mark(dt, game_state)
         self.update_riftblade(dt, game_state)
         self.update_oath(dt, game_state)
+        self.update_hymn(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -6628,6 +6744,22 @@ class Character:
                     (badge_x - 3, badge_y + 1),
                 ],
             )
+        # 147 圣咏医师：领域音环（脚下脉动）+ 头顶余音池数值
+        if self.design_hymn_ally_timer > 0:
+            hymn_pulse = 0.5 + 0.5 * math.sin(self.design_hymn_ally_timer * 6.0)
+            pygame.draw.circle(surface, HYMN_COLOR, center, round(self.radius + 9 + hymn_pulse * 3), 2)
+        if self.design_hymn_pool > 0:
+            pool_y = center[1] - self.radius - 16
+            for index in range(3):
+                arc_x = center[0] - 6 + index * 6
+                pygame.draw.arc(
+                    surface,
+                    HYMN_POOL_COLOR,
+                    pygame.Rect(arc_x - 3, pool_y - 2, 6, 6),
+                    0.4,
+                    5.9,
+                    1,
+                )
         # 143 不死葬仪者：头顶显示剩余复活次数（暗红小方块）与已解锁阶段
         if self.job_name == RESURGENT_JOB_NAME:
             pip_y = center[1] - self.radius - 14

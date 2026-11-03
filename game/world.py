@@ -443,6 +443,37 @@ def draw_world(surface, game_state, label_font):
         surface.blit(rift_overlay, (0, 0))
     for character in game_state["characters"]:
         character.draw(surface, label_font)
+    # 147 圣咏医师【圣咏领域】：满场上升的金色音符 + 柔和金色底光
+    if any(getattr(c, "design_hymn_domain_timer", 0.0) > 0 for c in game_state.get("characters", [])):
+        hymn_elapsed = float(game_state.get("elapsed_time", 0.0))
+        hymn_overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        hymn_overlay.fill((236, 214, 150, 14))
+        for index in range(HYMN_NOTE_COUNT):
+            note_base_x = ARENA_RECT.left + (((index * 137) % 991) / 991.0) * ARENA_RECT.width
+            note_phase = ((index * 53) % 100) / 100.0
+            note_progress = (hymn_elapsed * 0.30 + note_phase) % 1.0
+            note_x = note_base_x + math.sin(hymn_elapsed * 2.0 + index * 0.7) * 18.0
+            note_y = ARENA_RECT.bottom - note_progress * (ARENA_RECT.height + 70.0)
+            note_alpha = int(238 * min(1.0, note_progress * 6.0) * (1.0 - note_progress) ** 1.2)
+            if note_alpha <= 0:
+                continue
+            note_head = (round(note_x), round(note_y))
+            pygame.draw.circle(hymn_overlay, (*HYMN_HILITE_COLOR, note_alpha), note_head, 3)
+            pygame.draw.line(
+                hymn_overlay,
+                (*HYMN_HILITE_COLOR, note_alpha),
+                (round(note_x) + 3, round(note_y)),
+                (round(note_x) + 3, round(note_y) - 12),
+                2,
+            )
+            pygame.draw.line(
+                hymn_overlay,
+                (*HYMN_COLOR, note_alpha),
+                (round(note_x) + 3, round(note_y) - 12),
+                (round(note_x) + 9, round(note_y) - 8),
+                2,
+            )
+        surface.blit(hymn_overlay, (0, 0))
     # 终局坍缩：安全圈外的危险区域压暗 + 收缩边界脉动
     shrink_radius = game_state.get("arena_safe_radius")
     if shrink_radius is not None and shrink_radius < SHRINK_INITIAL_RADIUS - 0.5:
