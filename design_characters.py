@@ -83,6 +83,8 @@ VISUAL_SHAPE_MAP = {
     "鸢盾形": "kite_shield",
     # 147 专属形状
     "音符形": "music_note",
+    # 148 专属形状
+    "双月刃形": "twin_crescent",
     # 114/116/117/120 专属形状
     "指挥旗形": "squad_flag",
     "雀羽形": "sparrow_feather",
@@ -166,6 +168,8 @@ COLOR_MAP = {
     "琥珀金": (240, 184, 88),
     # 147 专属配色
     "圣银金": (238, 226, 188),
+    # 148 专属配色
+    "影紫银白": (170, 150, 226),
 }
 
 ROLE_CONFIG_OVERRIDES = {
@@ -270,6 +274,7 @@ ROLE_CONFIG_OVERRIDES = {
     145: {"skill_token": "tenfold_rift", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 5.0},
     146: {"skill_token": "oath_ward", "basic_damage_kind": "physical", "mp_mode": "damage_taken_scaled", "mp_rate": 1.0 / 6.0},
     147: {"skill_token": "hymn_domain", "basic_damage_kind": "spell", "mp_mode": "healing_scaled", "mp_rate": 10.0 / 70.0},
+    148: {"skill_token": "twin_pose", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 7.0},
 }
 
 

@@ -63,6 +63,22 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
             (center[0] - radius * 0.74, center[1] + radius * 0.16),
         ]
         pygame.draw.polygon(surface, color, points)
+    elif shape == "twin_crescent":
+        # 148 双相刺影：两片交错的双月刃
+        for offset_angle in (-26.0, 26.0):
+            rad = math.radians(offset_angle)
+            cos_a, sin_a = math.cos(rad), math.sin(rad)
+            local_points = [
+                (0.0, -radius * 1.08),
+                (radius * 0.34, 0.0),
+                (0.0, radius * 0.98),
+                (-radius * 0.34, 0.0),
+            ]
+            pygame.draw.polygon(
+                surface,
+                color,
+                [(center[0] + x * cos_a - y * sin_a, center[1] + x * sin_a + y * cos_a) for x, y in local_points],
+            )
     elif shape == "hourglass":
         points = [
             (center[0] - radius, center[1] - radius),

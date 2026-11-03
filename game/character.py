@@ -455,6 +455,13 @@ class Character:
         self.design_hymn_domain_timer = 0.0
         self.design_hymn_heal_tick = 0.0
         self.design_hymn_echo_queue = []
+        # 148 双相刺影：形态 / 双相共振 / 残影 / 刃痕（挂给任意角色）
+        self.design_twin_pose = "shadow"
+        self.design_twin_resonance_timer = 0.0
+        self.design_twin_afterimage_timer = 0.0
+        self.design_twin_blade_marks = 0
+        self.design_twin_blade_mark_timer = 0.0
+        self.design_twin_blade_mark_owner_id = None
         self.design_volley_barrage_timer = 0.0
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
@@ -656,6 +663,8 @@ class Character:
         return min(5, int(missing_ratio / 0.10))
 
     def get_visual_color(self):
+        if self.job_name == TWINSHADE_JOB_NAME:
+            return TWINSHADE_BLADE_COLOR if self.design_twin_pose == "blade" else TWINSHADE_SHADOW_COLOR
         if self.is_sunfire_blademaster():
             return SUNFIRE_FIRE_COLOR if self.sunfire_fire_timer > 0 else SUNFIRE_WATER_COLOR
         if self.is_soul_moth() and self.design_soul_moth_form:
@@ -1436,6 +1445,9 @@ class Character:
 
     def get_attack_interval_multiplier(self):
         multiplier = 1.0
+        # 148 双相刺影【刃相】：攻速 +25%（双相共振期间同样生效）
+        if self.job_name == TWINSHADE_JOB_NAME and (self.design_twin_pose == "blade" or self.design_twin_resonance_timer > 0):
+            multiplier *= 1.0 / (1.0 + TWINSHADE_BLADE_HASTE)
         if self.job_name == "Illusionist" and self.illusion_mirror_stacks > 0:
             multiplier *= max(0.84, 1.0 - self.illusion_mirror_stacks * ILLUSION_MIRROR_STACK_INTERVAL_BONUS)
         if self.job_name == "Toxicologist" and self.toxicologist_corrosion_stacks > 0:
@@ -2462,6 +2474,84 @@ class Character:
             self.design_hymn_ally_timer = max(0.0, self.design_hymn_ally_timer - dt)
             if self.design_hymn_ally_timer == 0 and self.design_hymn_pool > 0:
                 self.settle_hymn_pool(game_state)
+
+    # ---------------- 148 双相刺影：影相 / 刃相 / 双相共振 ----------------
+    def twin_switch_pose(self):
+        self.design_twin_pose = "blade" if self.design_twin_pose == "shadow" else "shadow"
+        return self.design_twin_pose
+
+    def apply_twin_blade_mark(self, target, game_state=None):
+        """148 双相刺影【刃相】：普攻命中叠 1 层【刃痕】（最多 5 层，6 秒刷新）。"""
+        if target is None or not getattr(target, "alive", False):
+            return
+        if not hasattr(target, "design_twin_blade_marks"):
+            return
+        target.design_twin_blade_marks = min(TWINSHADE_MARK_MAX, int(target.design_twin_blade_marks) + 1)
+        target.design_twin_blade_mark_timer = TWINSHADE_MARK_DURATION
+        target.design_twin_blade_mark_owner_id = self.owner_id
+        if game_state is not None:
+            spawn_attack_impact(game_state, target.pos, TWINSHADE_BLADE_COLOR, radius=8, thickness=2, burst_count=4)
+
+    def twin_apply_pose_on_hit(self, target, game_state=None):
+        """148 双相刺影：影相附加真伤 / 刃相叠刃痕；双相共振时两者同时生效。"""
+        shadow_active = self.design_twin_pose == "shadow" or self.design_twin_resonance_timer > 0
+        blade_active = self.design_twin_pose == "blade" or self.design_twin_resonance_timer > 0
+        if shadow_active and target is not None and getattr(target, "alive", False):
+            true_damage = min(TWINSHADE_SHADOW_TRUE_CAP, max(0.0, getattr(target, "hp", 0.0)) * TWINSHADE_SHADOW_TRUE_RATIO)
+            if true_damage > 0:
+                target.take_damage(true_damage, source=self, damage_type="true_twin_shadow", game_state=game_state)
+                if game_state is not None:
+                    spawn_damage_text(game_state, target, 0.0, text="真伤 %d" % round(true_damage), color=TWINSHADE_SHADOW_COLOR)
+        if blade_active:
+            self.apply_twin_blade_mark(target, game_state)
+
+    def begin_twin_pose(self, game_state):
+        """148 双相刺影【双相轮舞】：突进 40 + 三连击 + 切换形态 + 双相共振 6 秒。"""
+        target = select_nearest_enemy(self, game_state["characters"])
+        if target is None:
+            return False
+        direction = target.pos - self.pos
+        if direction.length_squared() == 0:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        start_pos = pygame.Vector2(self.pos)
+        gap = max(0.0, (target.pos - self.pos).length() - (target.radius + self.radius + 8.0))
+        landing = self.pos + direction * min(gap, TWINSHADE_DASH_DISTANCE)
+        landing.x = clamp(landing.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+        landing.y = clamp(landing.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+        self.pos = pygame.Vector2(landing)
+        self.update_rect()
+        self.recent_move_dir = direction
+        game_state["melee_effects"].append(MeleeSwingEffect(start_pos, landing, TWINSHADE_SHADOW_COLOR))
+        flurry_damage = self.get_current_basic_damage() * TWINSHADE_DASH_RATIO
+        for _ in range(TWINSHADE_DASH_HITS):
+            if not target.alive:
+                break
+            target.take_damage(flurry_damage, source=self, damage_type="design_physical_twin_flurry", game_state=game_state)
+            spawn_attack_impact(game_state, target.pos, TWINSHADE_BLADE_COLOR, radius=12, thickness=2, burst_count=6)
+        pose = self.twin_switch_pose()
+        self.design_twin_resonance_timer = TWINSHADE_RESONANCE_DURATION
+        self.design_twin_afterimage_timer = 0.45
+        game_state["beam_events"].append(
+            BeamEvent(start_pos, landing, TWINSHADE_BLADE_COLOR if pose == "blade" else TWINSHADE_SHADOW_COLOR)
+        )
+        spawn_attack_impact(game_state, self.pos, TWINSHADE_BLADE_COLOR, radius=32, thickness=4, burst_count=22)
+        return True
+
+    def update_twin(self, dt, game_state):
+        if self.design_twin_afterimage_timer > 0:
+            self.design_twin_afterimage_timer = max(0.0, self.design_twin_afterimage_timer - dt)
+        if self.design_twin_resonance_timer > 0:
+            self.design_twin_resonance_timer = max(0.0, self.design_twin_resonance_timer - dt)
+            if self.design_twin_resonance_timer == 0:
+                self.design_twin_afterimage_timer = 0.45
+                if game_state is not None:
+                    spawn_attack_impact(game_state, self.pos, TWINSHADE_SHADOW_COLOR, radius=22, thickness=3, burst_count=14)
+        if self.design_twin_blade_mark_timer > 0:
+            self.design_twin_blade_mark_timer = max(0.0, self.design_twin_blade_mark_timer - dt)
+            if self.design_twin_blade_mark_timer == 0:
+                self.design_twin_blade_marks = 0
+                self.design_twin_blade_mark_owner_id = None
 
     def revive_as_rites(self, game_state=None):
         """143 不死葬仪者：五次复活——最大生命减半、按新上限 70% 复活、清负面 + 1 秒无敌，
@@ -3536,6 +3626,15 @@ class Character:
                 damage *= 1.0 - OATH_STACK_REDUCTION * min(OATH_STACK_MAX, self.design_oath_stacks)
             if self.design_oath_solo_timer > 0:
                 damage *= 1.0 - OATH_SOLO_REDUCTION
+        # 148 双相刺影【影相】：脆皮代价 —— 受到伤害 +10%（双相共振期间免疫该代价）
+        if (
+            self.job_name == TWINSHADE_JOB_NAME
+            and self.design_twin_pose == "shadow"
+            and self.design_twin_resonance_timer <= 0
+            and not is_true_damage
+            and damage > 0
+        ):
+            damage *= 1.0 + TWINSHADE_SHADOW_DAMAGE_TAKEN
         if src_char is not None and src_char.owner_id != self.owner_id:
             if self.design_squad_mark_timer > 0 and self.design_squad_mark_owner_id == src_char.owner_id:
                 friends = max(1, sum(1 for c in game_state.get("characters", []) if c.alive and c.owner_id == src_char.owner_id))
@@ -3555,6 +3654,9 @@ class Character:
             # 147 圣咏医师【圣咏领域】：领域内友方造成的伤害 +12%
             if getattr(src_char, "design_hymn_ally_timer", 0.0) > 0:
                 damage *= 1.0 + HYMN_DOMAIN_DAMAGE_BONUS
+            # 148 双相刺影【刃相】：每层刃痕使自身对其伤害 +4%
+            if getattr(self, "design_twin_blade_marks", 0) > 0 and src_char.job_name == TWINSHADE_JOB_NAME:
+                damage *= 1.0 + TWINSHADE_MARK_BONUS_PER_STACK * min(TWINSHADE_MARK_MAX, self.design_twin_blade_marks)
             # 145 断界剑豪【刃痕】：每层使其对带刃痕目标造成的伤害 +6%
             if getattr(self, "design_rift_marks", 0) > 0 and src_char.design_meta.get("role_num") == 145:
                 damage *= 1.0 + RIFTBLADE_MARK_DAMAGE_PER * min(RIFTBLADE_MARK_MAX, self.design_rift_marks)
@@ -4356,6 +4458,9 @@ class Character:
             modifier *= 1.0 + DRAGON_AWE_MOVE_SPEED_PER_STACK * self.design_dragon_awe
         if self.job_name == "Assassin" and self.assassin_haste_timer > 0:
             modifier *= 1.3
+        # 148 双相刺影【影相】：移速 +15%（双相共振期间同样生效）
+        if self.job_name == TWINSHADE_JOB_NAME and (self.design_twin_pose == "shadow" or self.design_twin_resonance_timer > 0):
+            modifier *= 1.0 + TWINSHADE_SHADOW_MOVE_BONUS
         if self.design_ranger_speed_timer > 0:
             modifier *= 1.0 + RANGER_DASH_SPEED_BONUS
         if self.gravekeeper_rot_stacks > 0:
@@ -6077,6 +6182,7 @@ class Character:
         self.update_riftblade(dt, game_state)
         self.update_oath(dt, game_state)
         self.update_hymn(dt, game_state)
+        self.update_twin(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -6748,6 +6854,42 @@ class Character:
         if self.design_hymn_ally_timer > 0:
             hymn_pulse = 0.5 + 0.5 * math.sin(self.design_hymn_ally_timer * 6.0)
             pygame.draw.circle(surface, HYMN_COLOR, center, round(self.radius + 9 + hymn_pulse * 3), 2)
+        # 148 双相刺影：双相共振双色弧 / 切换残影 / 头顶刃痕
+        if self.job_name == TWINSHADE_JOB_NAME:
+            if self.design_twin_resonance_timer > 0:
+                twin_pulse = 0.5 + 0.5 * math.sin(self.design_twin_resonance_timer * 9.0)
+                outer_rect = pygame.Rect(
+                    center[0] - self.radius - 10,
+                    center[1] - self.radius - 10,
+                    (self.radius + 10) * 2,
+                    (self.radius + 10) * 2,
+                )
+                inner_rect = pygame.Rect(
+                    center[0] - self.radius - 6,
+                    center[1] - self.radius - 6,
+                    (self.radius + 6) * 2,
+                    (self.radius + 6) * 2,
+                )
+                pygame.draw.arc(surface, TWINSHADE_SHADOW_COLOR, outer_rect, 0.3, 3.0, 2)
+                pygame.draw.arc(surface, TWINSHADE_BLADE_COLOR, inner_rect, 3.4, 6.0, 2 + int(twin_pulse))
+            if self.design_twin_afterimage_timer > 0:
+                twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
+                pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
+                pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
+        if self.design_twin_blade_marks > 0:
+            twin_mark_y = center[1] - self.radius - 14
+            for index in range(min(TWINSHADE_MARK_MAX, int(self.design_twin_blade_marks))):
+                twin_mark_x = center[0] - (TWINSHADE_MARK_MAX - 1) * 3 + index * 6
+                pygame.draw.polygon(
+                    surface,
+                    TWINSHADE_BLADE_COLOR,
+                    [
+                        (twin_mark_x, twin_mark_y - 4),
+                        (twin_mark_x + 3, twin_mark_y),
+                        (twin_mark_x, twin_mark_y + 4),
+                        (twin_mark_x - 3, twin_mark_y),
+                    ],
+                )
         if self.design_hymn_pool > 0:
             pool_y = center[1] - self.radius - 16
             for index in range(3):

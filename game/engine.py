@@ -3245,7 +3245,7 @@ def fire_design_basic_attack(attacker, target, game_state):
                 if dealt > 0:
                     apply_design_hit_effects(attacker, victim, game_state, True)
             if fire_form:
-                bonus_damage = attacker.max_hp * 0.02
+                bonus_damage = attacker.max_hp * SUNFIRE_TRUE_RATIO_1
                 for victim in targets:
                     if victim.alive:
                         if isinstance(victim, Character):
@@ -3277,7 +3277,7 @@ def fire_design_basic_attack(attacker, target, game_state):
                 if dealt > 0:
                     apply_design_hit_effects(attacker, victim, game_state, True)
             if fire_form:
-                bonus_damage = attacker.max_hp * 0.03
+                bonus_damage = attacker.max_hp * SUNFIRE_TRUE_RATIO_2
                 for victim in dash_targets:
                     if victim.alive:
                         if isinstance(victim, Character):
@@ -3302,7 +3302,7 @@ def fire_design_basic_attack(attacker, target, game_state):
                 if dealt > 0:
                     apply_design_hit_effects(attacker, target, game_state, True)
                     if fire_form:
-                        bonus_damage = attacker.max_hp * 0.015
+                        bonus_damage = attacker.max_hp * SUNFIRE_TRUE_RATIO_3
                         if isinstance(target, Character):
                             target.take_damage(
                                 bonus_damage,
@@ -3323,7 +3323,7 @@ def fire_design_basic_attack(attacker, target, game_state):
                     if isinstance(victim, Character):
                         victim.apply_slow(0.2, 2.0)
             if fire_form:
-                bonus_damage = attacker.max_hp * 0.04
+                bonus_damage = attacker.max_hp * SUNFIRE_TRUE_RATIO_4
                 for victim in targets:
                     if victim.alive:
                         if isinstance(victim, Character):
@@ -3350,7 +3350,7 @@ def fire_design_basic_attack(attacker, target, game_state):
             if fire_form:
                 for victim in targets:
                     if victim.alive:
-                        bonus_damage = max(1.0, (getattr(victim, "max_hp", 0.0) - getattr(victim, "hp", 0.0)) * 0.08)
+                        bonus_damage = max(1.0, (getattr(victim, "max_hp", 0.0) - getattr(victim, "hp", 0.0)) * SUNFIRE_TRUE_RATIO_5)
                         if isinstance(victim, Character):
                             victim.take_damage(
                                 bonus_damage,
@@ -3405,6 +3405,35 @@ def fire_design_basic_attack(attacker, target, game_state):
                 attacker.pos.y = clamp(attacker.pos.y, ARENA_RECT.top + attacker.radius, ARENA_RECT.bottom - attacker.radius)
                 attacker.recent_move_dir = retreat
                 attacker.update_rect()
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
+    if role_num == 148:
+        # 148 双相刺影：双相斩——影相附真伤 / 刃相叠刃痕（双相共振时两者同时生效）
+        direction = target.pos - attacker.pos
+        if direction.length_squared() == 0:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        twin_damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target)
+        game_state["melee_effects"].append(
+            MeleeSwingEffect(
+                attacker.pos + direction * (attacker.radius + 2),
+                attacker.pos + direction * (attacker.get_current_attack_range() + 10),
+                attacker.get_visual_color(),
+            )
+        )
+        if attacker.design_twin_pose == "blade" or attacker.design_twin_resonance_timer > 0:
+            game_state["melee_effects"].append(
+                MeleeSwingEffect(
+                    attacker.pos + direction.rotate(20.0) * (attacker.radius + 2),
+                    attacker.pos + direction.rotate(20.0) * (attacker.get_current_attack_range() + 12),
+                    TWINSHADE_SHADOW_COLOR,
+                )
+            )
+        dealt = target.take_damage(twin_damage, source=attacker, damage_type="design_physical_twin_slash", game_state=game_state)
+        if dealt > 0:
+            apply_design_hit_effects(attacker, target, game_state, True)
+            attacker.twin_apply_pose_on_hit(target, game_state)
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
@@ -3766,6 +3795,9 @@ def cast_design_skill(caster, game_state, token=None):
         if not caster.begin_riftblade(game_state, enemies):
             return False
         return True
+    elif token == "twin_pose":
+        # 148 双相刺影【双相轮舞】：突进三连击 + 切换形态 + 双相共振 6 秒
+        return caster.begin_twin_pose(game_state)
     elif token == "hymn_domain":
         # 147 圣咏医师【圣咏领域】：全体同队友方 8 秒回血 + 30% 受伤延迟清算 + 伤害 +12%
         return caster.begin_hymn_domain(game_state)
