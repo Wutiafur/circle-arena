@@ -709,6 +709,77 @@ class MeleeHitSpark:
             )
 
 
+class BladeWave:
+    """重击型近战：向前方飞出的半月剑气，穿透至多 2 名敌人，伤害低、距离短。"""
+
+    def __init__(self, owner, pos, direction, damage, color):
+        self.owner_id = owner.owner_id
+        self.source = owner
+        self.pos = pygame.Vector2(pos)
+        self.direction = direction
+        self.damage = damage
+        self.color = color
+        self.max_range = BLADE_WAVE_RANGE
+        self.traveled = 0.0
+        self.pierce_left = BLADE_WAVE_PIERCE
+        self.hit_ids = set()
+        self.alive = True
+
+    def update(self, dt, game_state):
+        step = BLADE_WAVE_SPEED * dt
+        start_pos = pygame.Vector2(self.pos)
+        end_pos = self.pos + self.direction * step
+        if self.pierce_left > 0:
+            for unit in get_targetables(game_state):
+                if not unit.alive or unit.owner_id == self.owner_id:
+                    continue
+                if id(unit) in self.hit_ids:
+                    continue
+                if distance_point_to_segment(unit.pos, start_pos, end_pos) > BLADE_WAVE_HALF_WIDTH + getattr(unit, "radius", 0.0):
+                    continue
+                self.hit_ids.add(id(unit))
+                self.pierce_left -= 1
+                unit.take_damage(self.damage, source=self.source, damage_type="design_physical_blade_wave", game_state=game_state)
+                spawn_melee_hit_spark(self.source, unit, game_state)
+                if self.pierce_left <= 0:
+                    break
+        self.pos = end_pos
+        self.traveled += step
+        if self.traveled >= self.max_range:
+            self.alive = False
+
+    def draw(self, surface):
+        radius = 15.0
+        sweep = math.radians(120.0)
+        mid_angle = math.atan2(self.direction.y, self.direction.x)
+        half = sweep / 2.0
+        steps = 8
+        outer = [
+            pygame.Vector2(self.pos) + pygame.Vector2(math.cos(a), math.sin(a)) * radius
+            for a in [mid_angle - half + sweep * i / steps for i in range(steps + 1)]
+        ]
+        inner = [
+            pygame.Vector2(self.pos) + pygame.Vector2(math.cos(a), math.sin(a)) * (radius * 0.55)
+            for a in [mid_angle + half - sweep * i / steps for i in range(steps + 1)]
+        ]
+        crescent = [(round(p.x), round(p.y)) for p in outer + inner]
+        pygame.draw.polygon(surface, mix_color(self.color, (255, 255, 255), 0.55), crescent)
+        pygame.draw.polygon(surface, mix_color(self.color, (255, 255, 255), 0.25), crescent, 1)
+
+
+def spawn_blade_wave(attacker, game_state, direction):
+    """重击型近战挥刀后向前方飞出半月剑气。"""
+    game_state.setdefault("blade_waves", []).append(
+        BladeWave(
+            attacker,
+            attacker.pos + direction * (attacker.radius + 8),
+            direction,
+            BLADE_WAVE_DAMAGE,
+            attacker.get_visual_color(),
+        )
+    )
+
+
 def spawn_melee_hit_spark(attacker, target, game_state):
     """近战命中火花：在命中点沿撞击方向迸出粒子（重击大粒少、轻灵细粒多）。"""
     if not isinstance(target, Character) or not target.alive:
@@ -3565,6 +3636,9 @@ def fire_design_basic_attack(attacker, target, game_state):
             direction = random_unit_vector()
         direction = direction.normalize()
         game_state["melee_effects"].append(MeleeSwingEffect(attacker.pos + direction * (attacker.radius + 2), attacker.pos + direction * (attacker.get_current_attack_range() + 10)))
+        # 重击型近战：挥刀向前方飞出半月剑气（穿透 2 人，低伤害溅射）
+        if role_num in MELEE_SPARK_HEAVY_ROLES:
+            spawn_blade_wave(attacker, game_state, direction)
         # 勇者满级(10级)：普攻双连击
         hero_twice = role_num == 98 and getattr(attacker, "design_hero_level10", False)
         # 133 赤刃血姬【狂血二连】：狂血期间普攻变二连击

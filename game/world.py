@@ -84,6 +84,7 @@ def create_game_state(player_count, timed_weapon_orb_drops_enabled=True):
         "projectiles": [],
         "melee_effects": [],
         "melee_sparks": [],
+        "blade_waves": [],
         "summons": [],
         "mines": [],
         "decoys": [],
@@ -291,6 +292,8 @@ def update_world_lists(game_state, dt):
         melee_effect.update(dt)
     for spark in game_state.get("melee_sparks", []):
         spark.update(dt)
+    for blade_wave in game_state.get("blade_waves", []):
+        blade_wave.update(dt, game_state)
     for projectile in game_state["projectiles"]:
         projectile.update(dt, game_state)
     for summon in game_state["summons"]:
@@ -338,6 +341,7 @@ def update_world_lists(game_state, dt):
     game_state["spell_trail_particles"] = [particle for particle in game_state["spell_trail_particles"] if particle.alive]
     game_state["melee_effects"] = [melee_effect for melee_effect in game_state["melee_effects"] if melee_effect.alive]
     game_state["melee_sparks"] = [spark for spark in game_state.get("melee_sparks", []) if spark.alive]
+    game_state["blade_waves"] = [blade_wave for blade_wave in game_state.get("blade_waves", []) if blade_wave.alive]
     if game_state["shake_timer"] > 0:
         game_state["shake_timer"] = max(0.0, game_state["shake_timer"] - dt)
         if game_state["shake_timer"] == 0:
@@ -371,6 +375,8 @@ def draw_world(surface, game_state, label_font):
         frost_comet.draw(surface)
     for projectile in game_state["projectiles"]:
         projectile.draw(surface)
+    for blade_wave in game_state.get("blade_waves", []):
+        blade_wave.draw(surface)
     for beam_event in game_state["beam_events"]:
         beam_event.draw(surface)
     for attack_fx in game_state["attack_fx"]:
