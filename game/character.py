@@ -545,16 +545,11 @@ class Character:
         self.design_xuan_bulwark_timer = 0.0
         self.design_xuan_bulwark_shield = 0.0
         self.design_xuan_bulwark_broken_triggered = False
-        self.design_tiger_prey_id = None
-        self.design_tiger_hunt_value = 0.0
+        # 101 白虎：裂伤（挂给任意角色）/ 虎魄 / 血影追击移速加成
         self.design_tiger_wound = 0
-        self.design_tiger_same_target_id = None
-        self.design_tiger_same_hits = 0
+        self.design_tiger_wound_timer = 0.0
         self.design_tiger_power = 0
-        self.design_tiger_prey_charge_window = 0.0
-        self.design_tiger_prey_charge_count = 0
-        self.design_tiger_trail_distance = 0.0
-        self.design_tiger_blood_speed_timer = 0.0
+        self.design_tiger_trail_bonus = 0.0
         self.design_aurora_burn = 0
         self.design_aurora_burn_timer = 0.0
         self.design_aurora_burn_source = None
@@ -1042,8 +1037,6 @@ class Character:
             damage += max(0.0, speed_ratio - 1.0) * 60.0
         if self.is_phoenix():
             damage += (self.design_phoenix_feather // PHOENIX_FEATHER_PER_BONUS) * PHOENIX_FEATHER_DAMAGE_BONUS
-        if self.is_tiger() and random.random() < TIGER_CRIT_CHANCE:
-            damage *= 1.5 + TIGER_POWER_CRIT_DAMAGE_PER_STACK * self.design_tiger_power
         if self.job_name == "Bloodwraith" and self.bloodwraith_rage_active:
             damage *= BLOODWRAITH_RAGE_DAMAGE_MULTIPLIER
         if self.design_crit_multiplier > 1.0:
@@ -1365,41 +1358,34 @@ class Character:
     def is_tiger(self):
         return self.job_name == TIGER_JOB_NAME
 
-    def get_tiger_prey(self, game_state):
-        if game_state is None or self.design_tiger_prey_id is None:
-            return None
-        for unit in game_state.get("characters", []):
-            if id(unit) == self.design_tiger_prey_id and unit.alive:
-                return unit
-        return None
-
-    def mark_tiger_prey(self, game_state):
-        if game_state is None:
-            return
-        candidates = [
-            e for e in game_state.get("characters", [])
-            if e.alive and e.owner_id != self.owner_id
-        ]
-        if not candidates:
-            self.design_tiger_prey_id = None
-            return
-        prey = min(candidates, key=lambda e: (e.hp, (e.pos - self.pos).length_squared()))
-        self.design_tiger_prey_id = id(prey)
-
     def apply_tiger_wound(self, stacks=1):
-        self.design_tiger_wound = min(TIGER_WOUND_MAX, self.design_tiger_wound + max(0, int(stacks)))
+        """101 白虎【嗜血裂伤】：目标身上叠裂伤（最多 4 层，5 秒刷新）。"""
+        self.design_tiger_wound = min(TIGER_LACERATION_MAX, self.design_tiger_wound + max(0, int(stacks)))
+        self.design_tiger_wound_timer = TIGER_LACERATION_DURATION
 
-    def tiger_prey_charge(self):
-        if self.design_tiger_prey_charge_count >= TIGER_PREY_CHARGE_MAX_PER_SEC:
+    def tiger_gain_power(self):
+        self.design_tiger_power = min(TIGER_POWER_MAX, self.design_tiger_power + 1)
+
+    def tiger_refresh_move_bonus(self, game_state):
+        """101 白虎【血影追击】：场上每 1 名带裂伤敌人 +5% 移速（最多 +20%）。"""
+        if game_state is None:
+            self.design_tiger_trail_bonus = 0.0
             return
-        self.design_tiger_prey_charge_count += 1
-        self.gain_mp(TIGER_PREY_CHARGE_PER_HIT, "tiger_prey")
+        count = sum(
+            1
+            for unit in game_state.get("characters", [])
+            if unit.alive and unit.owner_id != self.owner_id and getattr(unit, "design_tiger_wound", 0) > 0
+        )
+        self.design_tiger_trail_bonus = min(TIGER_TRAIL_MOVE_MAX, count * TIGER_TRAIL_MOVE_PER_ENEMY)
 
-    def tiger_execute_kill(self, game_state):
-        self.attack_cooldown = 0.0
-        self.design_tiger_power = min(TIGER_POWER_MAX, self.design_tiger_power + TIGER_EXECUTE_POWER_GAIN)
-        self.design_tiger_prey_id = None
-        self.mark_tiger_prey(game_state)
+    def update_tiger_wound(self, dt):
+        """裂伤到期清空（所有角色通用，仅裂伤>0 时生效）。"""
+        if self.design_tiger_wound <= 0:
+            return
+        self.design_tiger_wound_timer = max(0.0, self.design_tiger_wound_timer - dt)
+        if self.design_tiger_wound_timer == 0:
+            self.design_tiger_wound = 0
+
 
     def is_dragon(self):
         return self.job_name == DRAGON_JOB_NAME
@@ -1540,6 +1526,8 @@ class Character:
             if self.sniper_stationary_ready:
                 bonus *= 1.0 + SNIPER_STATIONARY_BONUS
             return bonus
+        if self.is_tiger() and self.design_tiger_power > 0:
+            return 1.0 + TIGER_POWER_DAMAGE_PER * self.design_tiger_power
         return 1.0
 
     def add_true_shield(self, amount):
@@ -3108,14 +3096,6 @@ class Character:
                         color=HELLBRINGER_TRAIL_COLOR,
                     ),
                 )
-        if self.design_tiger_wound > 0 and game_state is not None:
-            self.design_tiger_trail_distance += distance
-            while self.design_tiger_trail_distance >= TIGER_WOUND_TRAIL_SPACING:
-                self.design_tiger_trail_distance -= TIGER_WOUND_TRAIL_SPACING
-                add_design_effect(
-                    game_state,
-                    DesignEffect("tiger_blood_trail", self, self.pos, radius=5.0, lifetime=TIGER_WOUND_TRAIL_LIFETIME),
-                )
         if self.is_dragon():
             self.design_dragon_move_distance += distance
             while self.design_dragon_move_distance >= DRAGON_MOVE_BONUS_DISTANCE:
@@ -3128,6 +3108,9 @@ class Character:
             return
         if self.config["mp_mode"] == "death_count":
             self.gain_mp(self.config["mp_rate"], "death_count")
+        # 101 白虎【血影追击】：带裂伤敌人阵亡 → +40% 充能
+        if self.is_tiger() and getattr(fallen, "design_tiger_wound", 0) > 0:
+            self.gain_mp(TIGER_KILL_CHARGE, "tiger_laceration_kill")
         if self.is_gravekeeper() and game_state is not None:
             field = self.get_gravekeeper_active_field(game_state)
             if field is not None:
@@ -3820,7 +3803,7 @@ class Character:
         if self.is_xuanwu() and self.design_shell_stacks > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - XUANWU_SHELL_DAMAGE_REDUCTION_PER_STACK * self.design_shell_stacks)
         if source_character is not None and source_character.is_tiger() and self.design_tiger_wound > 0 and not is_true_damage:
-            damage *= 1.0 + TIGER_WOUND_DAMAGE_AMP_PER_STACK * min(TIGER_WOUND_MAX, self.design_tiger_wound)
+            damage *= 1.0 + TIGER_LACERATION_DAMAGE_PER * min(TIGER_LACERATION_MAX, self.design_tiger_wound)
         if self.is_dragon() and not is_true_damage:
             if self.design_dragon_form == "thunder":
                 damage *= 1.0 - DRAGON_THUNDER_DAMAGE_REDUCTION
@@ -4310,12 +4293,6 @@ class Character:
         if damage > 0:
             if count_on_damage_dealt and source_character is not None and source_character.owner_id != self.owner_id:
                 source_character.on_damage_dealt(damage, damage_type)
-                if source_character.is_tiger() and source_character.design_tiger_prey_id == id(self):
-                    source_character.design_tiger_hunt_value = min(
-                        TIGER_HUNT_VALUE_MAX,
-                        source_character.design_tiger_hunt_value + damage,
-                    )
-                    source_character.tiger_prey_charge()
                 if self.design_link_timer > 0 and self.design_link_target_id is not None and not str(damage_type).startswith("true_design_link"):
                     linked = next((target for target in get_targetables(game_state) if id(target) == self.design_link_target_id), None) if game_state is not None else None
                     if linked is not None and linked.alive:
@@ -4451,9 +4428,7 @@ class Character:
         if self.job_name == SOUL_ARBITER_JOB_NAME and self.soul_arbiter_hunt_timer > 0:
             modifier *= 1.0 + SOUL_ARBITER_HUNT_SPEED_BONUS
         if self.is_tiger():
-            modifier *= 1.0 + TIGER_POWER_MOVE_SPEED_PER_STACK * self.design_tiger_power
-            if self.design_tiger_blood_speed_timer > 0:
-                modifier *= 1.0 + TIGER_WOUND_TRAIL_SPEED_BONUS
+            modifier *= 1.0 + self.design_tiger_trail_bonus
         if self.is_dragon():
             modifier *= 1.0 + DRAGON_AWE_MOVE_SPEED_PER_STACK * self.design_dragon_awe
         if self.job_name == "Assassin" and self.assassin_haste_timer > 0:
@@ -6081,23 +6056,8 @@ class Character:
                 if self.design_xuan_bulwark_timer == 0:
                     self.design_xuan_bulwark_shield = 0.0
         if self.is_tiger():
-            if self.design_tiger_prey_charge_window > 0:
-                self.design_tiger_prey_charge_window = max(0.0, self.design_tiger_prey_charge_window - dt)
-                if self.design_tiger_prey_charge_window == 0:
-                    self.design_tiger_prey_charge_count = 0
-            if self.design_tiger_blood_speed_timer > 0:
-                self.design_tiger_blood_speed_timer = max(0.0, self.design_tiger_blood_speed_timer - dt)
-            prey = self.get_tiger_prey(game_state)
-            if prey is None:
-                self.mark_tiger_prey(game_state)
-            if game_state is not None:
-                near_trail = False
-                for effect in game_state.get("design_effects", []):
-                    if effect.alive and effect.effect_type == "tiger_blood_trail" and (effect.pos - self.pos).length() <= effect.radius + self.radius + 30.0:
-                        near_trail = True
-                        break
-                if near_trail:
-                    self.design_tiger_blood_speed_timer = max(self.design_tiger_blood_speed_timer, TIGER_WOUND_TRAIL_SPEED_GRACE)
+            # 血影追击：按带裂伤敌人数量结算移速加成
+            self.tiger_refresh_move_bonus(game_state)
         if self.is_dragon():
             if self.design_dragon_sweep_cooldown > 0:
                 self.design_dragon_sweep_cooldown = max(0.0, self.design_dragon_sweep_cooldown - dt)
@@ -6183,6 +6143,7 @@ class Character:
         self.update_oath(dt, game_state)
         self.update_hymn(dt, game_state)
         self.update_twin(dt, game_state)
+        self.update_tiger_wound(dt)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -6890,6 +6851,19 @@ class Character:
                         (twin_mark_x - 3, twin_mark_y),
                     ],
                 )
+        # 101 白虎：被裂伤标记的角色头顶红色爪痕；白虎本人头顶虎魄刻度
+        if self.design_tiger_wound > 0:
+            wound_y = center[1] - self.radius - 14
+            for index in range(min(TIGER_LACERATION_MAX, int(self.design_tiger_wound))):
+                wound_x = center[0] - (TIGER_LACERATION_MAX - 1) * 3 + index * 6
+                pygame.draw.line(surface, TIGER_WOUND_COLOR, (wound_x - 2, wound_y + 3), (wound_x, wound_y - 3), 2)
+                pygame.draw.line(surface, TIGER_WOUND_COLOR, (wound_x, wound_y - 3), (wound_x + 2, wound_y + 3), 2)
+        if self.is_tiger() and self.design_tiger_power > 0:
+            power_y = center[1] - self.radius - 22
+            for index in range(TIGER_POWER_MAX):
+                power_x = center[0] - (TIGER_POWER_MAX - 1) * 4 + index * 8
+                color = TIGER_HUNT_MARKER_COLOR if index < self.design_tiger_power else (92, 82, 62)
+                pygame.draw.circle(surface, color, (power_x, power_y), 2)
         if self.design_hymn_pool > 0:
             pool_y = center[1] - self.radius - 16
             for index in range(3):
@@ -7213,11 +7187,6 @@ class Character:
         self.draw_shape(surface)
         self.draw_bars(surface, label_font)
         self.draw_skill_fx(surface)
-        if self.is_tiger() and self.design_tiger_prey_id is not None:
-            prey = next((c for c in getattr(self, "_design_cached_characters", []) if id(c) == self.design_tiger_prey_id and c.alive), None)
-            if prey is not None:
-                marker = label_font.render("猎", True, TIGER_HUNT_MARKER_COLOR)
-                surface.blit(marker, marker.get_rect(center=(round(prey.pos.x), round(prey.pos.y - prey.radius - 30))))
         # 充能师过载受益者：头顶悬浮金色「充」字铭文（充能师本人已用充能核表示，不重复）
         if self.job_name != CHARGE_MASTER_JOB_NAME and self.design_overload_timer > 0:
             charge_mark = label_font.render("充", True, CHARGE_GOLD)

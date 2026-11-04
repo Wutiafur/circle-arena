@@ -572,13 +572,10 @@ def describe_design_state(character):
         if character.design_xuan_bulwark_timer > 0:
             parts.append("壁垒")
     elif character.is_tiger():
-        if character.design_tiger_prey_id is not None:
-            parts.append("猎")
-        parts.append(f"虎魄{character.design_tiger_power}")
-        if character.design_tiger_hunt_value >= 100:
-            parts.append("猎杀满")
-        elif character.design_tiger_hunt_value > 0:
-            parts.append(f"猎杀{int(character.design_tiger_hunt_value)}")
+        if character.design_tiger_power > 0:
+            parts.append(f"虎魄{character.design_tiger_power}")
+        if character.design_tiger_wound > 0:
+            parts.append(f"裂伤{character.design_tiger_wound}")
     elif character.is_dragon():
         parts.append("雷" if character.design_dragon_form == "thunder" else "木")
         breath = character.get_dragon_breath()

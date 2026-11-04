@@ -3220,18 +3220,6 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
             target.apply_phoenix_fire(1, source=attacker, game_state=game_state)
     if role_num == 100:
         attacker.add_shell(1)
-    if role_num == 101:
-        target.apply_tiger_wound(1)
-        if attacker.design_tiger_same_target_id != id(target):
-            attacker.design_tiger_same_target_id = id(target)
-            attacker.design_tiger_same_hits = 1
-        else:
-            attacker.design_tiger_same_hits += 1
-        if attacker.design_tiger_same_hits % 3 == 0:
-            lost_hp = max(0.0, target.max_hp - target.hp)
-            wound_bonus = lost_hp * TIGER_WOUND_THIRD_DAMAGE_LOST_HP_RATIO
-            if wound_bonus > 0:
-                target.take_damage(wound_bonus, source=attacker, damage_type="design_physical_tiger_wound", game_state=game_state)
     if role_num == 102:
         attacker.design_dragon_hit_count += 1
         if attacker.design_dragon_hit_count % DRAGON_BREATH_HIT_INTERVAL == 0:
@@ -3681,6 +3669,13 @@ def fire_design_basic_attack(attacker, target, game_state):
                 # 145 断界剑豪【刃痕】：普攻命中叠 1 层（最多 5 层）
                 if role_num == 145:
                     attacker.apply_rift_mark(target, game_state)
+                # 101 白虎【嗜血裂伤】：普攻命中叠裂伤；命中带裂伤目标回复该次伤害 25%
+                if role_num == 101:
+                    target.apply_tiger_wound(1)
+                    if getattr(target, "design_tiger_wound", 0) > 0:
+                        heal_amount = dealt * TIGER_LACERATION_LIFESTEAL
+                        attacker.heal(heal_amount)
+                        spawn_damage_text(game_state, attacker, 0.0, text="+%d" % round(heal_amount), color=TIGER_WOUND_COLOR)
                 # 143 不死葬仪者：第 3 次复活普攻吸血 15%、第 4 次复活普攻附带 30% 真伤
                 if role_num == 143:
                     if getattr(attacker, "design_rites_lifesteal", 0.0) > 0:
@@ -4544,35 +4539,54 @@ def cast_design_skill(caster, game_state, token=None):
                 enemy.design_taunt_timer = max(enemy.design_taunt_timer, XUANWU_BULWARK_TAUNT_DURATION)
                 enemy.design_taunt_owner_id = caster.owner_id
     elif token == "tiger_roar":
-        prey = caster.get_tiger_prey(game_state)
-        if caster.design_tiger_hunt_value >= TIGER_HUNT_VALUE_MAX:
-            caster.design_tiger_hunt_value = 0.0
-            caster.gain_mp(TIGER_EXECUTE_CHARGE, "tiger_execute")
-            if prey is not None and prey.alive:
-                lost_hp = max(0.0, prey.max_hp - prey.hp)
-                exec_damage = TIGER_EXECUTE_DAMAGE_BASE + lost_hp * TIGER_EXECUTE_DAMAGE_LOST_HP_RATIO
-                prey.take_damage(exec_damage, source=caster, damage_type="design_physical_tiger_execute", game_state=game_state)
-                if not prey.alive:
-                    caster.tiger_execute_kill(game_state)
-            else:
-                caster.mark_tiger_prey(game_state)
-        else:
-            direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
-            direction = direction.normalize()
-            roar_targets = collect_targets_in_cone(caster.pos, direction, TIGER_ROAR_RANGE, TIGER_ROAR_HALF_ANGLE, caster.owner_id, game_state)
-            total_dealt = 0.0
-            for enemy in roar_targets:
-                roar_damage = TIGER_ROAR_DAMAGE_BASE + TIGER_ROAR_DAMAGE_PER_POWER * caster.design_tiger_power
-                dealt = enemy.take_damage(roar_damage, source=caster, damage_type="design_physical_tiger_roar", game_state=game_state)
-                total_dealt += dealt
-                if isinstance(enemy, Character):
-                    enemy.apply_tiger_wound(1)
-                    enemy.apply_slow(TIGER_ROAR_SLOW, TIGER_ROAR_SLOW_DURATION)
-            if prey is not None and prey.alive and prey in roar_targets:
-                prey.apply_tiger_wound(1)
-                caster.heal(total_dealt * TIGER_ROAR_HEAL_RATIO)
-            if prey is not None and not prey.alive:
-                caster.tiger_execute_kill(game_state)
+        # 101 白虎【虎啸处决】：扑向最近带裂伤最多的敌人，对沿途及目标造成 (60 + 已损失生命 25%) 物理伤害并减速；
+        # 击杀则刷新普攻冷却、回复 25% 最大生命、叠 1 层虎魄
+        enemies = [
+            enemy
+            for enemy in get_targetables(game_state)
+            if enemy.alive and isinstance(enemy, Character) and enemy.owner_id != caster.owner_id
+        ]
+        if not enemies:
+            return False
+        target = max(
+            enemies,
+            key=lambda enemy: (getattr(enemy, "design_tiger_wound", 0), -(enemy.pos - caster.pos).length_squared()),
+        )
+        direction = target.pos - caster.pos
+        if direction.length_squared() == 0:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        start_pos = pygame.Vector2(caster.pos)
+        gap = max(0.0, (target.pos - caster.pos).length() - (target.radius + caster.radius + 6.0))
+        landing = caster.pos + direction * min(gap, TIGER_EXECUTE_DASH_RANGE)
+        landing.x = clamp(landing.x, ARENA_RECT.left + caster.radius, ARENA_RECT.right - caster.radius)
+        landing.y = clamp(landing.y, ARENA_RECT.top + caster.radius, ARENA_RECT.bottom - caster.radius)
+        caster.pos = pygame.Vector2(landing)
+        caster.update_rect()
+        caster.recent_move_dir = direction
+        game_state["melee_effects"].append(MeleeSwingEffect(start_pos, landing, TIGER_WOUND_COLOR))
+        game_state["beam_events"].append(BeamEvent(start_pos, landing, TIGER_HUNT_MARKER_COLOR))
+        executed = False
+        for enemy in enemies:
+            if not enemy.alive:
+                continue
+            if distance_point_to_segment(enemy.pos, start_pos, landing) > TIGER_EXECUTE_PATH_WIDTH + enemy.radius:
+                continue
+            lost_hp = max(0.0, enemy.max_hp - enemy.hp)
+            exec_damage = TIGER_EXECUTE_DAMAGE_BASE + lost_hp * TIGER_EXECUTE_DAMAGE_LOST_HP_RATIO
+            enemy.take_damage(exec_damage, source=caster, damage_type="design_physical_tiger_execute", game_state=game_state)
+            enemy.apply_tiger_wound(1)
+            enemy.apply_slow(TIGER_EXECUTE_SLOW, TIGER_EXECUTE_SLOW_DURATION)
+            spawn_attack_impact(game_state, enemy.pos, TIGER_WOUND_COLOR, radius=16, thickness=3, burst_count=10)
+            if not enemy.alive:
+                executed = True
+        if executed:
+            caster.attack_cooldown = 0.0
+            caster.heal(caster.max_hp * TIGER_EXECUTE_HEAL_RATIO)
+            caster.tiger_gain_power()
+            spawn_attack_impact(game_state, caster.pos, TIGER_HUNT_MARKER_COLOR, radius=30, thickness=4, burst_count=18)
+            spawn_damage_text(game_state, caster, 0.0, text="处决!", color=TIGER_HUNT_MARKER_COLOR)
+        return True
     elif token == "dragon_sweep":
         if caster.design_dragon_sweep_cooldown <= 0:
             direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
