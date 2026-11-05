@@ -1810,8 +1810,21 @@ class DesignEffect:
                     dealt = target.take_damage(damage, source=self.owner, damage_type="design_physical_soul_slash", game_state=game_state)
                     slash_color = SOUL_SLASH_CRIT_COLOR if crit else SOUL_SLASH_COLOR
                     attack_origin = pygame.Vector2(self.pos)
+                    # 【灭魂九连斩】每段一道月牙刀光：以目标为圆心、朝剑灵方向随机偏转 ±25° 挥出
+                    strike_dir = target.pos - attack_origin
+                    if strike_dir.length_squared() <= 1e-6:
+                        strike_dir = random_unit_vector()
+                    strike_dir = strike_dir.normalize().rotate(random.uniform(-25.0, 25.0))
+                    arc_len = 46.0 if crit else 36.0
+                    game_state["melee_effects"].append(
+                        MeleeSwingEffect(
+                            target.pos - strike_dir * (arc_len * 0.5),
+                            target.pos + strike_dir * (arc_len * 0.5),
+                            slash_color,
+                        )
+                    )
                     game_state["beam_events"].append(BeamEvent(attack_origin, target.pos, slash_color))
-                    spawn_attack_impact(game_state, target.pos, slash_color, radius=12 if not crit else 18, thickness=3, burst_count=10 if not crit else 14)
+                    spawn_attack_impact(game_state, target.pos, slash_color, radius=12 if not crit else 20, thickness=3, burst_count=10 if not crit else 16)
                     if dealt <= 0 or not target.alive:
                         target = select_nearest_enemy(self.owner, game_state["characters"]) if self.owner is not None else None
                         if target is not None:
@@ -1827,6 +1840,10 @@ class DesignEffect:
                     strikes_left = min(strikes_left, max_total - total_done)
                 self.data["strikes_left"] = strikes_left
                 if strikes_left <= 0 or total_done >= max_total:
+                    # 收束炸裂：九连斩结束时残痕向内收束后炸开
+                    finish_pos = pygame.Vector2(target.pos) if target is not None and getattr(target, "alive", False) else pygame.Vector2(self.pos)
+                    spawn_attack_impact(game_state, finish_pos, SOUL_SLASH_COLOR, radius=40, thickness=4, burst_count=24)
+                    spawn_attack_impact(game_state, finish_pos, SOUL_SLASH_CRIT_COLOR, radius=20, thickness=3, burst_count=14)
                     self.alive = False
                 else:
                     self.lifetime = SOUL_NINE_SLASH_DELAY
@@ -2468,7 +2485,7 @@ class DesignEffect:
         elif self.effect_type == "soul_slash":
             pulse = 0.5 + 0.5 * math.sin(self.timer * 24.0)
             center = (round(self.pos.x), round(self.pos.y))
-            pygame.draw.circle(overlay, (*SOUL_SLASH_COLOR, int(90 + 90 * pulse)), center, round(6 + 6 * pulse))
+            pygame.draw.circle(overlay, (*SOUL_SLASH_COLOR, int(70 + 80 * pulse)), center, round(4 + 4 * pulse))
         elif self.effect_type == "charge_siphon":
             # 吸能流光：飞行光点 + 累积拖尾（沿起点→充能师方向渐隐）
             owner = self.owner
