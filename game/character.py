@@ -699,7 +699,11 @@ class Character:
     def apply_windstorm_physical_resistance(self, amount=WINDSTORM_FOX_PHYS_RESIST_BONUS, duration=WINDSTORM_FOX_PHYS_RESIST_DURATION):
         if not self.is_windstorm_fox() or amount <= 0:
             return
-        self.windstorm_physical_resistance_bonus += amount
+        # 设计文档：SR 档「+0.5 物抗 3 秒」——一次性增益，不随命中次数叠加（旧实现每次命中都 +0.5，
+        # 12 发风刃叠到 +6.0 → damage *= max(0, 1-6) = 0，完全免疫物理伤害）
+        self.windstorm_physical_resistance_bonus = min(
+            WINDSTORM_FOX_PHYS_RESIST_BONUS, self.windstorm_physical_resistance_bonus + amount
+        )
         self.windstorm_physical_resistance_timer = max(self.windstorm_physical_resistance_timer, duration)
 
     def apply_equilibrium_resistance_penalty(self, amount=EQUILIBRIUM_THRESHOLD_RESIST_EXCHANGE, duration=EQUILIBRIUM_THRESHOLD_RESIST_DURATION):
