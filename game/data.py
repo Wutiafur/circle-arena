@@ -358,8 +358,8 @@ PYRO_EMBER_TICK_BONUS = 1.5
 PYRO_EMBER_CHILL_BONUS = 0.15
 BEHEMOTH_STOMP_RADIUS = 110.0
 BEHEMOTH_STOMP_DAMAGE = 50
-BEHEMOTH_STOMP_STUN = 2.5
-BEHEMOTH_TRUE_SHIELD = 200.0
+BEHEMOTH_STOMP_STUN = 1.5
+BEHEMOTH_TRUE_SHIELD = 150.0
 TOXIC_FIELD_RADIUS = 60.0
 TOXIC_FIELD_DURATION = 8.0
 TOXIC_FIELD_DPS = 18.0
@@ -443,9 +443,9 @@ WARLOCK_BEAM_WIDTH = 22.0
 WARLOCK_BEAM_RANGE = 1200.0
 TINKERER_OVERCLOCK_DURATION = 3.0
 VALKYRIE_DIVE_DURATION = 1.4
-VALKYRIE_TRUE_SHIELD = 500.0
+VALKYRIE_TRUE_SHIELD = 300.0
 VALKYRIE_SLAM_RADIUS = 70.0
-VALKYRIE_SLAM_DAMAGE = 80.0
+VALKYRIE_SLAM_DAMAGE = 65.0
 VALKYRIE_SLAM_STUN = 1.0
 VALKYRIE_RETARGET_RADIUS = 90.0
 VALKYRIE_LANDING_LIFETIME = 0.7
@@ -1496,7 +1496,7 @@ JOB_DEFS = {
         "mp_mode": "damage_taken_flat",
         "mp_rate": 2.0,
         "attack_type": "melee",
-        "attack_damage": 18,
+        "attack_damage": 15,
         "attack_range": 54,
         "attack_interval": 1.2,
         "projectile_speed": 240.0,
@@ -1855,7 +1855,7 @@ JOB_DEFS.update(
             "color": (255, 208, 54),
             "max_hp": 1000,
             "mp_mode": "damage_taken_scaled",
-            "mp_rate": 1.2,
+            "mp_rate": 0.8,
             "attack_type": "melee",
             "attack_damage": 50,
             "attack_range": 48,
@@ -2053,7 +2053,7 @@ CHARACTER_DATA = {
         "attack_range": JOB_DEFS["Behemoth"]["attack_range"],
         "mp_charge_style": "Gain 2 percent MP when damaged",
         "skill_name": "Stomp",
-        "skill_description": "Smashes the ground to stun nearby enemies for 2.5 seconds, deals 50 damage, and gains a 200-point true shield that blocks the same amount of incoming damage. Higher stonehide stacks increase the impact and shield strength.",
+        "skill_description": "Smashes the ground to stun nearby enemies for 1.5 seconds, deals 50 damage, and gains a 200-point true shield that blocks the same amount of incoming damage. Higher stonehide stacks increase the impact and shield strength.",
         "passive_name": "Stonehide Rampart",
         "passive_description": "Every 20 damage taken grants 1 stone stack, up to 5. Each stack reduces incoming damage by 3 percent, raises move speed by 2 percent, and basic damage by 5 percent. At full stacks, Stomp strikes harder and reinforces the true shield.",
     },
@@ -3652,7 +3652,9 @@ WEAPON_ORB_POOL = [weapon_id for weapon_id in WEAPON_DEFS.keys() if weapon_id !=
 def rebalance_basic_attacks():
     for config in JOB_DEFS.values():
         if not config.get("use_design_attack_damage"):
-            config["attack_damage"] = max(1, int(config["attack_damage"] * 0.5)) * 10
+            # 基础职业普攻统一倍率：原 ×0.5×10 让 39 个基础职业的 DPS 达到设计角色的 2~8 倍，
+            # 下调到 ×0.35×10（Behemoth 18→60、Frost Mage 8→20 等）
+            config["attack_damage"] = max(1, int(config["attack_damage"] * 0.35)) * 10
         if not config.get("use_design_attack_speed"):
             config["attack_interval"] = BASIC_ATTACK_COOLDOWN
 
