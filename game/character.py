@@ -119,6 +119,7 @@ class Character:
         self.prelate_bless = False
         self.prelate_wrap_pending = False
         self.prelate_lone_buff = False
+        self.prelate_had_envy_ally = False
         self.prelate_leavatin_pulse = 0.0
         self.rect = pygame.Rect(0, 0, CHARACTER_SIZE, CHARACTER_SIZE)
         self.wander_dir = random_unit_vector()
@@ -1929,10 +1930,14 @@ class Character:
             for c in game_state["characters"]:
                 if c.alive and c.owner_id == self.owner_id and getattr(c, "faction_tag", None) == "嫉妒":
                     c.prelate_bless = True
-        # 孤狼觉醒：友方其他嫉妒角色全部阵亡 → 立刻莱瓦汀 + 30%物理吸血 + 30%受伤减免
+        # 孤狼觉醒：友方其他嫉妒角色「全部阵亡」→ 立刻莱瓦汀 + 30%物理吸血 + 30%受伤减免
+        # 注意：必须先真的拥有过嫉妒队友，否则（队伍里本就没有嫉妒角色）不算「全部阵亡」，
+        # 否则 3v3 随机配队下会开局白送莱瓦汀 + 30% 吸血 + 30% 减伤（旧实现即如此）
         if not self.prelate_lone_buff:
             ally_envy = [c for c in game_state["characters"] if c.alive and c.owner_id == self.owner_id and c is not self and getattr(c, "faction_tag", None) == "嫉妒"]
-            if not ally_envy:
+            if ally_envy:
+                self.prelate_had_envy_ally = True
+            elif self.prelate_had_envy_ally:
                 self.prelate_lone_buff = True
                 self.prelate_leavatin = True
         self.prelate_ten_sec_timer += dt
@@ -2793,7 +2798,7 @@ class Character:
                     damage_type="design_physical_colossus_slam",
                     game_state=game_state,
                 )
-                if stage == 2 and dealt > 0:
+                if stage == 2 and dealt > 0 and isinstance(unit, Character):
                     knock_dir = unit.pos - self.pos
                     if knock_dir.length_squared() <= 1e-6:
                         knock_dir = random_unit_vector()

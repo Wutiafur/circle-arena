@@ -3670,7 +3670,7 @@ def fire_design_basic_attack(attacker, target, game_state):
                 if role_num == 145:
                     attacker.apply_rift_mark(target, game_state)
                 # 101 白虎【嗜血裂伤】：普攻命中叠裂伤；命中带裂伤目标回复该次伤害 25%
-                if role_num == 101:
+                if role_num == 101 and isinstance(target, Character):
                     target.apply_tiger_wound(1)
                     if getattr(target, "design_tiger_wound", 0) > 0:
                         heal_amount = dealt * TIGER_LACERATION_LIFESTEAL
