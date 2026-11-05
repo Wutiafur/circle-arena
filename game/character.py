@@ -382,6 +382,9 @@ class Character:
         self.design_ironvow_window_timer = IRONVOW_WINDOW
         self.design_ironvow_taunt_timer = 0.0
         self.design_ironvow_block_flash = 0.0
+        # 61 浪人【心眼】：每 5 秒 1 秒免疫
+        self.design_ronin_invuln_timer = 0.0
+        self.design_ronin_mind_eye_cd = RONIN_MIND_EYE_INTERVAL
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -2651,6 +2654,19 @@ class Character:
             self.spell_resistance += self.design_aether_shred_amount
             self.design_aether_shred_amount = 0.0
 
+    def update_ronin(self, dt, game_state):
+        """61 浪人【心眼】：每 5 秒获得 1 秒免疫（此前该被动从未实现）。"""
+        if self.job_name != "DesignRole61_ronin":
+            return
+        if self.design_ronin_invuln_timer > 0:
+            self.design_ronin_invuln_timer = max(0.0, self.design_ronin_invuln_timer - dt)
+        self.design_ronin_mind_eye_cd -= dt
+        if self.design_ronin_mind_eye_cd <= 0:
+            self.design_ronin_mind_eye_cd = RONIN_MIND_EYE_INTERVAL
+            self.design_ronin_invuln_timer = RONIN_MIND_EYE_DURATION
+            if game_state is not None:
+                spawn_attack_impact(game_state, self.pos, RONIN_MIND_EYE_COLOR, radius=20, thickness=3, burst_count=12)
+
     def update_volley(self, dt, game_state):
         """138 千刃游侠：连射压制计时（2 秒 8 发，散布 ±6°，连射期间保留被动追加弹）+ 5 击闪光。"""
         if self.job_name != VOLLEY_JOB_NAME:
@@ -3696,6 +3712,9 @@ class Character:
                 return 0.0
         # 143 不死葬仪者：复活后 1 秒无敌
         if self.design_rites_invuln_timer > 0:
+            return 0.0
+        # 61 浪人【心眼】：每 5 秒获得 1 秒免疫所有伤害
+        if self.design_ronin_invuln_timer > 0:
             return 0.0
         # 133 赤刃血姬【狂血二连】：75% 物理闪避（仅物理伤害；法术/真伤照常承受）
         if (
@@ -6174,6 +6193,7 @@ class Character:
         self.update_hymn(dt, game_state)
         self.update_twin(dt, game_state)
         self.update_tiger_wound(dt)
+        self.update_ronin(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
