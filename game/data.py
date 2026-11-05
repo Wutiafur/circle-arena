@@ -343,9 +343,9 @@ FROST_MAGE_CORE_STACK_MAX = 5
 FROST_MAGE_CORE_DAMAGE_BONUS = 0.04
 FROST_MAGE_CORE_SPEED_BONUS = 0.03
 FROST_MAGE_CORE_INTERVAL_BONUS = 0.04
-FROST_MAGE_CORE_BUILD = 22.0
+FROST_MAGE_CORE_BUILD = 35.0
 FROST_MAGE_CORE_DURATION = 7.0
-FROST_MAGE_CORE_FREEZE_BONUS = 0.35
+FROST_MAGE_CORE_FREEZE_BONUS = 0.15
 FROST_MAGE_CORE_TICKS_BONUS = 2
 PYRO_EMBER_STACK_MAX = 5
 PYRO_EMBER_DAMAGE_BONUS = 0.05
@@ -365,7 +365,7 @@ TOXIC_FIELD_DURATION = 8.0
 TOXIC_FIELD_DPS = 18.0
 POISON_STACK_DAMAGE = 15.0
 POISON_STACK_DECAY = 3.0
-FROST_NOVA_FREEZE = 3.0
+FROST_NOVA_FREEZE = 1.2
 FROST_NOVA_RADIUS = 72.0
 FROST_NOVA_TICKS = 12
 # 61 浪人【心眼】：每 5 秒获得 1 秒免疫（此前从未实现）
@@ -1523,7 +1523,7 @@ JOB_DEFS = {
         "color": (124, 214, 255),
         "max_hp": 600,
         "mp_mode": "passive",
-        "mp_rate": MP_RATE_MEDIUM,
+        "mp_rate": 10.0,
         "attack_type": "ranged",
         "attack_damage": 8,
         "attack_range": 300,
@@ -2495,7 +2495,7 @@ POKEDEX_LOCALIZATION = {
         "skill_name": "绝对零度",
         "skill_description": "发射巨型冰锥冻结目标区域，范围内敌人无法行动，并按已损生命比例承受多段伤害。",
         "passive_name": "冰核蓄势",
-        "passive_description": "每造成 22 点伤害获得 1 层冰核，最多 5 层。每层提升 3% 移速、4% 普攻伤害与 4% 攻速；满层时，绝对零度的冻结时间更长，爆发伤害更高。",
+        "passive_description": "每造成 35 点伤害获得 1 层冰核，最多 5 层。每层提升 3% 移速、4% 普攻伤害与 4% 攻速；满层时，绝对零度的冻结时间更长，爆发伤害更高。",
     },
     "Pyro": {
         "name": "炎术士",
