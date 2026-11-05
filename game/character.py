@@ -2652,12 +2652,12 @@ class Character:
             self.design_aether_shred_amount = 0.0
 
     def update_volley(self, dt, game_state):
-        """138 千刃游侠：连射压制计时（2 秒 6 发，散布 ±6°）+ 5 击闪光。"""
+        """138 千刃游侠：连射压制计时（2 秒 8 发，散布 ±6°，连射期间保留被动追加弹）+ 5 击闪光。"""
         if self.job_name != VOLLEY_JOB_NAME:
             return
         if self.design_volley_flash > 0:
             self.design_volley_flash = max(0.0, self.design_volley_flash - dt)
-        # 5 秒未普攻：掉 1 层（等价于已完成普攻数 -5，进度余数保持不变）
+        # 8 秒未普攻：掉 1 层（等价于已完成普攻数 -3，进度余数保持不变）
         if self.design_volley_attacks > 0:
             self.design_volley_idle += dt
             while self.design_volley_idle >= VOLLEY_DECAY_IDLE and self.design_volley_attacks >= VOLLEY_EXTRA_EVERY:
@@ -2685,10 +2685,11 @@ class Character:
             if not enemies:
                 continue
             target = min(enemies, key=lambda unit: (unit.pos - self.pos).length_squared())
-            direction = target.pos - self.pos
-            if direction.length_squared() <= 1e-6:
-                direction = random_unit_vector()
-            direction = direction.normalize().rotate(random.uniform(-VOLLEY_BARRAGE_SPREAD, VOLLEY_BARRAGE_SPREAD))
+            base_direction = target.pos - self.pos
+            if base_direction.length_squared() <= 1e-6:
+                base_direction = random_unit_vector()
+            base_direction = base_direction.normalize()
+            direction = base_direction.rotate(random.uniform(-VOLLEY_BARRAGE_SPREAD, VOLLEY_BARRAGE_SPREAD))
             spawn_design_projectile(
                 self,
                 game_state,
@@ -2698,6 +2699,18 @@ class Character:
                 VOLLEY_COLOR,
                 max_range=self.get_current_attack_range(),
             )
+            # 连射期间保留【千刃回响】被动追加弹（同方向、无散布）
+            extra_stacks = self.design_volley_attacks // VOLLEY_EXTRA_EVERY
+            for _ in range(max(0, extra_stacks)):
+                spawn_design_projectile(
+                    self,
+                    game_state,
+                    base_direction,
+                    self.get_current_basic_damage() * VOLLEY_EXTRA_RATIO,
+                    self.get_design_damage_type("basic"),
+                    VOLLEY_HILITE_COLOR,
+                    max_range=self.get_current_attack_range(),
+                )
         if self.design_volley_barrage_timer == 0:
             self.design_volley_barrage_shots = 0
 
