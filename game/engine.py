@@ -3676,6 +3676,10 @@ def fire_design_basic_attack(attacker, target, game_state):
                         heal_amount = dealt * TIGER_LACERATION_LIFESTEAL
                         attacker.heal(heal_amount)
                         spawn_damage_text(game_state, attacker, 0.0, text="+%d" % round(heal_amount), color=TIGER_WOUND_COLOR)
+                # 121 雷刃【雷之呼吸】：普攻命中 25% 概率叠 1 层雷印（满 4 层进入强化）
+                if role_num == 121 and isinstance(target, Character):
+                    if random.random() < THUNDER_BASIC_MARK_CHANCE:
+                        attacker.thunder_add_mark(target, game_state)
                 # 143 不死葬仪者：第 3 次复活普攻吸血 15%、第 4 次复活普攻附带 30% 真伤
                 if role_num == 143:
                     if getattr(attacker, "design_rites_lifesteal", 0.0) > 0:
@@ -4087,10 +4091,17 @@ def cast_design_skill(caster, game_state, token=None):
         caster.start_colossus_slam(game_state)
         spawn_attack_impact(game_state, caster.pos, COLOSSUS_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "ripple_blessing":
-        # 135 涟泉巫女【蓄势涟泉】：下一次普攻的治疗量提升至 200%（整条跳跃链），可保留至使用
-        caster.design_ripple_empowered = True
-        spawn_attack_impact(game_state, caster.pos, RIPPLE_COLOR, radius=22, thickness=3, burst_count=14)
-        game_state["beam_events"].append(BeamEvent(caster.pos, caster.pos + pygame.Vector2(0, -1) * 40.0, RIPPLE_HEAL_COLOR))
+        # 135 涟泉巫女【蓄势涟泉】：立即为全体友方（含自身）治疗「(普攻 200% + 自身最大生命 8%)」，并附 3 秒 15% 减伤
+        allies = [unit for unit in game_state.get("characters", []) if unit.alive and unit.owner_id == caster.owner_id]
+        ripple_amount = caster.get_current_basic_damage() * RIPPLE_SKILL_HEAL_RATIO + caster.max_hp * RIPPLE_ULT_HP_RATIO
+        for ally in allies:
+            healed = ally.heal(ripple_amount)
+            if caster.config.get("mp_mode") == "healing_scaled":
+                caster.gain_mp(ripple_amount * float(caster.config.get("mp_rate", 0.0)), "healing_ult")
+            ally.design_ripple_guard_timer = max(ally.design_ripple_guard_timer, RIPPLE_ULT_REDUCTION_DURATION)
+            game_state["beam_events"].append(BeamEvent(caster.pos, ally.pos, RIPPLE_HEAL_COLOR))
+            spawn_attack_impact(game_state, ally.pos, RIPPLE_HEAL_COLOR, radius=14, thickness=2, burst_count=8)
+        spawn_attack_impact(game_state, caster.pos, RIPPLE_COLOR, radius=26, thickness=3, burst_count=16)
     elif token == "dawn_blessing":
         # 134 曦光祭司【曦光祝祷】：治疗血量百分比最低的 3 名友方（含自身），并给 3 秒 -10% 受伤
         allies = [unit for unit in game_state.get("characters", []) if unit.alive and unit.owner_id == caster.owner_id]
@@ -5232,10 +5243,7 @@ def cast_design_skill(caster, game_state, token=None):
                     enemy.take_damage(slash_damage, source=caster, damage_type="design_physical_thunder_slash", game_state=game_state)
                     if isinstance(enemy, Character):
                         caster.heal(THUNDER_SLASH_HEAL_CHAR)
-                        enemy.thunder_mark = mark + 1
-                        if enemy.thunder_mark >= THUNDER_MARK_MAX:
-                            enemy.thunder_mark = 0
-                            caster.thunder_enhance_timer = max(caster.thunder_enhance_timer, THUNDER_ENHANCE_DURATION)
+                        caster.thunder_add_mark(enemy, game_state)
                     else:
                         caster.heal(THUNDER_SLASH_HEAL_PROP)
             caster.pos = end

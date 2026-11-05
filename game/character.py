@@ -369,8 +369,9 @@ class Character:
         # 134 曦光祭司：余晖回响（3 秒后追疗排期）+ 曦光祝祷减伤（挂给任意角色）
         self.design_rainmender_pending = []
         self.design_dawn_shelter_timer = 0.0
-        # 135 涟泉巫女：蓄势治疗增幅（下次普攻治疗量 200%）
+        # 135 涟泉巫女：蓄势治疗增幅（下次普攻治疗量 200%）+ 蓄势涟泉全体减伤
         self.design_ripple_empowered = False
+        self.design_ripple_guard_timer = 0.0
         # 136 血岩巨像：残血暂存池 + 崩岩二连跳滞空/落地
         self.design_colossus_pool = 0.0
         self.design_colossus_stage = 0
@@ -1385,6 +1386,19 @@ class Character:
         self.design_tiger_wound_timer = max(0.0, self.design_tiger_wound_timer - dt)
         if self.design_tiger_wound_timer == 0:
             self.design_tiger_wound = 0
+
+    def thunder_add_mark(self, enemy, game_state=None):
+        """121 雷刃【雷之呼吸】：为敌人叠 1 层雷印（上限 4）；满层清空并进入强化态。"""
+        if enemy is None or not getattr(enemy, "alive", False):
+            return
+        current = min(THUNDER_MARK_MAX, int(getattr(enemy, "thunder_mark", 0)))
+        enemy.thunder_mark = current + 1
+        if enemy.thunder_mark >= THUNDER_MARK_MAX:
+            enemy.thunder_mark = 0
+            self.thunder_enhance_timer = max(self.thunder_enhance_timer, THUNDER_ENHANCE_DURATION)
+            if game_state is not None:
+                spawn_attack_impact(game_state, self.pos, THUNDER_COLOR, radius=26, thickness=3, burst_count=18)
+                spawn_damage_text(game_state, self, 0.0, text="雷印满!", color=THUNDER_COLOR)
 
 
     def is_dragon(self):
@@ -3761,6 +3775,9 @@ class Character:
         # 134 曦光祭司【曦光祝祷】：受疗友方 3 秒内受到伤害 -10%
         if self.design_dawn_shelter_timer > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - RAINMENDER_SHELTER_RATIO)
+        # 135 涟泉巫女【蓄势涟泉】：受疗友方 3 秒内受到伤害 -15%
+        if self.design_ripple_guard_timer > 0 and not is_true_damage:
+            damage *= max(0.0, 1.0 - RIPPLE_ULT_REDUCTION)
         if self.faction_bonus.get("reduction", 0.0) > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - self.faction_bonus["reduction"])
         if self.soul_fire > 0 and not is_true_damage:
@@ -6148,6 +6165,8 @@ class Character:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(0.0, self.design_dawn_shelter_timer - dt)
+        if self.design_ripple_guard_timer > 0:
+            self.design_ripple_guard_timer = max(0.0, self.design_ripple_guard_timer - dt)
         self.update_soul_blade(dt, game_state)
         if self.design_overload_timer > 0:
             self.design_overload_timer = max(0.0, self.design_overload_timer - dt)
