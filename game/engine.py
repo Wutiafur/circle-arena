@@ -3609,6 +3609,33 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 71:
+        # 71 魔剑士【三相轮转】：法术 → 物理 → 真实 三属性循环，命中叠符文；满 5 层下一次普攻炸裂
+        direction = target.pos - attacker.pos
+        if direction.length_squared() == 0:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        sb_kind = attacker.spellblade_current_kind()
+        sb_color = SPELLBLADE_KIND_COLORS.get(sb_kind, SPELLBLADE_KIND_COLORS["spell"])
+        game_state["melee_effects"].append(
+            MeleeSwingEffect(
+                attacker.pos + direction * (attacker.radius + 2),
+                attacker.pos + direction * (attacker.get_current_attack_range() + 10),
+                sb_color,
+            )
+        )
+        sb_damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target) * attacker.spellblade_damage_multiplier()
+        sb_type = SPELLBLADE_KIND_DAMAGE_TYPES.get(sb_kind, "design_spell_spellblade_cycle")
+        dealt = target.take_damage(sb_damage, source=attacker, damage_type=sb_type, game_state=game_state)
+        if dealt > 0:
+            apply_design_hit_effects(attacker, target, game_state, True)
+            if isinstance(target, Character):
+                attacker.spellblade_try_rune_burst(target.pos, game_state)
+                attacker.add_spellblade_rune(1, game_state)
+        attacker.spellblade_advance_cycle()
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 97:
         direction = target.pos - attacker.pos
         if direction.length_squared() == 0:
@@ -5024,24 +5051,28 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
     elif token == "arc_blade":
+        # 71 魔剑士【三相剑气】：穿透剑气，伤害 = 20 + 符文层数×6，属性跟随当前斩击属性
         direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
+        sb_kind = caster.spellblade_current_kind()
+        sb_color = SPELLBLADE_KIND_COLORS.get(sb_kind, SPELLBLADE_KIND_COLORS["spell"])
+        sb_damage = SPELLBLADE_BLADE_BASE + caster.design_spellblade_runes * SPELLBLADE_BLADE_PER_RUNE
+        sb_type = SPELLBLADE_KIND_DAMAGE_TYPES.get(sb_kind, "design_spell_spellblade_cycle")
 
         def arc_blade_extra(projectile, target, dealt, hit_game_state):
-            # 设计文档：半月剑气对穿透敌人造成 20 法术 + 10 物理 + 10 真实（旧实现只结算了 20 法术）
             if target is None or not getattr(target, "alive", False):
                 return
-            target.take_damage(10.0, source=caster, damage_type="design_physical_arc_blade", game_state=hit_game_state)
-            target.take_damage(10.0, source=caster, damage_type="true_arc_blade", game_state=hit_game_state)
+            caster.add_spellblade_rune(1, hit_game_state)
+            spawn_attack_impact(hit_game_state, target.pos, sb_color, radius=12, thickness=2, burst_count=8)
 
         spawn_design_projectile(
             caster,
             game_state,
             direction,
-            20.0,
-            "design_spell_arc_blade",
-            (255, 255, 255),
+            sb_damage,
+            sb_type,
+            sb_color,
             speed=320.0,
-            max_range=320.0,
+            max_range=SPELLBLADE_BLADE_RANGE,
             pierce=True,
             on_hit=arc_blade_extra,
         )

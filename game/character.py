@@ -386,6 +386,10 @@ class Character:
         # 61 浪人【心眼】：每 5 秒 1 秒免疫
         self.design_ronin_invuln_timer = 0.0
         self.design_ronin_mind_eye_cd = RONIN_MIND_EYE_INTERVAL
+        # 71 魔剑士【三相轮转】/【符文共鸣】
+        self.design_spellblade_step = 0
+        self.design_spellblade_runes = 0
+        self.design_spellblade_rune_timer = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -1456,6 +1460,9 @@ class Character:
         # 148 双相刺影【刃相】：攻速 +25%（双相共振期间同样生效）
         if self.job_name == TWINSHADE_JOB_NAME and (self.design_twin_pose == "blade" or self.design_twin_resonance_timer > 0):
             multiplier *= 1.0 / (1.0 + TWINSHADE_BLADE_HASTE)
+        # 71 魔剑士【符文共鸣】：每层符文攻速 +3%
+        if self.is_spellblade() and self.design_spellblade_runes > 0:
+            multiplier *= max(0.75, 1.0 - self.design_spellblade_runes * SPELLBLADE_RUNE_HASTE_PER)
         if self.job_name == "Illusionist" and self.illusion_mirror_stacks > 0:
             multiplier *= max(0.84, 1.0 - self.illusion_mirror_stacks * ILLUSION_MIRROR_STACK_INTERVAL_BONUS)
         if self.job_name == "Toxicologist" and self.toxicologist_corrosion_stacks > 0:
@@ -2662,6 +2669,59 @@ class Character:
         if self.design_aether_shred_timer == 0 and self.design_aether_shred_amount > 0:
             self.spell_resistance += self.design_aether_shred_amount
             self.design_aether_shred_amount = 0.0
+
+    def is_spellblade(self):
+        return self.job_name == SPELLBLADE_JOB
+
+    def spellblade_current_kind(self):
+        """71 魔剑士【三相轮转】：法术 → 物理 → 真实 循环。"""
+        step = int(getattr(self, "design_spellblade_step", 0)) % len(SPELLBLADE_CYCLE_KINDS)
+        return SPELLBLADE_CYCLE_KINDS[step]
+
+    def spellblade_advance_cycle(self):
+        self.design_spellblade_step = (int(getattr(self, "design_spellblade_step", 0)) + 1) % len(SPELLBLADE_CYCLE_KINDS)
+
+    def spellblade_damage_multiplier(self):
+        runes = min(SPELLBLADE_RUNE_MAX, int(getattr(self, "design_spellblade_runes", 0)))
+        return 1.0 + runes * SPELLBLADE_RUNE_DAMAGE_PER
+
+    def add_spellblade_rune(self, amount=1, game_state=None):
+        """71 魔剑士【符文共鸣】：命中叠符文（上限 5 层，6 秒刷新）。"""
+        before = int(getattr(self, "design_spellblade_runes", 0))
+        self.design_spellblade_runes = min(SPELLBLADE_RUNE_MAX, before + max(0, int(amount)))
+        self.design_spellblade_rune_timer = SPELLBLADE_RUNE_DURATION
+        if self.design_spellblade_runes > before and self.design_spellblade_runes >= SPELLBLADE_RUNE_MAX and game_state is not None:
+            spawn_attack_impact(game_state, self.pos, SPELLBLADE_KIND_COLORS["true"], radius=18, thickness=3, burst_count=10)
+
+    def spellblade_try_rune_burst(self, origin, game_state=None):
+        """满 5 层符文时：下一次普攻额外炸开 30 法术伤害并清空符文。"""
+        if int(getattr(self, "design_spellblade_runes", 0)) < SPELLBLADE_RUNE_MAX:
+            return False
+        self.design_spellblade_runes = 0
+        self.design_spellblade_rune_timer = 0.0
+        if game_state is not None:
+            spawn_attack_impact(game_state, origin, SPELLBLADE_KIND_COLORS["spell"], radius=SPELLBLADE_RUNE_BURST_RADIUS * 0.6, thickness=3, burst_count=16)
+            for unit in get_targetables(game_state):
+                if not unit.alive or unit.owner_id == self.owner_id:
+                    continue
+                if (unit.pos - pygame.Vector2(origin)).length() > SPELLBLADE_RUNE_BURST_RADIUS + getattr(unit, "radius", 0.0):
+                    continue
+                unit.take_damage(
+                    SPELLBLADE_RUNE_BURST_DAMAGE,
+                    source=self,
+                    damage_type="design_spell_spellblade_burst",
+                    game_state=game_state,
+                )
+        return True
+
+    def update_spellblade(self, dt, game_state):
+        if not self.is_spellblade():
+            return
+        if self.design_spellblade_runes <= 0:
+            return
+        self.design_spellblade_rune_timer = max(0.0, self.design_spellblade_rune_timer - dt)
+        if self.design_spellblade_rune_timer == 0:
+            self.design_spellblade_runes = 0
 
     def update_ronin(self, dt, game_state):
         """61 浪人【心眼】：每 5 秒获得 1 秒免疫（此前该被动从未实现）。"""
@@ -6203,6 +6263,7 @@ class Character:
         self.update_twin(dt, game_state)
         self.update_tiger_wound(dt)
         self.update_ronin(dt, game_state)
+        self.update_spellblade(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -6898,6 +6959,17 @@ class Character:
                 twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
                 pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
                 pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
+        # 71 魔剑士：头顶符文刻度 + 当前属性剑光（紫/白/金）
+        if self.is_spellblade():
+            sb_kind = self.spellblade_current_kind()
+            sb_color = SPELLBLADE_KIND_COLORS.get(sb_kind, SPELLBLADE_KIND_COLORS["spell"])
+            if self.design_spellblade_runes > 0:
+                sb_y = center[1] - self.radius - 16
+                for index in range(SPELLBLADE_RUNE_MAX):
+                    sb_x = center[0] - (SPELLBLADE_RUNE_MAX - 1) * 3 + index * 6
+                    sb_pip = sb_color if index < self.design_spellblade_runes else (72, 66, 82)
+                    pygame.draw.circle(surface, sb_pip, (sb_x, sb_y), 2)
+            pygame.draw.circle(surface, sb_color, center, round(self.radius + 6), 1)
         if self.design_twin_blade_marks > 0:
             twin_mark_y = center[1] - self.radius - 14
             for index in range(min(TWINSHADE_MARK_MAX, int(self.design_twin_blade_marks))):
