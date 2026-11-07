@@ -204,7 +204,7 @@ ROLE_CONFIG_OVERRIDES = {
     68: {"skill_token": "web_bind", "basic_damage_kind": "spell", "attack_status": ("poison", 0.2), "mp_mode": "passive", "mp_rate": 12.0},
     69: {"skill_token": "taunt_roar", "mp_mode": "damage_taken_scaled", "mp_rate": 1.2, "radius_scale": 1.18, "attack_interval": 0.9},
     70: {"skill_token": "monsoon", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 8.0},
-    71: {"skill_token": "arc_blade", "basic_damage_kind": "spell", "mp_mode": "attack_count", "mp_rate": 10.0},
+    71: {"skill_token": "arc_blade", "basic_damage_kind": "spell", "mp_mode": "attack_count", "mp_rate": 14.0},
     72: {"skill_token": "soul_feast", "basic_damage_kind": "true", "mp_mode": "damage_event_any", "mp_rate": 2.0},
     73: {"skill_token": "holy_pillar", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 10.0},
     74: {"skill_token": "broadside", "mp_mode": "damage_dealt_scaled", "mp_rate": 1.2},

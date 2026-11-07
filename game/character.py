@@ -2685,6 +2685,12 @@ class Character:
         runes = min(SPELLBLADE_RUNE_MAX, int(getattr(self, "design_spellblade_runes", 0)))
         return 1.0 + runes * SPELLBLADE_RUNE_DAMAGE_PER
 
+    def spellblade_kind_multiplier(self):
+        """【三相轮转】：真实属性那一刀额外 ×1.3（体现切坦身份）。"""
+        if self.spellblade_current_kind() == "true":
+            return 1.0 + SPELLBLADE_TRUE_KIND_DAMAGE_BONUS
+        return 1.0
+
     def add_spellblade_rune(self, amount=1, game_state=None):
         """71 魔剑士【符文共鸣】：命中叠符文（上限 5 层，6 秒刷新）。"""
         before = int(getattr(self, "design_spellblade_runes", 0))

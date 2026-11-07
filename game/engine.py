@@ -3624,7 +3624,12 @@ def fire_design_basic_attack(attacker, target, game_state):
                 sb_color,
             )
         )
-        sb_damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target) * attacker.spellblade_damage_multiplier()
+        sb_damage = (
+            attacker.get_current_basic_damage()
+            * attacker.get_target_attack_bonus(target)
+            * attacker.spellblade_damage_multiplier()
+            * attacker.spellblade_kind_multiplier()
+        )
         sb_type = SPELLBLADE_KIND_DAMAGE_TYPES.get(sb_kind, "design_spell_spellblade_cycle")
         dealt = target.take_damage(sb_damage, source=attacker, damage_type=sb_type, game_state=game_state)
         if dealt > 0:
@@ -5055,7 +5060,7 @@ def cast_design_skill(caster, game_state, token=None):
         direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
         sb_kind = caster.spellblade_current_kind()
         sb_color = SPELLBLADE_KIND_COLORS.get(sb_kind, SPELLBLADE_KIND_COLORS["spell"])
-        sb_damage = SPELLBLADE_BLADE_BASE + caster.design_spellblade_runes * SPELLBLADE_BLADE_PER_RUNE
+        sb_damage = (SPELLBLADE_BLADE_BASE + caster.design_spellblade_runes * SPELLBLADE_BLADE_PER_RUNE) * caster.spellblade_kind_multiplier()
         sb_type = SPELLBLADE_KIND_DAMAGE_TYPES.get(sb_kind, "design_spell_spellblade_cycle")
 
         def arc_blade_extra(projectile, target, dealt, hit_game_state):
