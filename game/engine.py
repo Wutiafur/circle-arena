@@ -5025,7 +5025,26 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_tick"] = 0.0
     elif token == "arc_blade":
         direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
-        spawn_design_projectile(caster, game_state, direction, 20.0, "design_spell_arc_blade", (255, 255, 255), speed=320.0, max_range=320.0, pierce=True)
+
+        def arc_blade_extra(projectile, target, dealt, hit_game_state):
+            # 设计文档：半月剑气对穿透敌人造成 20 法术 + 10 物理 + 10 真实（旧实现只结算了 20 法术）
+            if target is None or not getattr(target, "alive", False):
+                return
+            target.take_damage(10.0, source=caster, damage_type="design_physical_arc_blade", game_state=hit_game_state)
+            target.take_damage(10.0, source=caster, damage_type="true_arc_blade", game_state=hit_game_state)
+
+        spawn_design_projectile(
+            caster,
+            game_state,
+            direction,
+            20.0,
+            "design_spell_arc_blade",
+            (255, 255, 255),
+            speed=320.0,
+            max_range=320.0,
+            pierce=True,
+            on_hit=arc_blade_extra,
+        )
     elif token == "soul_feast":
         hits = 0
         for enemy in enemies:
