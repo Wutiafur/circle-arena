@@ -430,6 +430,7 @@ class Character:
         self.design_arc_ring_hits = {}
         self.design_arc_current_timer = 0.0
         self.design_arc_current_tick = 0.0
+        self.design_arc_spell_penalty_timer = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -2883,6 +2884,8 @@ class Character:
 
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
+        if self.design_arc_spell_penalty_timer > 0:
+            self.design_arc_spell_penalty_timer = max(0.0, self.design_arc_spell_penalty_timer - dt)
         if self.design_arc_current_timer <= 0:
             return
         self.design_arc_current_timer = max(0.0, self.design_arc_current_timer - dt)
@@ -2927,10 +2930,18 @@ class Character:
                     continue
                 if (unit.pos - self.pos).length() > ARC_RING_RADIUS + getattr(unit, "radius", 0.0):
                     continue
-                unit.take_damage(ARC_RING_DAMAGE, source=self, damage_type="design_spell_arc_ring", game_state=game_state)
+                unit.take_damage(
+                    ARC_RING_DAMAGE + self.max_hp * ARC_RING_HP_RATIO,
+                    source=self,
+                    damage_type="design_spell_arc_ring",
+                    game_state=game_state,
+                )
                 if hasattr(unit, "apply_slow"):
                     unit.apply_slow(ARC_RING_SLOW, ARC_RING_SLOW_DURATION)
                 if isinstance(unit, Character):
+                    unit.design_arc_spell_penalty_timer = max(
+                        unit.design_arc_spell_penalty_timer, ARC_RING_SPELL_PENALTY_DURATION
+                    )
                     unit.mp = max(0.0, float(getattr(unit, "mp", 0.0)) - ARC_RING_MP_DRAIN)
                     hits = int(self.design_arc_ring_hits.get(id(unit), 0)) + 1
                     self.design_arc_ring_hits[id(unit)] = hits
@@ -3615,6 +3626,9 @@ class Character:
             return
         if self.design_banished:
             return
+        # 150 电弧织者：电能环持续期间不获得任何 MP
+        if self.is_arcweaver() and self.design_arc_ring_timer > 0:
+            return
         # 141 蓝律巫祝【蓝律】：每层降低目标 MP 获取速度；【禁蓝】期间完全无法获得 MP
         if self.design_jurist_ban_timer > 0:
             return
@@ -4150,6 +4164,9 @@ class Character:
         elif damage_kind == DAMAGE_KIND_SPELL:
             if not blood_shatter_bypass:
                 damage *= self.spell_resistance
+            # 150 电弧织者【电能环】：被环命中的敌人法术抗性 -20%（受伤 ×1.2）
+            if self.design_arc_spell_penalty_timer > 0:
+                damage *= 1.0 + ARC_RING_SPELL_PENALTY
             if self.thunder_resist_timer > 0:
                 damage *= max(0.0, 1.0 - THUNDER_SLASH_RESIST_BONUS)
         if self.is_xuanwu() and self.design_shell_stacks > 0 and not is_true_damage:
