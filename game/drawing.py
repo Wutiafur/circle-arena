@@ -428,6 +428,28 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
                 (center[0] + offset * 0.92, center[1] + offset * 0.42),
                 trail_width,
             )
+    elif shape == "wall_fist":
+        # 152 碎墙力士：断墙铁拳（宽砖块 + 拳套凸起 + 裂纹）
+        deep = tuple(max(30, int(channel * 0.58)) for channel in color)
+        body = pygame.Rect(0, 0, radius * 1.7, radius * 1.5)
+        body.center = center
+        pygame.draw.rect(surface, color, body, border_radius=max(2, int(radius * 0.16)))
+        pygame.draw.rect(surface, deep, body, max(1, int(radius * 0.09)), border_radius=max(2, int(radius * 0.16)))
+        # 拳套凸起（右上）
+        fist = pygame.Rect(0, 0, radius * 0.78, radius * 0.62)
+        fist.center = (center[0] + int(radius * 0.52), center[1] - int(radius * 0.42))
+        pygame.draw.rect(surface, (250, 246, 238), fist, border_radius=max(2, int(radius * 0.12)))
+        # 砖缝
+        seam = max(1, int(radius * 0.07))
+        pygame.draw.line(surface, deep, (center[0] - radius * 0.7, center[1] + radius * 0.18), (center[0] + radius * 0.7, center[1] + radius * 0.18), seam)
+        pygame.draw.line(surface, deep, (center[0] - radius * 0.15, center[1] - radius * 0.5), (center[0] - radius * 0.15, center[1] + radius * 0.18), seam)
+        # 裂纹（左下）
+        crack = [
+            (center[0] - radius * 0.72, center[1] + radius * 0.30),
+            (center[0] - radius * 0.42, center[1] + radius * 0.52),
+            (center[0] - radius * 0.20, center[1] + radius * 0.34),
+        ]
+        pygame.draw.lines(surface, deep, False, crack, max(1, int(radius * 0.08)))
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center

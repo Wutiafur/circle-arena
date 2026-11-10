@@ -3176,6 +3176,13 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
     if role_num == 149:
         # 149 共鸣咏者【共鸣兜底】：身边没有任何可共鸣目标时，普攻额外补一点 MP，避免被动完全空转
         attacker.resonance_lonely_mp(game_state)
+    if role_num == 152:
+        # 152 碎墙力士：普攻命中施加【失衡】并叠加【蛮力】
+        call_target_method(target, "apply_slow", RAMPART_IMBALANCE_SLOW, RAMPART_IMBALANCE_DURATION)
+        target.design_rampart_imbalance_timer = max(
+            getattr(target, "design_rampart_imbalance_timer", 0.0), RAMPART_IMBALANCE_DURATION
+        )
+        attacker.add_rampart_rage(1, game_state)
     if role_num == 44 and random.random() < 0.6:
         call_target_method(target, "apply_bleed", 1)
     if role_num in {45, 68} and random.random() < 0.2:
@@ -5102,6 +5109,24 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "rampart_throw":
+        # 152 碎墙力士【撞墙摔】：抓住半径 60 内生命比例最低的敌人，蓄力 0.35 秒后掷向最远的墙
+        grab_candidates = [
+            unit
+            for unit in get_targetables(game_state)
+            if unit.alive
+            and unit.owner_id != caster.owner_id
+            and isinstance(unit, Character)
+            and (unit.pos - caster.pos).length() <= RAMPART_GRAB_RADIUS + getattr(unit, "radius", 0.0)
+        ]
+        if not grab_candidates:
+            return False  # 无目标：不消耗充能
+        grab_target = min(
+            grab_candidates,
+            key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - caster.pos).length_squared()),
+        )
+        caster.begin_rampart_charge(grab_target)
+        spawn_attack_impact(game_state, grab_target.pos, RAMPART_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "star_pierce":
         # 151 星痕突骑【五芒穿刺】：锁定最近敌人为星心，5 个方向依次穿刺，最后星心爆炸
         pierce_target = select_nearest_enemy(caster, game_state["characters"])

@@ -444,6 +444,17 @@ class Character:
         self.design_star_pierce_center = pygame.Vector2()
         self.design_star_flash = 0.0
         self.design_star_traces = []
+        # 152 碎墙力士：蛮力 / 蓄力抓取 / 被投掷飞行
+        self.design_rampart_rage = 0
+        self.design_rampart_rage_timer = 0.0
+        self.design_rampart_charge_timer = 0.0
+        self.design_rampart_grab_target = None
+        self.design_rampart_flying = False
+        self.design_rampart_vel = pygame.Vector2()
+        self.design_rampart_traveled = 0.0
+        self.design_rampart_next_tick = 100.0
+        self.design_rampart_source = None
+        self.design_rampart_held = False
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -3047,6 +3058,132 @@ class Character:
         else:
             self._star_pierce_finish(game_state)
 
+    def is_rampart_breaker(self):
+        return self.job_name == RAMPART_JOB_NAME
+
+    def rampart_damage_multiplier(self):
+        return 1.0 + self.design_rampart_rage * RAMPART_RAGE_DAMAGE_PER
+
+    def add_rampart_rage(self, amount=1, game_state=None):
+        if not self.is_rampart_breaker() or amount <= 0:
+            return
+        self.design_rampart_rage = min(RAMPART_RAGE_MAX, self.design_rampart_rage + int(amount))
+        self.design_rampart_rage_timer = RAMPART_RAGE_DURATION
+
+    def begin_rampart_charge(self, target):
+        self.design_rampart_grab_target = target
+        self.design_rampart_charge_timer = RAMPART_CHARGE_TIME
+        if target is not None:
+            target.design_rampart_held = True
+
+    def rampart_throw(self, game_state):
+        """蓄力结束：把目标朝「以自身为起点最远的那面墙」掷出。"""
+        target = self.design_rampart_grab_target
+        self.design_rampart_grab_target = None
+        self.design_rampart_charge_timer = 0.0
+        if target is None or not getattr(target, "alive", False):
+            return
+        target.design_rampart_held = False
+        origin = pygame.Vector2(self.pos)
+        left = origin.x - ARENA_RECT.left
+        right = ARENA_RECT.right - origin.x
+        top = origin.y - ARENA_RECT.top
+        bottom = ARENA_RECT.bottom - origin.y
+        best = max((left, "left"), (right, "right"), (top, "top"), (bottom, "bottom"))
+        direction = pygame.Vector2(0, 0)
+        if best[1] == "left":
+            direction = pygame.Vector2(-1, 0)
+        elif best[1] == "right":
+            direction = pygame.Vector2(1, 0)
+        elif best[1] == "top":
+            direction = pygame.Vector2(0, -1)
+        else:
+            direction = pygame.Vector2(0, 1)
+        target.pos = pygame.Vector2(origin) + direction * (target.radius + self.radius + 4.0)
+        target.design_rampart_flying = True
+        target.design_rampart_vel = direction * RAMPART_THROW_SPEED
+        target.design_rampart_traveled = 0.0
+        target.design_rampart_next_tick = 100.0
+        target.design_rampart_source = self
+        if game_state is not None:
+            game_state["beam_events"].append(BeamEvent(origin, target.pos, RAMPART_COLOR))
+
+    def _rampart_finish_flight(self, game_state, damage_dealt_total):
+        self.design_rampart_flying = False
+        self.design_rampart_vel = pygame.Vector2()
+        source = self.design_rampart_source
+        self.design_rampart_source = None
+        if game_state is not None:
+            spawn_attack_impact(game_state, self.pos, RAMPART_COLOR, radius=40, thickness=4, burst_count=24)
+            game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.18)
+            game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 6.0)
+        if source is not None and getattr(source, "alive", False) and self.alive:
+            self.take_damage(RAMPART_WALL_BONUS_DAMAGE, source=source, damage_type="design_physical_rampart_wall", game_state=game_state)
+            if hasattr(self, "apply_stun"):
+                self.apply_stun(RAMPART_STUN_DURATION)
+
+    def update_rampart_throw(self, dt, game_state):
+        """被投掷目标的飞行结算：每 100 距离一段伤害，撞墙额外伤害 + 击晕。"""
+        if not self.design_rampart_flying:
+            return
+        if not self.alive:
+            self.design_rampart_flying = False
+            self.design_rampart_source = None
+            return
+        step = self.design_rampart_vel * dt
+        self.pos += step
+        self.design_rampart_traveled += step.length()
+        source = self.design_rampart_source
+        while self.design_rampart_traveled >= self.design_rampart_next_tick:
+            self.design_rampart_next_tick += 100.0
+            if source is not None and getattr(source, "alive", False):
+                self.take_damage(RAMPART_DAMAGE_PER_100, source=source, damage_type="design_physical_rampart_throw", game_state=game_state)
+            if not self.alive:
+                break
+        hit_wall = (
+            self.pos.x <= ARENA_RECT.left + self.radius
+            or self.pos.x >= ARENA_RECT.right - self.radius
+            or self.pos.y <= ARENA_RECT.top + self.radius
+            or self.pos.y >= ARENA_RECT.bottom - self.radius
+        )
+        if not self.alive:
+            self.design_rampart_flying = False
+            self.design_rampart_source = None
+            return
+        if hit_wall:
+            self.pos.x = clamp(self.pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+            self.pos.y = clamp(self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+            self.update_rect()
+            self._rampart_finish_flight(game_state, self.design_rampart_traveled)
+
+    def update_rampart(self, dt, game_state):
+        """152 碎墙力士：蛮力衰减 + 蓄力推进。"""
+        if self.design_rampart_rage_timer > 0:
+            self.design_rampart_rage_timer = max(0.0, self.design_rampart_rage_timer - dt)
+            if self.design_rampart_rage_timer == 0:
+                self.design_rampart_rage = 0
+        if not self.is_rampart_breaker():
+            return
+        # 蓄力期间自身阵亡 → 投掷取消（目标原地落下，不结算撞墙）
+        if self.design_rampart_charge_timer > 0 and not self.alive:
+            held = self.design_rampart_grab_target
+            if held is not None:
+                held.design_rampart_held = False
+            self.design_rampart_grab_target = None
+            self.design_rampart_charge_timer = 0.0
+            return
+        if self.design_rampart_charge_timer <= 0:
+            return
+        self.design_rampart_charge_timer = max(0.0, self.design_rampart_charge_timer - dt)
+        target = self.design_rampart_grab_target
+        if target is not None and target.alive:
+            # 抓住期间把目标固定在身侧
+            carry = pygame.Vector2(0, -1) * (self.radius + target.radius + 2.0)
+            target.pos = self.pos + carry
+            target.update_rect()
+        if self.design_rampart_charge_timer <= 0:
+            self.rampart_throw(game_state)
+
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
         if self.design_arc_spell_penalty_timer > 0:
@@ -4289,6 +4426,9 @@ class Character:
         # 135 涟泉巫女【蓄势涟泉】：受疗友方 3 秒内受到伤害 -15%
         if self.design_ripple_guard_timer > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - RIPPLE_ULT_REDUCTION)
+        # 152 碎墙力士【蛮力】：每层受到伤害 -4%
+        if self.is_rampart_breaker() and self.design_rampart_rage > 0 and not is_true_damage:
+            damage *= max(0.0, 1.0 - self.design_rampart_rage * RAMPART_RAGE_REDUCTION_PER)
         # 151 星痕突骑【星痕】：每层使该目标受到星痕突骑的伤害 +5%
         if source_character is not None and source_character.is_star_piercer() and self.design_star_mark > 0 and not is_true_damage:
             damage *= 1.0 + STAR_MARK_TAKEN_PER * self.design_star_mark
@@ -4989,6 +5129,9 @@ class Character:
             modifier *= 1.0 + self.faction_bonus["move_speed"]
         if self.soul_fire_luck_timer > 0:
             modifier *= 1.0 + ZASHIKI_LUCK_MOVE_BONUS
+        # 152 碎墙力士：蓄力期间自身移速 -40%
+        if self.is_rampart_breaker() and self.design_rampart_charge_timer > 0:
+            modifier *= 1.0 - RAMPART_CHARGE_SLOW
         return modifier
 
     def get_target(self, game_state):
@@ -6690,6 +6833,8 @@ class Character:
         self.update_arc_current(dt, game_state)
         self.update_arcweaver(dt, game_state)
         self.update_star_piercer(dt, game_state)
+        self.update_rampart(dt, game_state)
+        self.update_rampart_throw(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
