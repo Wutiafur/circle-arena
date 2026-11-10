@@ -5056,8 +5056,23 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
     elif token == "voltaic_ring":
-        # 150 电弧织者【电能环】：半径 60 跟随自身 6 秒，每秒 30 法术伤害 + 偷 2 MP；
-        # 同一敌人累计被命中 4 次（离开环保留计数）→ 击晕 1.2 秒 + 施加【电流】
+        # 150 电弧织者【电能环】：先向最近敌人突进 120，再生成半径 90 跟随自身的电能环
+        # 每秒 40 法术伤害 + 偷 3 MP + 减速 25%；同一敌人累计被命中 4 次 → 击晕 + 【电流】
+        dash_target = select_nearest_enemy(caster, game_state["characters"])
+        if dash_target is not None:
+            dash_dir = dash_target.pos - caster.pos
+            if dash_dir.length_squared() > 1e-6:
+                dash_dir = dash_dir.normalize()
+                gap = (dash_target.pos - caster.pos).length() - dash_target.radius - caster.radius - 4.0
+                dash = min(ARC_RING_DASH_DISTANCE, max(0.0, gap))
+                if dash > 0:
+                    start_pos = pygame.Vector2(caster.pos)
+                    caster.pos += dash_dir * dash
+                    caster.pos.x = clamp(caster.pos.x, ARENA_RECT.left + caster.radius, ARENA_RECT.right - caster.radius)
+                    caster.pos.y = clamp(caster.pos.y, ARENA_RECT.top + caster.radius, ARENA_RECT.bottom - caster.radius)
+                    caster.update_rect()
+                    game_state["beam_events"].append(BeamEvent(start_pos, caster.pos, ARC_COLOR))
+                    spawn_attack_impact(game_state, caster.pos, ARC_COLOR_DEEP, radius=14, thickness=2, burst_count=8)
         caster.begin_voltaic_ring()
         spawn_attack_impact(game_state, caster.pos, ARC_COLOR, radius=ARC_RING_RADIUS, thickness=3, burst_count=18)
         game_state["beam_events"].append(BeamEvent(caster.pos, caster.pos + pygame.Vector2(1, 0), ARC_COLOR_DEEP))

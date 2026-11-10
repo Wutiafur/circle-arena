@@ -2908,6 +2908,8 @@ class Character:
                 if (unit.pos - self.pos).length() > ARC_RING_RADIUS + getattr(unit, "radius", 0.0):
                     continue
                 unit.take_damage(ARC_RING_DAMAGE, source=self, damage_type="design_spell_arc_ring", game_state=game_state)
+                if hasattr(unit, "apply_slow"):
+                    unit.apply_slow(ARC_RING_SLOW, ARC_RING_SLOW_DURATION)
                 if isinstance(unit, Character):
                     unit.mp = max(0.0, float(getattr(unit, "mp", 0.0)) - ARC_RING_MP_DRAIN)
                     hits = int(self.design_arc_ring_hits.get(id(unit), 0)) + 1
@@ -4082,6 +4084,9 @@ class Character:
         # 135 涟泉巫女【蓄势涟泉】：受疗友方 3 秒内受到伤害 -15%
         if self.design_ripple_guard_timer > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - RIPPLE_ULT_REDUCTION)
+        # 150 电弧织者：电能环持续期间自身受到伤害 -40%
+        if self.is_arcweaver() and self.design_arc_ring_timer > 0 and not is_true_damage:
+            damage *= max(0.0, 1.0 - ARC_RING_SELF_REDUCTION)
         if self.faction_bonus.get("reduction", 0.0) > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - self.faction_bonus["reduction"])
         if self.soul_fire > 0 and not is_true_damage:
