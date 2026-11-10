@@ -2815,6 +2815,25 @@ class Character:
             spawn_attack_impact(game_state, self.pos, RESONANCE_COLOR, radius=14, thickness=2, burst_count=6)
         return healed
 
+    def resonance_lonely_mp(self, game_state=None):
+        """【共鸣兜底】：周围没有任何可共鸣目标时，普攻额外补少量 MP（按自身上限等比）。"""
+        if not self.is_resonance_chanter() or game_state is None:
+            return 0.0
+        bonus_radius = self.resonance_radius_bonus()
+        for unit in game_state.get("characters", []):
+            if not unit.alive or unit is self:
+                continue
+            distance = (unit.pos - self.pos).length()
+            if unit.owner_id == self.owner_id:
+                if distance <= RESONANCE_ALLY_RADIUS + bonus_radius + getattr(unit, "radius", 0.0):
+                    return 0.0
+            else:
+                if distance <= RESONANCE_ENEMY_RADIUS + bonus_radius + getattr(unit, "radius", 0.0):
+                    return 0.0
+        gain = RESONANCE_LONELY_MP_GAIN * self.max_mp / MAX_MP
+        self.gain_mp(gain, "resonance_lonely")
+        return gain
+
     def update_resonance(self, dt, game_state=None):
         if self.design_resonance_heal_flash > 0:
             self.design_resonance_heal_flash = max(0.0, self.design_resonance_heal_flash - dt)
@@ -6063,7 +6082,7 @@ class Character:
         if self.job_name == "DesignRole70_raincaller" and self.design_recently_hit >= 3.0:
             self.heal(2.0 * dt)
         if self.job_name == "DesignRole76_qi_cultivator" and self.design_recently_hit >= 3.0:
-            self.heal(2.0 * dt)
+            self.heal(QI_SWORD_REGEN_PER_SEC * dt)
         if self.job_name == "DesignRole81_architect":
             self.design_construct_timer -= dt
             if self.design_construct_timer <= 0:

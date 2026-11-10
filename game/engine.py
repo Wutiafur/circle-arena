@@ -3173,6 +3173,9 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
     if not isinstance(target, Character):
         return
     role_num = attacker.design_meta.get("role_num")
+    if role_num == 149:
+        # 149 共鸣咏者【共鸣兜底】：身边没有任何可共鸣目标时，普攻额外补一点 MP，避免被动完全空转
+        attacker.resonance_lonely_mp(game_state)
     if role_num == 44 and random.random() < 0.6:
         call_target_method(target, "apply_bleed", 1)
     if role_num in {45, 68} and random.random() < 0.2:
@@ -4992,7 +4995,7 @@ def cast_design_skill(caster, game_state, token=None):
         hits = 0
         for enemy in enemies:
             if distance_point_to_segment(enemy.pos, caster.pos, beam_end) <= enemy.radius + 18:
-                enemy.take_damage(40.0, source=caster, damage_type="design_physical_swallow", game_state=game_state)
+                enemy.take_damage(RONIN_SWALLOW_DAMAGE, source=caster, damage_type="design_physical_swallow", game_state=game_state)
                 call_target_method(enemy, "apply_bleed", 1)
                 hits += 1
         for projectile in game_state["projectiles"]:
@@ -5212,11 +5215,11 @@ def cast_design_skill(caster, game_state, token=None):
         pos = target.pos if target is not None else caster.pos + caster.recent_move_dir * 80
         add_design_effect(game_state, DesignEffect("gravity", caster, pos, radius=70.0, lifetime=3.0, dps=35.0, pull=50.0))
     elif token == "flying_swords":
-        orb_count = max(1, len(game_state["weapon_orbs"]))
+        orb_count = max(QI_SWORD_MIN_COUNT, len(game_state["weapon_orbs"]))
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
             for _ in range(orb_count):
-                spawn_design_projectile(caster, game_state, target.pos - caster.pos, 10.0, "design_physical_sword", (240, 244, 252), speed=320.0, max_range=320.0)
+                spawn_design_projectile(caster, game_state, target.pos - caster.pos, QI_SWORD_DAMAGE, "design_physical_sword", (240, 244, 252), speed=320.0, max_range=320.0)
     elif token == "shadow_waltz":
         if caster.design_shadow_blade_pos is not None:
             blade = caster.design_shadow_blade_pos
