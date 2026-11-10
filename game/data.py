@@ -4348,7 +4348,17 @@ MP_CAP_BY_CHARGE = {
     "stationary": 100.0,
     "weapon_pickup": 100.0,
 }
-MP_CAP_ROLE_OVERRIDES = {}
+MP_CAP_ROLE_OVERRIDES = {
+    # 150 电弧织者：以偷蓝为核心，自身池子不宜过大，否则会被同类克制得过弱
+    "DesignRole150_arcweaver": 100.0,
+    # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽
+    "DesignRole141_mana_jurist": 130.0,
+    # 巨兽 / 重垒壁：挨打频率极高，80 点池子会被固定抽蓝过度克制，回调到 90
+    "Behemoth": 90.0,
+    "DesignRole131_bastion": 90.0,
+    # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
+    "DesignRole149_resonance_chanter": 110.0,
+}
 
 
 def assign_mp_caps():
