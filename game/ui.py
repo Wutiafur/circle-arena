@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """界面绘制层：主菜单 / 图鉴 / 效果 / 胜率 / 结算 / 侧边栏等纯绘制函数。"""
 import math
+import os
 import random
 
 import pygame
@@ -768,7 +769,44 @@ def draw_battle_sidebar(surface, title_font, subtitle_font, body_font, game_stat
     return clickable_rows
 
 
+# 中文字体解析：优先直接加载系统字体文件。
+# 部分 Windows 环境下 pygame.font.SysFont 会因注册表字体项类型异常而抛
+# TypeError: expected str, bytes or os.PathLike object, not int，这里做多级兜底。
+_UI_FONT_FILES = {
+    "normal": (
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/simhei.ttf",
+        "C:/Windows/Fonts/simsun.ttc",
+    ),
+    "bold": (
+        "C:/Windows/Fonts/msyhbd.ttc",
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/simhei.ttf",
+    ),
+}
+_UI_FONT_PATH_CACHE = {}
+_UI_FONT_PATH_RESOLVED = set()
+
+
+def _resolve_ui_font_path(bold):
+    key = "bold" if bold else "normal"
+    if key in _UI_FONT_PATH_RESOLVED:
+        return _UI_FONT_PATH_CACHE.get(key)
+    _UI_FONT_PATH_RESOLVED.add(key)
+    for candidate in _UI_FONT_FILES[key]:
+        if os.path.exists(candidate):
+            _UI_FONT_PATH_CACHE[key] = candidate
+            break
+    return _UI_FONT_PATH_CACHE.get(key)
+
+
 def create_ui_font(size, bold=False):
+    path = _resolve_ui_font_path(bold)
+    if path:
+        try:
+            return pygame.font.Font(path, size)
+        except Exception:  # noqa: BLE001 - 字体文件异常时继续兜底
+            pass
     preferred_fonts = [
         "Microsoft YaHei UI",
         "Microsoft YaHei",
@@ -776,4 +814,7 @@ def create_ui_font(size, bold=False):
         "Noto Sans CJK SC",
         "Arial Unicode MS",
     ]
-    return pygame.font.SysFont(preferred_fonts, size, bold=bold)
+    try:
+        return pygame.font.SysFont(preferred_fonts, size, bold=bold)
+    except Exception:  # noqa: BLE001 - SysFont 在部分环境会崩，退回默认字体
+        return pygame.font.Font(None, size)

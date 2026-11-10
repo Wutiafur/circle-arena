@@ -275,6 +275,15 @@ ROLE_CONFIG_OVERRIDES = {
     146: {"skill_token": "oath_ward", "basic_damage_kind": "physical", "mp_mode": "damage_taken_scaled", "mp_rate": 1.0 / 6.0},
     147: {"skill_token": "hymn_domain", "basic_damage_kind": "spell", "mp_mode": "healing_scaled", "mp_rate": 10.0 / 70.0},
     148: {"skill_token": "twin_pose", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 7.0},
+    149: {
+        "skill_token": "resonance_drain",
+        "basic_damage_kind": "spell",
+        "mp_mode": "damage_dealt_scaled",
+        "mp_rate": 0.2,
+        "attack_type": "ranged",
+        "attack_range": 220.0,
+        "shape": "star6",
+    },
 }
 
 

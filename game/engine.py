@@ -5055,6 +5055,55 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "resonance_drain":
+        # 149 共鸣咏者【共命汲取】：半径 30 内抽敌 5% 最大生命（真伤+减速）、抽友 5%（不致死）；
+        # 抽取总量 ×150% 转真盾（上限 60% 最大生命），并把抽取量的 50% 均分返还给被抽取的友方
+        center = pygame.Vector2(caster.pos)
+        drained_total = 0.0
+        drained_allies = []
+        for unit in get_targetables(game_state):
+            if not unit.alive or unit is caster:
+                continue
+            if (unit.pos - center).length() > RESONANCE_DRAIN_RADIUS + getattr(unit, "radius", 0.0):
+                continue
+            if unit.owner_id == caster.owner_id:
+                if not isinstance(unit, Character):
+                    continue
+                ally_amount = unit.max_hp * RESONANCE_DRAIN_RATIO
+                floor_hp = unit.max_hp * RESONANCE_DRAIN_ALLY_FLOOR
+                ally_amount = min(ally_amount, max(0.0, unit.hp - floor_hp))
+                if ally_amount <= 0:
+                    continue
+                unit.hp = max(floor_hp, unit.hp - ally_amount)
+                drained_total += ally_amount
+                drained_allies.append(unit)
+                game_state["beam_events"].append(BeamEvent(unit.pos, center, RESONANCE_COLOR))
+            else:
+                enemy_amount = unit.max_hp * RESONANCE_DRAIN_RATIO
+                unit.take_damage(
+                    enemy_amount,
+                    source=caster,
+                    damage_type="true_resonance_drain",
+                    game_state=game_state,
+                    ignore_shields=True,
+                )
+                if hasattr(unit, "apply_slow"):
+                    unit.apply_slow(RESONANCE_DRAIN_SLOW, RESONANCE_DRAIN_SLOW_DURATION)
+                drained_total += enemy_amount
+                game_state["beam_events"].append(BeamEvent(unit.pos, center, RESONANCE_COLOR_DEEP))
+                spawn_attack_impact(game_state, unit.pos, RESONANCE_COLOR, radius=10, thickness=2, burst_count=6)
+        if drained_total > 0:
+            shield_gain = drained_total * RESONANCE_DRAIN_SHIELD_MULT
+            shield_cap = caster.max_hp * RESONANCE_DRAIN_SHIELD_CAP
+            shield_gain = max(0.0, min(shield_gain, shield_cap - caster.true_shield))
+            if shield_gain > 0:
+                caster.add_true_shield(shield_gain)
+            if drained_allies:
+                refund = drained_total * RESONANCE_DRAIN_REFUND_RATIO / len(drained_allies)
+                for ally in drained_allies:
+                    if ally.alive:
+                        ally.add_true_shield(refund)
+        spawn_attack_impact(game_state, center, RESONANCE_COLOR, radius=RESONANCE_DRAIN_RADIUS, thickness=3, burst_count=22)
     elif token == "arc_blade":
         # 71 魔剑士【三相剑气】：穿透剑气，伤害 = 20 + 符文层数×6，属性跟随当前斩击属性
         direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()

@@ -12,6 +12,34 @@ import pygame
 from game.data import *
 from game.utils import *
 from game.drawing import *
+from game import runtime
+
+# 149 共鸣咏者【慈光共鸣】：治疗事件广播的递归深度（共鸣产生的治疗不再触发共鸣）
+_HEAL_NOTIFY_DEPTH = 0
+
+
+def notify_heal_observed(target, healed):
+    """任何角色获得实际治疗时调用：通知场上半径内的共鸣咏者吃对应比例的共鸣治疗。"""
+    global _HEAL_NOTIFY_DEPTH
+    if _HEAL_NOTIFY_DEPTH > 0 or healed <= 0 or target is None:
+        return
+    game_state = runtime._LIVE_GAME_STATE
+    if game_state is None:
+        return
+    chanters = [
+        unit
+        for unit in game_state.get("characters", [])
+        if getattr(unit, "alive", False) and unit is not target and unit.is_resonance_chanter()
+    ]
+    if not chanters:
+        return
+    _HEAL_NOTIFY_DEPTH += 1
+    try:
+        for chanter in chanters:
+            chanter.resonance_on_heal_received(target, healed, game_state)
+    finally:
+        _HEAL_NOTIFY_DEPTH -= 1
+
 
 class Character:
     # 玄血条视觉开关：玄血武者(132)本场登场过即永久显示全体玄血条（阵亡后保留）
@@ -390,6 +418,10 @@ class Character:
         self.design_spellblade_step = 0
         self.design_spellblade_runes = 0
         self.design_spellblade_rune_timer = 0.0
+        # 149 共鸣咏者：溢出治疗护盾池（10 秒后消散）
+        self.design_resonance_overheal_pool = 0.0
+        self.design_resonance_overheal_timer = 0.0
+        self.design_resonance_heal_flash = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -2672,7 +2704,6 @@ class Character:
 
     def is_spellblade(self):
         return self.job_name == SPELLBLADE_JOB
-
     def spellblade_current_kind(self):
         """71 魔剑士【三相轮转】：法术 → 物理 → 真实 循环。"""
         step = int(getattr(self, "design_spellblade_step", 0)) % len(SPELLBLADE_CYCLE_KINDS)
@@ -2728,6 +2759,64 @@ class Character:
         self.design_spellblade_rune_timer = max(0.0, self.design_spellblade_rune_timer - dt)
         if self.design_spellblade_rune_timer == 0:
             self.design_spellblade_runes = 0
+
+    def is_resonance_chanter(self):
+        return self.job_name == RESONANCE_JOB_NAME
+
+    def resonance_radius_bonus(self):
+        """【同频】：自身存在护盾期间，共鸣半径各 +10。"""
+        if self.true_shield > 0 or self.design_resonance_overheal_pool > 0:
+            return RESONANCE_SHIELD_RADIUS_BONUS
+        return 0.0
+
+    def resonance_on_heal_received(self, target, healed, game_state=None):
+        """【慈光共鸣】：半径内的友方被治疗抽 50%，半径内的敌人被治疗抽 30%。"""
+        if not self.is_resonance_chanter() or target is None or healed <= 0:
+            return 0.0
+        if target is self or not getattr(target, "alive", False):
+            return 0.0
+        distance = (target.pos - self.pos).length()
+        radius_bonus = self.resonance_radius_bonus()
+        if target.owner_id == self.owner_id:
+            if distance > RESONANCE_ALLY_RADIUS + radius_bonus + getattr(target, "radius", 0.0):
+                return 0.0
+            share = RESONANCE_ALLY_SHARE
+        else:
+            if distance > RESONANCE_ENEMY_RADIUS + radius_bonus + getattr(target, "radius", 0.0):
+                return 0.0
+            share = RESONANCE_ENEMY_SHARE
+        return self.resonance_gain(healed * share, game_state)
+
+    def resonance_gain(self, amount, game_state=None):
+        """共鸣获得的治疗：先回血，溢出转护盾；同时按次充能。"""
+        if amount <= 0 or not self.alive:
+            return 0.0
+        healed = self.heal(amount)
+        overflow = amount - healed
+        if overflow > 0:
+            cap = self.max_hp * RESONANCE_OVERHEAL_SHIELD_CAP
+            room = max(0.0, cap - self.design_resonance_overheal_pool)
+            granted = min(overflow, room)
+            if granted > 0:
+                self.design_resonance_overheal_pool += granted
+                self.design_resonance_overheal_timer = RESONANCE_OVERHEAL_SHIELD_LIFETIME
+                self.add_true_shield(granted)
+        self.design_resonance_heal_flash = 0.35
+        self.gain_mp(RESONANCE_HEAL_MP_GAIN, "resonance_heal")
+        if game_state is not None and healed + overflow > 1.0:
+            spawn_attack_impact(game_state, self.pos, RESONANCE_COLOR, radius=14, thickness=2, burst_count=6)
+        return healed
+
+    def update_resonance(self, dt, game_state=None):
+        if self.design_resonance_heal_flash > 0:
+            self.design_resonance_heal_flash = max(0.0, self.design_resonance_heal_flash - dt)
+        if self.design_resonance_overheal_pool <= 0:
+            return
+        self.design_resonance_overheal_timer = max(0.0, self.design_resonance_overheal_timer - dt)
+        if self.design_resonance_overheal_timer == 0:
+            expired = min(self.design_resonance_overheal_pool, self.true_shield)
+            self.true_shield = max(0.0, self.true_shield - expired)
+            self.design_resonance_overheal_pool = 0.0
 
     def update_ronin(self, dt, game_state):
         """61 浪人【心眼】：每 5 秒获得 1 秒免疫（此前该被动从未实现）。"""
@@ -3386,6 +3475,9 @@ class Character:
                         lifetime=0.45,
                     )
                 )
+        # 149 共鸣咏者【慈光共鸣】：把「有角色获得治疗」这一事件广播给场上的共鸣咏者
+        if healed > 0:
+            notify_heal_observed(self, healed)
         return healed
 
     def gain_mp(self, amount, reason):
@@ -3838,6 +3930,9 @@ class Character:
             absorbed = min(self.true_shield, damage)
             self.true_shield -= absorbed
             damage -= absorbed
+            # 149 共鸣咏者【同频】：每消耗 1 点护盾回复 0.4 生命
+            if absorbed > 0 and self.is_resonance_chanter():
+                self.heal(absorbed * RESONANCE_SHIELD_HEAL_PER_POINT)
             if damage <= 0:
                 return 0.0
         if self.bloodwraith_shield_hp > 0 and not ignore_shields:
@@ -6270,6 +6365,7 @@ class Character:
         self.update_tiger_wound(dt)
         self.update_ronin(dt, game_state)
         self.update_spellblade(dt, game_state)
+        self.update_resonance(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
