@@ -5,11 +5,11 @@
       "wins": 0
     },
     "Mage": {
-      "matches": 6,
+      "matches": 8,
       "wins": 0
     },
     "Assassin": {
-      "matches": 8,
+      "matches": 9,
       "wins": 0
     },
     "Berserker": {
@@ -17,15 +17,15 @@
       "wins": 0
     },
     "Sniper": {
-      "matches": 7,
+      "matches": 8,
       "wins": 0
     },
     "Necromancer": {
-      "matches": 7,
+      "matches": 8,
       "wins": 0
     },
     "Paladin": {
-      "matches": 2,
+      "matches": 3,
       "wins": 0
     },
     "Ninja": {
@@ -37,7 +37,7 @@
       "wins": 0
     },
     "Vampire": {
-      "matches": 2,
+      "matches": 3,
       "wins": 0
     },
     "Illusionist": {
@@ -45,8 +45,8 @@
       "wins": 0
     },
     "Behemoth": {
-      "matches": 4,
-      "wins": 2
+      "matches": 5,
+      "wins": 3
     },
     "Toxicologist": {
       "matches": 5,
@@ -57,7 +57,7 @@
       "wins": 1
     },
     "Pyro": {
-      "matches": 6,
+      "matches": 7,
       "wins": 0
     },
     "Time Walker": {
@@ -69,7 +69,7 @@
       "wins": 0
     },
     "Mech Armor": {
-      "matches": 3,
+      "matches": 5,
       "wins": 2
     },
     "Druid": {
@@ -85,15 +85,15 @@
       "wins": 0
     },
     "Smasher": {
-      "matches": 6,
+      "matches": 7,
       "wins": 0
     },
     "Succubus": {
-      "matches": 2,
+      "matches": 3,
       "wins": 0
     },
     "Gunslinger": {
-      "matches": 5,
+      "matches": 6,
       "wins": 0
     },
     "Shield Guard": {
@@ -117,7 +117,7 @@
       "wins": 0
     },
     "Bounty Hunter": {
-      "matches": 4,
+      "matches": 5,
       "wins": 0
     },
     "Geomancer": {
@@ -149,7 +149,7 @@
       "wins": 1
     },
     "Dark Knight": {
-      "matches": 5,
+      "matches": 6,
       "wins": 0
     },
     "Psionic": {
@@ -157,7 +157,7 @@
       "wins": 0
     },
     "DesignRole41_trapmaster": {
-      "matches": 5,
+      "matches": 6,
       "wins": 0
     },
     "DesignRole42_lancer": {
@@ -169,11 +169,11 @@
       "wins": 0
     },
     "DesignRole44_beastmaster": {
-      "matches": 8,
+      "matches": 9,
       "wins": 0
     },
     "DesignRole45_plague_doc": {
-      "matches": 4,
+      "matches": 5,
       "wins": 0
     },
     "DesignRole46_astromancer": {
@@ -185,7 +185,7 @@
       "wins": 0
     },
     "DesignRole48_corsair": {
-      "matches": 3,
+      "matches": 4,
       "wins": 0
     },
     "DesignRole49_cultist": {
@@ -197,7 +197,7 @@
       "wins": 0
     },
     "DesignRole51_mimic": {
-      "matches": 3,
+      "matches": 4,
       "wins": 0
     },
     "DesignRole52_gravekeeper": {
@@ -213,11 +213,11 @@
       "wins": 0
     },
     "DesignRole55_role": {
-      "matches": 8,
+      "matches": 9,
       "wins": 2
     },
     "DesignRole56_oracle": {
-      "matches": 5,
+      "matches": 6,
       "wins": 0
     },
     "DesignRole57_gambler": {
@@ -225,11 +225,11 @@
       "wins": 0
     },
     "DesignRole58_voidwalker": {
-      "matches": 2,
+      "matches": 3,
       "wins": 0
     },
     "DesignRole59_ranger": {
-      "matches": 10,
+      "matches": 11,
       "wins": 0
     },
     "DesignRole60_golem": {
@@ -257,7 +257,7 @@
       "wins": 0
     },
     "DesignRole66_blood_mage": {
-      "matches": 6,
+      "matches": 7,
       "wins": 0
     },
     "DesignRole67_martial_artist": {
@@ -265,11 +265,11 @@
       "wins": 0
     },
     "DesignRole68_arachnid": {
-      "matches": 8,
+      "matches": 9,
       "wins": 0
     },
     "DesignRole69_ironclad": {
-      "matches": 5,
+      "matches": 7,
       "wins": 0
     },
     "DesignRole70_raincaller": {
@@ -281,11 +281,11 @@
       "wins": 0
     },
     "DesignRole72_soul_eater": {
-      "matches": 5,
+      "matches": 7,
       "wins": 1
     },
     "DesignRole73_illuminator": {
-      "matches": 2,
+      "matches": 3,
       "wins": 0
     },
     "DesignRole74_ghost_capt": {
@@ -297,11 +297,11 @@
       "wins": 0
     },
     "DesignRole76_qi_cultivator": {
-      "matches": 7,
+      "matches": 8,
       "wins": 0
     },
     "DesignRole77_shadow_dancer": {
-      "matches": 7,
+      "matches": 8,
       "wins": 0
     },
     "DesignRole78_hellbringer": {
@@ -309,7 +309,7 @@
       "wins": 0
     },
     "DesignRole79_outlaw": {
-      "matches": 5,
+      "matches": 6,
       "wins": 0
     },
     "DesignRole80_chrono_thief": {
@@ -317,11 +317,11 @@
       "wins": 0
     },
     "DesignRole81_architect": {
-      "matches": 6,
+      "matches": 7,
       "wins": 0
     },
     "DesignRole82_bloodhunter": {
-      "matches": 3,
+      "matches": 4,
       "wins": 0
     },
     "DesignRole83_aurora": {
@@ -329,7 +329,7 @@
       "wins": 0
     },
     "DesignRole84_hive_mind": {
-      "matches": 6,
+      "matches": 7,
       "wins": 0
     },
     "DesignRole85_sword_spirit": {
@@ -353,15 +353,15 @@
       "wins": 0
     },
     "DesignRole90_collector": {
-      "matches": 5,
+      "matches": 6,
       "wins": 0
     },
     "DesignRole93_twin_mirror": {
-      "matches": 5,
+      "matches": 6,
       "wins": 2
     },
     "Bloodwraith": {
-      "matches": 5,
+      "matches": 6,
       "wins": 2
     },
     "DesignRole91_phantom_lancer": {
@@ -369,7 +369,7 @@
       "wins": 0
     },
     "DesignRole92_soul_arbiter": {
-      "matches": 1,
+      "matches": 3,
       "wins": 0
     },
     "DesignRole94_sunfire_blademaster": {
@@ -381,7 +381,7 @@
       "wins": 1
     },
     "DesignRole96_sea_sage": {
-      "matches": 3,
+      "matches": 4,
       "wins": 0
     },
     "DesignRole97_equilibrium_arbiter": {
@@ -389,8 +389,8 @@
       "wins": 1
     },
     "DesignRole98_hero": {
-      "matches": 3,
-      "wins": 0
+      "matches": 4,
+      "wins": 1
     },
     "DesignRole99_phoenix": {
       "matches": 4,
@@ -405,7 +405,7 @@
       "wins": 0
     },
     "DesignRole102_azure_dragon": {
-      "matches": 0,
+      "matches": 1,
       "wins": 0
     },
     "DesignRole103_susanoo": {
@@ -425,7 +425,7 @@
       "wins": 1
     },
     "DesignRole107_mind_thief": {
-      "matches": 3,
+      "matches": 4,
       "wins": 0
     },
     "DesignRole108_riftbreaker": {
@@ -433,19 +433,19 @@
       "wins": 0
     },
     "DesignRole109_soulbound_casket": {
-      "matches": 4,
+      "matches": 5,
       "wins": 1
     },
     "DesignRole110_soul_moth": {
-      "matches": 3,
+      "matches": 4,
       "wins": 0
     },
     "DesignRole111_railhog": {
-      "matches": 1,
+      "matches": 2,
       "wins": 0
     },
     "DesignRole112_bannerbearer": {
-      "matches": 3,
+      "matches": 4,
       "wins": 0
     },
     "DesignRole113_soul_alchemist": {
@@ -453,11 +453,11 @@
       "wins": 0
     },
     "DesignRole114_squad_commander": {
-      "matches": 3,
+      "matches": 4,
       "wins": 0
     },
     "DesignRole115_void_banisher": {
-      "matches": 3,
+      "matches": 4,
       "wins": 0
     },
     "DesignRole116_sparrowhost": {
@@ -477,7 +477,7 @@
       "wins": 0
     },
     "DesignRole120_shiro_kenshi": {
-      "matches": 2,
+      "matches": 3,
       "wins": 0
     },
     "DesignRole121_thunderblade": {
@@ -526,6 +526,70 @@
     },
     "DesignRole132_blood_artist": {
       "matches": 1,
+      "wins": 0
+    },
+    "DesignRole133_crimson_blade": {
+      "matches": 1,
+      "wins": 0
+    },
+    "DesignRole134_dawn_acolyte": {
+      "matches": 0,
+      "wins": 0
+    },
+    "DesignRole135_ripple_miko": {
+      "matches": 0,
+      "wins": 0
+    },
+    "DesignRole136_blood_colossus": {
+      "matches": 0,
+      "wins": 0
+    },
+    "DesignRole137_iron_vow": {
+      "matches": 0,
+      "wins": 0
+    },
+    "DesignRole138_volley_ranger": {
+      "matches": 0,
+      "wins": 0
+    },
+    "DesignRole139_aether_savant": {
+      "matches": 1,
+      "wins": 0
+    },
+    "DesignRole140_conduit": {
+      "matches": 0,
+      "wins": 0
+    },
+    "DesignRole141_mana_jurist": {
+      "matches": 0,
+      "wins": 0
+    },
+    "DesignRole142_verdict_bearer": {
+      "matches": 0,
+      "wins": 0
+    },
+    "DesignRole143_undying_rites": {
+      "matches": 0,
+      "wins": 0
+    },
+    "DesignRole144_skyweaver": {
+      "matches": 1,
+      "wins": 0
+    },
+    "DesignRole145_riftblade": {
+      "matches": 0,
+      "wins": 0
+    },
+    "DesignRole146_oathwarden": {
+      "matches": 1,
+      "wins": 1
+    },
+    "DesignRole147_hymnweaver": {
+      "matches": 2,
+      "wins": 0
+    },
+    "DesignRole148_twinshade": {
+      "matches": 0,
       "wins": 0
     }
   }

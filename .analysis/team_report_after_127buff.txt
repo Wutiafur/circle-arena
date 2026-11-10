@@ -1,0 +1,36 @@
+3v3 团队战扫描：120 场（分胜负 94），帧上限 4000
+
+角色                                        场次      胜率     击杀     场均伤害     场均承伤     阵亡率
+Frost Mage                                23   78.3%   1.74     2812      186    8.7%
+DesignRole126_envy_prelate                23   65.2%   0.43     1115      835   26.1%
+Swordmaster                               25   60.0%   1.16     2164      691   64.0%
+DesignRole94_sunfire_blademaster          22   59.1%   1.64      708      518    9.1%
+DesignRole122_zashiki                     30   56.7%   1.47     2341     1800   20.0%
+DesignRole131_bastion                     22   54.5%   0.14      326     2279   18.2%
+DesignRole95_windstorm_fox                25   52.0%   1.12     1986      400   36.0%
+DesignRole124_loyalguard                  12   50.0%   0.08      552      962   58.3%
+DesignRole139_aether_savant               22   45.5%   0.64     1302      690   40.9%
+DesignRole129_hammerman                   23   43.5%   0.52      834      139    8.7%
+Toxicologist                              21   42.9%   0.57     1317      493   57.1%
+Pyro                                      19   42.1%   0.58      990      356   52.6%
+DesignRole133_crimson_blade               24   41.7%   0.46      964     1495   70.8%
+DesignRole142_verdict_bearer              21   38.1%   0.33      608     1031   66.7%
+DesignRole127_chargemaster                16   37.5%   0.31      876      773   62.5%
+DesignRole143_undying_rites               29   34.5%   0.14      503     2675   37.9%
+DesignRole89_acoustician                  15   33.3%   1.53     2709      578   73.3%
+DesignRole128_lightweaver                 25   32.0%   0.40     1139      965   72.0%
+DesignRole117_raikiri_blademaster         25   32.0%   0.16      362     1194   80.0%
+DesignRole125_grudge_blade                22   31.8%   0.36      701     1014   72.7%
+DesignRole137_iron_vow                    22   31.8%   0.41      782     2474   54.5%
+DesignRole121_thunderblade                19   31.6%   0.21      488     1076   73.7%
+DesignRole134_dawn_acolyte                26   30.8%   0.00        3      908   65.4%
+DesignRole123_envy_priest                 20   30.0%   0.50     1063     1285   70.0%
+DesignRole136_blood_colossus              24   29.2%   0.12      548     3083   58.3%
+DesignRole140_conduit                     21   28.6%   0.05      190      686   47.6%
+DesignRole70_raincaller                   25   28.0%   0.16      461      505   60.0%
+DesignRole135_ripple_miko                 23   26.1%   0.09       48     1043   60.9%
+DesignRole52_gravekeeper                  23   26.1%   0.13      772     1277   69.6%
+DesignRole132_blood_artist                16   25.0%   0.00      282     1627   62.5%
+DesignRole141_mana_jurist                 24   20.8%   0.33      960      842   45.8%
+DesignRole138_volley_ranger               16   18.8%   0.12      472      895   75.0%
+DesignRole130_builder                     17   17.6%   0.00      215     1266   88.2%

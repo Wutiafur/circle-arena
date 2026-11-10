@@ -39,3 +39,19 @@ numen-mcp.mjs
 
 # 会话交接笔记（私人工作记录，不入公开仓库）
 SESSION_CONTEXT.md
+
+# 会话分析产物（体积大且含原始对话记录，不入公开仓库）；仅保留 balance_round*.md 平衡报告
+.analysis/session.v3.jsonl
+.analysis/1_user_messages.md
+.analysis/2_assistant_text.md
+.analysis/3_tools.md
+.analysis/4_compaction.md
+.analysis/5_todos.md
+.analysis/6_meta.md
+.analysis/7_user_index.md
+.analysis/8_tail.md
+.analysis/zip_analysis_report.md
+.analysis/*.py
+.analysis/d129.txt
+.analysis/e132.txt
+.analysis/mdhead.txt
