@@ -4080,7 +4080,7 @@ def cast_design_skill(caster, game_state, token=None):
         ]
         if not infuse_allies or caster.mp <= 0:
             return False
-        infuse_allies.sort(key=lambda unit: (unit.mp / MAX_MP, (unit.pos - caster.pos).length_squared()))
+        infuse_allies.sort(key=lambda unit: (unit.mp / max(1.0, unit.max_mp), (unit.pos - caster.pos).length_squared()))
         chosen = infuse_allies[:CONDUIT_INFUSE_TARGETS]
         pool = caster.mp * CONDUIT_INFUSE_RATIO
         share = pool / len(chosen)

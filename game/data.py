@@ -3545,6 +3545,32 @@ ATTACK_TYPE_LOCALIZATION = {
 }
 
 
+def format_mp_charge_concrete(job_name):
+    """图鉴用：把充能方式换算成具体点数文案（配合每角色独立的 MP 上限）。"""
+    config = JOB_DEFS.get(job_name, {})
+    cap = float(config.get("max_mp", MAX_MP))
+    rate = float(config.get("mp_rate", 0.0) or 0.0)
+    mode = str(config.get("mp_mode", ""))
+    cap_text = "上限 {} 点".format(int(round(cap)))
+    if rate <= 0:
+        return cap_text
+    if mode == "passive":
+        return "每秒获得 {} 点 · {}".format(round(rate, 1), cap_text)
+    if mode == "attack_count":
+        return "每次普攻获得 {} 点 · {}".format(round(rate, 1), cap_text)
+    if mode.startswith("damage_dealt"):
+        return "每造成 10 点伤害获得 {} 点 · {}".format(round(rate * 10.0, 1), cap_text)
+    if mode.startswith("damage_taken"):
+        return "每受到 10 点伤害获得 {} 点 · {}".format(round(rate * 10.0, 1), cap_text)
+    if mode.startswith("distance"):
+        return "每移动 20 距离获得 {} 点 · {}".format(round(rate * 20.0, 1), cap_text)
+    if mode.startswith("healing"):
+        return "每治疗 10 点获得 {} 点 · {}".format(round(rate * 10.0, 1), cap_text)
+    if mode == "damage_event_any":
+        return "每次伤害事件获得 {} 点 · {}".format(round(rate, 1), cap_text)
+    return "获得 {} 点 · {}".format(round(rate, 1), cap_text)
+
+
 def get_pokedex_data(key):
     data = CHARACTER_DATA[key]
     localized = POKEDEX_LOCALIZATION.get(key, {})
@@ -3553,7 +3579,9 @@ def get_pokedex_data(key):
         **data,
         "job_name": key,
         "display_name": localized.get("name", data["name"]),
-        "display_mp_charge_style": localized.get("mp_charge_style", data["mp_charge_style"]),
+        "display_mp_charge_style": "{}（{}）".format(
+            localized.get("mp_charge_style", data["mp_charge_style"]), format_mp_charge_concrete(key)
+        ),
         "display_skill_name": localized.get("skill_name", data["skill_name"]),
         "display_skill_description": localized.get("skill_description", data["skill_description"]),
         "display_passive_name": localized.get("passive_name", data.get("passive_name", "")),
@@ -4295,3 +4323,44 @@ ARC_COLOR = (110, 220, 255)
 ARC_COLOR_DEEP = (58, 140, 210)
 
 FACTION_ORDER = ["四圣", "雷神", "亡灵", "野兽", "机械", "暗影", "嫉妒", "遮断"]
+
+
+# ===== 每位角色的独立 MP 上限（具体数值制）=====
+# MAX_MP 仅作为「基准 100 点」；每个角色实际使用 config["max_mp"]。
+# 为保持平衡，充能速率按 上限/100 等比缩放 —— 充满所需时间与原百分比制完全一致。
+MP_CAP_BY_CHARGE = {
+    "passive": 100.0,
+    "attack_count": 90.0,
+    "damage_dealt_scaled": 120.0,
+    "damage_dealt_flat": 120.0,
+    "damage_event_any": 110.0,
+    "damage_taken_scaled": 80.0,
+    "damage_taken_flat": 80.0,
+    "damage_taken": 80.0,
+    "healing_scaled": 100.0,
+    "distance_scaled": 90.0,
+    "distance_moved": 90.0,
+    "death_count": 80.0,
+    "health_sacrifice_timed": 100.0,
+    "timed": 100.0,
+    "timed_random": 100.0,
+    "chaos_random": 100.0,
+    "stationary": 100.0,
+    "weapon_pickup": 100.0,
+}
+MP_CAP_ROLE_OVERRIDES = {}
+
+
+def assign_mp_caps():
+    for job_name, config in JOB_DEFS.items():
+        cap = MP_CAP_ROLE_OVERRIDES.get(job_name)
+        if cap is None:
+            cap = MP_CAP_BY_CHARGE.get(str(config.get("mp_mode", "")), MAX_MP)
+        cap = max(1.0, float(cap))
+        config["max_mp"] = cap
+        rate = config.get("mp_rate")
+        if rate:
+            config["mp_rate"] = round(float(rate) * cap / MAX_MP, 4)
+
+
+assign_mp_caps()

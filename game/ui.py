@@ -646,7 +646,21 @@ def draw_follow_panel(surface, title_font, body_font, character):
     pygame.draw.rect(surface, (110, 190, 140), pygame.Rect(bar.left + 1, bar.top + 1, max(1, int((bar.width - 2) * hp_ratio)), bar.height - 2), border_radius=4)
     hp_text = body_font.render(f"{int(character.hp)}/{int(character.max_hp)}", True, (196, 208, 224))
     surface.blit(hp_text, (panel.right - hp_text.get_width() - 14, panel.top + 28))
-    y = panel.top + 52
+    # MP 具体数值（当前/上限）
+    max_mp = float(getattr(character, "max_mp", 100.0))
+    mp_ratio = clamp(character.mp / max(1.0, max_mp), 0.0, 1.0)
+    mp_bar = pygame.Rect(panel.left + 12, panel.top + 48, panel.width - 24, 8)
+    pygame.draw.rect(surface, (32, 44, 62), mp_bar, border_radius=4)
+    if mp_ratio > 0:
+        pygame.draw.rect(
+            surface,
+            MANA_COLOR,
+            pygame.Rect(mp_bar.left + 1, mp_bar.top + 1, max(1, int((mp_bar.width - 2) * mp_ratio)), mp_bar.height - 2),
+            border_radius=3,
+        )
+    mp_text = body_font.render(f"MP {int(round(character.mp))}/{int(round(max_mp))}", True, (150, 190, 240))
+    surface.blit(mp_text, (panel.right - mp_text.get_width() - 14, panel.top + 42))
+    y = panel.top + 62
     lines = [
         f"伤害 {int(character.damageDealt)} · 承伤 {int(character.damageTaken)}",
         f"击杀 {int(getattr(character, 'kill_count', 0))} · 连杀 {getattr(character, 'kill_streak', 0)}",

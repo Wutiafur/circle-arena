@@ -60,6 +60,7 @@ class Character:
         self.max_hp = float(config["max_hp"])
         self.hp = float(config["max_hp"])
         self.mp = 0.0
+        self.max_mp = float(config.get("max_mp", MAX_MP))
         self.hp_regen = float(config.get("hp_regen", 0.5))
         self.pos = pygame.Vector2(pos)
         self.vel = random_unit_vector() * random.uniform(35.0, 75.0)
@@ -1375,7 +1376,7 @@ class Character:
         if consumed <= 0:
             return 0
         self.design_shell_stacks -= consumed
-        self.gain_mp(XUANWU_SHELL_CONSUME_MP_PER_SHELL * consumed, "xuanwu_shell_consume")
+        self.gain_mp_scaled(XUANWU_SHELL_CONSUME_MP_PER_SHELL * consumed, "xuanwu_shell_consume")
         self.refresh_shell_max_hp()
         return consumed
 
@@ -1481,7 +1482,7 @@ class Character:
                 if (unit.pos - self.pos).length() <= DRAGON_ROAR_RADIUS + getattr(unit, "radius", 0):
                     unit.take_damage(roar_damage * 0.5, source=self, damage_type="design_physical_dragon_roar", game_state=game_state)
                     unit.take_damage(roar_damage * 0.5, source=self, damage_type="design_spell_dragon_roar", game_state=game_state)
-        self.gain_mp(DRAGON_CHARGE_ROAR, "dragon_roar")
+        self.gain_mp_scaled(DRAGON_CHARGE_ROAR, "dragon_roar")
 
     def dragon_switch(self, game_state, breath_before):
         old_form = self.design_dragon_form
@@ -1489,7 +1490,7 @@ class Character:
         self.design_dragon_switch_bonus += breath_before * DRAGON_SWITCH_DAMAGE_PER_BREATH
         self.set_dragon_breath(old_form, 0)
         self.design_dragon_form = new_form
-        self.gain_mp(DRAGON_CHARGE_SWITCH, "dragon_switch")
+        self.gain_mp_scaled(DRAGON_CHARGE_SWITCH, "dragon_switch")
         if breath_before >= DRAGON_BREATH_MAX:
             self.dragon_roar(game_state)
             self.design_dragon_sweep_cooldown *= DRAGON_SWEEP_COOLDOWN_RETURN
@@ -2017,7 +2018,7 @@ class Character:
             allies = [ally for ally in game_state.get("characters", []) if ally.alive and ally.owner_id == self.owner_id]
             # 激活瞬间先给一次 MP 注入（此时还没挂上过载，避免被 +80% 效率放大）
             for ally in allies:
-                ally.gain_mp(CHARGE_OVERLOAD_BURST_MP, "charge_overload_burst")
+                ally.gain_mp_scaled(CHARGE_OVERLOAD_BURST_MP, "charge_overload_burst")
             for ally in allies:
                 ally.design_overload_timer = max(getattr(ally, "design_overload_timer", 0.0), CHARGE_OVERLOAD_DURATION)
 
@@ -2680,7 +2681,7 @@ class Character:
         """139 虚蓝咒士【枯竭回响】：MP 缺失比例 × 40%（空蓝 +40%）。"""
         if self.job_name != AETHER_JOB_NAME:
             return 0.0
-        missing_ratio = 1.0 - clamp(self.mp / max(1.0, MAX_MP), 0.0, 1.0)
+        missing_ratio = 1.0 - clamp(self.mp / max(1.0, self.max_mp), 0.0, 1.0)
         return missing_ratio * AETHER_GAP_DAMAGE_MAX
 
     def apply_aether_resist_shred(self):
@@ -2809,7 +2810,7 @@ class Character:
                 self.design_resonance_overheal_timer = RESONANCE_OVERHEAL_SHIELD_LIFETIME
                 self.add_true_shield(granted)
         self.design_resonance_heal_flash = 0.35
-        self.gain_mp(RESONANCE_HEAL_MP_GAIN, "resonance_heal")
+        self.gain_mp_scaled(RESONANCE_HEAL_MP_GAIN, "resonance_heal")
         if game_state is not None and healed + overflow > 1.0:
             spawn_attack_impact(game_state, self.pos, RESONANCE_COLOR, radius=14, thickness=2, burst_count=6)
         return healed
@@ -3349,7 +3350,7 @@ class Character:
         if self.job_name == "Pyro" and self.pyro_ember_stacks > 0:
             self.pyro_ember_timer = PYRO_EMBER_DURATION
         if self.is_sunfire_blademaster():
-            self.gain_mp(SUNFIRE_ATTACK_MP, "sunfire_attack")
+            self.gain_mp_scaled(SUNFIRE_ATTACK_MP, "sunfire_attack")
         if self.is_windstorm_fox():
             self.windstorm_idle_timer = 0.0
             self.windstorm_decay_timer = 0.0
@@ -3367,7 +3368,7 @@ class Character:
         if not self.alive or distance <= 0:
             return
         if self.config["mp_mode"] == "distance_moved":
-            self.gain_mp(distance * WINDRUNNER_MP_PER_PIXEL, "move")
+            self.gain_mp_scaled(distance * WINDRUNNER_MP_PER_PIXEL, "move")
         elif self.config["mp_mode"] == "distance_scaled":
             self.gain_mp(distance * self.config["mp_rate"], "move_scaled")
         if self.job_name == "Illusionist" and self.illusion_mirror_stacks > 0:
@@ -3421,7 +3422,7 @@ class Character:
             self.gain_mp(self.config["mp_rate"], "death_count")
         # 101 白虎【血影追击】：带裂伤敌人阵亡 → +40% 充能
         if self.is_tiger() and getattr(fallen, "design_tiger_wound", 0) > 0:
-            self.gain_mp(TIGER_KILL_CHARGE, "tiger_laceration_kill")
+            self.gain_mp_scaled(TIGER_KILL_CHARGE, "tiger_laceration_kill")
         if self.is_gravekeeper() and game_state is not None:
             field = self.get_gravekeeper_active_field(game_state)
             if field is not None:
@@ -3439,7 +3440,7 @@ class Character:
                     and (fallen.pos - field.pos).length() <= field.radius + getattr(fallen, "radius", 0)
                 )
             ):
-                self.gain_mp(GRAVEKEEPER_NEARBY_CHARGE_BONUS, "gravekeeper_bonus")
+                self.gain_mp_scaled(GRAVEKEEPER_NEARBY_CHARGE_BONUS, "gravekeeper_bonus")
             game_state["design_effects"].append(
                 DesignEffect(
                     "grave_marker",
@@ -3584,6 +3585,12 @@ class Character:
             notify_heal_observed(self, healed)
         return healed
 
+    def gain_mp_scaled(self, amount, reason):
+        """以「100 点基准」给出的充能（固定点数 / 伤害或距离直接换算），按自身 MP 上限等比入账。"""
+        if amount <= 0:
+            return
+        self.gain_mp(amount * self.max_mp / MAX_MP, reason)
+
     def gain_mp(self, amount, reason):
         if not self.alive or amount <= 0:
             return
@@ -3610,7 +3617,7 @@ class Character:
         if (
             self.job_name == CONDUIT_JOB_NAME
             and reason != "conduit_overflow"
-            and self.mp >= MAX_MP - 1e-6
+            and self.mp >= self.max_mp - 1e-6
             and runtime._LIVE_GAME_STATE is not None
         ):
             allies = [
@@ -3619,10 +3626,10 @@ class Character:
                 if unit.alive
                 and unit.owner_id == self.owner_id
                 and unit is not self
-                and unit.mp < MAX_MP - 1e-6
+                and unit.mp < unit.max_mp - 1e-6
             ]
             if allies:
-                receiver = min(allies, key=lambda unit: (unit.mp / MAX_MP, (unit.pos - self.pos).length_squared()))
+                receiver = min(allies, key=lambda unit: (unit.mp / max(1.0, unit.max_mp), (unit.pos - self.pos).length_squared()))
                 receiver.gain_mp(amount * CONDUIT_OVERFLOW_RATIO, "conduit_overflow")
                 self.design_conduit_glow = 0.25
         # 充能师被动【能量过载】：期间同队充能效率 +80%（每获得 1 点 MP 额外 +0.8）
@@ -3632,7 +3639,7 @@ class Character:
         if (
             self.job_name == CHARGE_MASTER_JOB_NAME
             and reason != "charge_overflow"
-            and self.mp >= MAX_MP - 1e-6
+            and self.mp >= self.max_mp - 1e-6
             and runtime._LIVE_GAME_STATE is not None
         ):
             overflow_allies = [
@@ -3641,16 +3648,16 @@ class Character:
                 if unit.alive
                 and unit.owner_id == self.owner_id
                 and unit is not self
-                and unit.mp < MAX_MP - 1e-6
+                and unit.mp < unit.max_mp - 1e-6
             ]
             if overflow_allies:
                 receiver = min(
                     overflow_allies,
-                    key=lambda unit: (unit.mp / MAX_MP, (unit.pos - self.pos).length_squared()),
+                    key=lambda unit: (unit.mp / max(1.0, unit.max_mp), (unit.pos - self.pos).length_squared()),
                 )
                 receiver.gain_mp(amount, "charge_overflow")
                 return
-        self.mp = clamp(self.mp + amount, 0.0, MAX_MP)
+        self.mp = clamp(self.mp + amount, 0.0, self.max_mp)
 
     def apply_slow(self, amount, duration):
         if self.job_name == "DesignRole64_dreamweaver":
@@ -3896,7 +3903,7 @@ class Character:
                 if hub_id is not None:
                     hub_char = next((c for c in game_state.get("characters", []) if c.id == hub_id), None)
                     if hub_char is not None and getattr(hub_char, "alive", False):
-                        hub_char.gain_mp(damage * TIDE_MP_RATIO, "tide_share")
+                        hub_char.gain_mp_scaled(damage * TIDE_MP_RATIO, "tide_share")
                 return amount
         if self.job_name == "DesignRole91_phantom_lancer" and self.vel.length() > 30.0 and not is_true_damage:
             damage *= 0.88
@@ -3968,7 +3975,7 @@ class Character:
             counter_dealt = src_char.take_damage(KENSHI_COUNTER_DAMAGE, source=self, damage_type="design_physical_kenshi_counter", game_state=game_state)
             if counter_dealt > 0:
                 apply_kenshi_mark(self, src_char, 1, game_state)
-            self.gain_mp(KENSHI_COUNTER_MP, "kenshi_counter")
+            self.gain_mp_scaled(KENSHI_COUNTER_MP, "kenshi_counter")
             spawn_attack_impact(game_state, src_char.pos, KENSHI_COLOR, radius=12, thickness=2, burst_count=8)
         source_character = None
         if isinstance(source, Character):
@@ -4188,7 +4195,7 @@ class Character:
                 spawn_damage_text(game_state, self, 0.0, text=f"{EQUILIBRIUM_THRESHOLD_RESIST_SPELL_DELTA:+.2f}", color=EQUILIBRIUM_PHYSICAL_TEXT_COLOR)
                 spawn_damage_text(game_state, self, 0.0, text=f"{EQUILIBRIUM_THRESHOLD_RESIST_PHYS_DELTA:+.2f}", color=EQUILIBRIUM_SPELL_TEXT_COLOR)
         if self.is_windstorm_fox() and damage > 0 and (source_character is None or source_character.owner_id != self.owner_id):
-            self.gain_mp(5.0, "windstorm_hit")
+            self.gain_mp_scaled(5.0, "windstorm_hit")
         if self.job_name == "Behemoth" and damage > 0:
             self.behemoth_stone_progress += damage
             while self.behemoth_stone_progress >= 20.0 and self.behemoth_stone_stacks < BEHEMOTH_STONE_STACK_MAX:
@@ -4197,13 +4204,13 @@ class Character:
             if self.behemoth_stone_stacks > 0:
                 self.behemoth_stone_timer = BEHEMOTH_STONE_DECAY
         if self.job_name == "Berserker":
-            self.gain_mp(damage, "damage_taken")
+            self.gain_mp_scaled(damage, "damage_taken")
         elif self.config["mp_mode"] == "damage_taken_flat":
             self.gain_mp(self.config["mp_rate"], "damage_taken")
         elif self.config["mp_mode"] == "damage_taken_scaled":
             self.gain_mp(damage * self.config["mp_rate"], "damage_taken_scaled")
         if self.job_name == "DesignRole111_railhog" and damage > 0:
-            self.gain_mp(damage * RAIL_TAKEN_MP_RATIO, "rail_taken")
+            self.gain_mp_scaled(damage * RAIL_TAKEN_MP_RATIO, "rail_taken")
         if self.config["mp_mode"] == "damage_event_any":
             self.gain_mp(self.config["mp_rate"], "damage_event_any")
 
@@ -4283,13 +4290,13 @@ class Character:
                 spawn_damage_text(game_state, self, 0.0, text="余音 -%d" % round(delayed), color=HYMN_POOL_COLOR)
         damage = max(0.0, damage)
         if self.is_sea_sage() and damage > 0:
-            self.gain_mp(3.0, "sea_sage_damage_taken")
+            self.gain_mp_scaled(3.0, "sea_sage_damage_taken")
             self.sea_tide_damage_bank += damage
             while self.sea_tide_damage_bank >= SEA_SAGE_DAMAGE_BANK_THRESHOLD:
                 self.sea_tide_damage_bank -= SEA_SAGE_DAMAGE_BANK_THRESHOLD
                 self.spawn_sea_fish(game_state, self.pos)
         if self.is_sunfire_blademaster() and damage > 0 and source_character is not self:
-            self.gain_mp(SUNFIRE_HIT_MP, "sunfire_hit")
+            self.gain_mp_scaled(SUNFIRE_HIT_MP, "sunfire_hit")
         if self.job_name == "Knight" and self.guard_timer > 0:
             self.knight_recorded_damage += damage
         pre_damage_hp = self.hp
@@ -5642,7 +5649,7 @@ class Character:
             self.design_charge_random_timer -= dt
             if self.design_charge_random_timer <= 0:
                 low, high = self.config.get("mp_random_range", (5.0, 25.0))
-                self.gain_mp(random.uniform(low, high), "timed_random")
+                self.gain_mp_scaled(random.uniform(low, high), "timed_random")
                 self.design_charge_random_timer = self.config.get("mp_interval", 3.0)
         elif self.config["mp_mode"] == "death_count":
             pass
@@ -5653,19 +5660,19 @@ class Character:
         elif self.config["mp_mode"] == "timed":
             self.vampire_charge_timer -= dt
             if self.vampire_charge_timer <= 0:
-                self.gain_mp(VAMPIRE_CHARGE_AMOUNT, "timed")
+                self.gain_mp_scaled(VAMPIRE_CHARGE_AMOUNT, "timed")
                 self.vampire_charge_timer += VAMPIRE_CHARGE_INTERVAL
         elif self.config["mp_mode"] == "chaos_random":
             self.chaos_charge_timer -= dt
             if self.chaos_charge_timer <= 0:
-                self.gain_mp(random.uniform(10.0, 25.0), "chaos_random")
+                self.gain_mp_scaled(random.uniform(10.0, 25.0), "chaos_random")
                 self.chaos_charge_timer += CHAOS_CHARGE_INTERVAL
         elif self.config["mp_mode"] == "health_sacrifice_timed":
             self.warlock_charge_timer -= dt
             if self.warlock_charge_timer <= 0:
                 self.take_damage(WARLOCK_CHARGE_COST, source=self, damage_type="true_warlock_charge", game_state=game_state)
                 if self.alive:
-                    self.gain_mp(WARLOCK_CHARGE_MP, "health_sacrifice_timed")
+                    self.gain_mp_scaled(WARLOCK_CHARGE_MP, "health_sacrifice_timed")
                 self.warlock_charge_timer += WARLOCK_CHARGE_INTERVAL
 
     def process_effects(self, dt, game_state):
@@ -6420,7 +6427,7 @@ class Character:
         if getattr(self, "design_ray_channel_timer", 0.0) > 0:
             self.design_ray_channel_timer = max(0.0, self.design_ray_channel_timer - dt)
 
-        if self.mp >= MAX_MP and self.clone_mode is None and (
+        if self.mp >= self.max_mp and self.clone_mode is None and (
             self.stun_timer <= 0
             or self.config["skill_id"] in {"time_rewind", "sunfire_kagura"}
         ) and (
@@ -6950,12 +6957,14 @@ class Character:
                 tag = label_font.render(label, True, BORDER_COLOR)
                 surface.blit(tag, (rect.left - tag.get_width() - 2, rect.top - 1))
             pygame.draw.rect(surface, MANA_BG, mp_rect, border_radius=2)
-            mp_ratio = self.mp / MAX_MP
+            mp_ratio = self.mp / max(1.0, self.max_mp)
             if mp_ratio > 0:
                 fill = mp_rect.copy()
                 fill.width = max(1, int(mp_rect.width * mp_ratio))
                 pygame.draw.rect(surface, MANA_COLOR, fill, border_radius=2)
             pygame.draw.rect(surface, BORDER_COLOR, mp_rect, 1, border_radius=2)
+            mp_text = label_font.render("{}/{}".format(int(round(self.mp)), int(round(self.max_mp))), True, MANA_COLOR)
+            surface.blit(mp_text, (mp_rect.right + 3, mp_rect.centery - mp_text.get_height() // 2))
             total_shield = self.true_shield + self.bloodwraith_shield_hp + self.sea_tide_shield_hp
             if total_shield > 0:
                 shield_rect = pygame.Rect(active_rect.left, active_rect.top - 7, active_rect.width, 4)
@@ -6983,7 +6992,7 @@ class Character:
         pygame.draw.rect(surface, MANA_BG, mp_rect, border_radius=2)
 
         hp_ratio = self.hp / self.max_hp if self.max_hp else 0
-        mp_ratio = self.mp / MAX_MP
+        mp_ratio = self.mp / max(1.0, self.max_mp)
         if hp_ratio > 0:
             fill = hp_rect.copy()
             fill.width = max(1, int(hp_rect.width * hp_ratio))
@@ -6995,6 +7004,9 @@ class Character:
 
         pygame.draw.rect(surface, BORDER_COLOR, hp_rect, 1, border_radius=2)
         pygame.draw.rect(surface, BORDER_COLOR, mp_rect, 1, border_radius=2)
+        # MP 具体数值：显示「当前/上限」（例 63/120）
+        mp_text = label_font.render("{}/{}".format(int(round(self.mp)), int(round(self.max_mp))), True, MANA_COLOR)
+        surface.blit(mp_text, (mp_rect.right + 3, mp_rect.centery - mp_text.get_height() // 2))
         # 136 血岩巨像【残血暂存】：血条上方暗红细条（有玄血条时上移避免重叠）
         if getattr(self, "design_colossus_pool", 0.0) > 0:
             pool_top = hp_rect.top - 17 if Character._blood_visual_enabled else hp_rect.top - 12
@@ -7290,7 +7302,7 @@ class Character:
                 pygame.draw.circle(surface, CONDUIT_HILITE_COLOR, center, round(self.radius + 13), 2)
         # 139 虚蓝咒士：MP 护体（紫环随剩余 MP 收缩）+ 被倾泻目标的法抗削减标记
         if self.job_name == AETHER_JOB_NAME and self.mp > 0:
-            mp_ratio = clamp(self.mp / max(1.0, MAX_MP), 0.0, 1.0)
+            mp_ratio = clamp(self.mp / max(1.0, self.max_mp), 0.0, 1.0)
             pygame.draw.circle(surface, AETHER_COLOR, center, round(self.radius + 6 + mp_ratio * 8), 2)
             pygame.draw.circle(surface, AETHER_HILITE_COLOR, center, round(self.radius + 13), 1)
         if self.design_aether_shred_timer > 0:
