@@ -22,6 +22,8 @@ VISUAL_SHAPE_MAP = {
     "宽矩形": "wide",
     "宽棱状": "slim_diamond",
     "厚重棱状": "hexagon",
+    "共鸣环": "resonance_core",
+    "电弧星环": "arc_coil",
     "锐棱状": "triangle",
     "长弧状": "slim_diamond",
     "船锚形": "cross",
@@ -97,6 +99,8 @@ VISUAL_SHAPE_MAP = {
 
 COLOR_MAP = {
     "墨蓝色": (48, 74, 126),
+    "薄荷绿": (127, 232, 200),
+    "电光青": (110, 220, 255),
     "银蓝色": (156, 192, 220),
     "浅灰色": (206, 212, 220),
     "动物棕": (146, 102, 74),
@@ -282,7 +286,7 @@ ROLE_CONFIG_OVERRIDES = {
         "mp_rate": 0.2,
         "attack_type": "ranged",
         "attack_range": 220.0,
-        "shape": "star6",
+        "shape": "resonance_core",
     },
     150: {
         "skill_token": "voltaic_ring",
@@ -291,7 +295,7 @@ ROLE_CONFIG_OVERRIDES = {
         "mp_rate": 0.5,
         "attack_type": "ranged",
         "attack_range": 260.0,
-        "shape": "star6",
+        "shape": "arc_coil",
     },
 }
 

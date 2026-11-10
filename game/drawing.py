@@ -5,6 +5,15 @@ import pygame
 from game.data import *
 from game.utils import *
 
+def _shape_arc_points(center, radius, start_deg, end_deg, steps=14):
+    """圆弧采样点（用折线绘制，避免 pygame.draw.arc 在小半径下出现锯齿缺口）。"""
+    points = []
+    for index in range(steps + 1):
+        angle = math.radians(start_deg + (end_deg - start_deg) * index / steps)
+        points.append((center[0] + math.cos(angle) * radius, center[1] + math.sin(angle) * radius))
+    return points
+
+
 def draw_shape_icon(surface, shape, color, center, radius, outline=True):
     radius = max(4, radius)
     if outline:
@@ -337,8 +346,57 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         pygame.draw.polygon(surface, color, tail)
         pygame.draw.circle(surface, (150, 168, 210), (center[0] - int(radius * 0.42), center[1] - int(radius * 0.4)), max(1, int(radius * 0.16)))
         pygame.draw.circle(surface, (150, 168, 210), (center[0] + int(radius * 0.42), center[1] - int(radius * 0.4)), max(1, int(radius * 0.16)))
-    elif shape == "zashiki_lantern":
-        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
+    elif shape == "resonance_core":
+        # 149 共鸣咏者：六边核心 + 中心水滴 + 三向波瓣 + 两侧共鸣弧
+        deep = tuple(max(30, int(channel * 0.62)) for channel in color)
+        core_points = regular_polygon_points(center, radius * 0.80, 6, math.pi / 6)
+        pygame.draw.polygon(surface, color, core_points)
+        pygame.draw.polygon(surface, deep, core_points, max(1, int(radius * 0.09)))
+        # 中心水滴（下圆 + 上尖）
+        pygame.draw.circle(surface, (250, 255, 252), center, max(2, int(radius * 0.26)))
+        tip = [
+            (center[0], center[1] - radius * 0.52),
+            (center[0] - radius * 0.20, center[1] - radius * 0.10),
+            (center[0] + radius * 0.20, center[1] - radius * 0.10),
+        ]
+        pygame.draw.polygon(surface, (250, 255, 252), tip)
+        # 三向波瓣
+        for angle_deg in (270.0, 30.0, 150.0):
+            angle = math.radians(angle_deg)
+            lobe = (int(center[0] + math.cos(angle) * radius * 0.98), int(center[1] + math.sin(angle) * radius * 0.98))
+            pygame.draw.circle(surface, color, lobe, max(2, int(radius * 0.17)))
+        # 两侧共鸣弧
+        arc_width = max(1, int(radius * 0.11))
+        pygame.draw.lines(surface, deep, False, _shape_arc_points(center, radius * 1.16, -52.0, 52.0), arc_width)
+        pygame.draw.lines(surface, deep, False, _shape_arc_points(center, radius * 1.16, 128.0, 232.0), arc_width)
+    elif shape == "arc_coil":
+        # 150 电弧织者：八角尖星 + 中心电极十字 + 断口电能环
+        deep = tuple(max(30, int(channel * 0.58)) for channel in color)
+        pygame.draw.polygon(surface, color, star_points(center, radius, radius * 0.34, 8))
+        pygame.draw.polygon(surface, deep, star_points(center, radius, radius * 0.34, 8), max(1, int(radius * 0.08)))
+        bar_thickness = max(2, int(radius * 0.20))
+        pygame.draw.line(
+            surface,
+            (252, 255, 255),
+            (center[0] - radius * 0.52, center[1]),
+            (center[0] + radius * 0.52, center[1]),
+            bar_thickness,
+        )
+        pygame.draw.line(
+            surface,
+            (252, 255, 255),
+            (center[0], center[1] - radius * 0.52),
+            (center[0], center[1] + radius * 0.52),
+            bar_thickness,
+        )
+        ring_width = max(1, int(radius * 0.10))
+        pygame.draw.lines(surface, deep, False, _shape_arc_points(center, radius * 1.14, 22.0, 158.0), ring_width)
+        pygame.draw.lines(surface, deep, False, _shape_arc_points(center, radius * 1.14, 202.0, 338.0), ring_width)
+        for angle_deg in (45.0, 135.0, 225.0, 315.0):
+            angle = math.radians(angle_deg)
+            spark = (int(center[0] + math.cos(angle) * radius * 1.14), int(center[1] + math.sin(angle) * radius * 1.14))
+            pygame.draw.circle(surface, (252, 255, 255), spark, max(1, int(radius * 0.09)))
+    elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center
         pygame.draw.ellipse(surface, color, shell)
