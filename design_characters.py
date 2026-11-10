@@ -23,6 +23,7 @@ VISUAL_SHAPE_MAP = {
     "宽棱状": "slim_diamond",
     "厚重棱状": "hexagon",
     "共鸣环": "resonance_core",
+    "五芒星刃": "star_lance",
     "电弧星环": "arc_coil",
     "锐棱状": "triangle",
     "长弧状": "slim_diamond",
@@ -100,6 +101,7 @@ VISUAL_SHAPE_MAP = {
 COLOR_MAP = {
     "墨蓝色": (48, 74, 126),
     "薄荷绿": (127, 232, 200),
+    "星银蓝": (176, 208, 255),
     "电光青": (110, 220, 255),
     "银蓝色": (156, 192, 220),
     "浅灰色": (206, 212, 220),
@@ -296,6 +298,15 @@ ROLE_CONFIG_OVERRIDES = {
         "attack_type": "ranged",
         "attack_range": 130.0,
         "shape": "arc_coil",
+    },
+    151: {
+        "skill_token": "star_pierce",
+        "basic_damage_kind": "physical",
+        "mp_mode": "attack_count",
+        "mp_rate": 8.0,
+        "attack_type": "melee",
+        "attack_range": 44.0,
+        "shape": "star_lance",
     },
 }
 

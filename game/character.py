@@ -431,6 +431,19 @@ class Character:
         self.design_arc_current_timer = 0.0
         self.design_arc_current_tick = 0.0
         self.design_arc_spell_penalty_timer = 0.0
+        # 151 星痕突骑：星势 / 星痕 / 星痕弱化 / 五芒穿刺状态机
+        self.design_star_momentum = 0
+        self.design_star_momentum_timer = 0.0
+        self.design_star_haste_timer = 0.0
+        self.design_star_mark = 0
+        self.design_star_mark_timer = 0.0
+        self.design_star_weaken_timer = 0.0
+        self.design_star_pierce_active = False
+        self.design_star_pierce_index = 0
+        self.design_star_pierce_timer = 0.0
+        self.design_star_pierce_center = pygame.Vector2()
+        self.design_star_flash = 0.0
+        self.design_star_traces = []
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -2882,6 +2895,158 @@ class Character:
         self.gain_mp(gain, "arc_steal")
         return gain
 
+    def is_star_piercer(self):
+        return self.job_name == STARPIERCER_JOB_NAME
+
+    def star_momentum_multiplier(self):
+        return 1.0 + self.design_star_momentum * STAR_MOMENTUM_DAMAGE_PER
+
+    def add_star_momentum(self, amount=1, game_state=None):
+        """【越星】：每穿过 1 名敌人叠 1 层星势；一次穿多个额外获得攻速。"""
+        if not self.is_star_piercer() or amount <= 0:
+            return
+        self.design_star_momentum = min(STAR_MOMENTUM_MAX, self.design_star_momentum + int(amount))
+        self.design_star_momentum_timer = STAR_MOMENTUM_DURATION
+        if amount >= STAR_MOMENTUM_MULTI_HITS:
+            self.design_star_haste_timer = max(self.design_star_haste_timer, STAR_MOMENTUM_HASTE_DURATION)
+        if game_state is not None:
+            spawn_attack_impact(game_state, self.pos, STAR_PIERCER_COLOR, radius=12, thickness=2, burst_count=6)
+
+    def apply_star_mark(self, target, game_state=None):
+        """【星痕】：叠层（上限 4）；已满 4 层时本次命中引爆 6% 已损失生命真伤并清空。"""
+        if target is None or not getattr(target, "alive", False):
+            return 0.0
+        if not hasattr(target, "design_star_mark"):
+            return 0.0
+        if target.design_star_mark >= STAR_MARK_MAX:
+            missing = max(0.0, float(getattr(target, "max_hp", 0.0)) - float(getattr(target, "hp", 0.0)))
+            burst = missing * STAR_MARK_EXPLODE_MISSING_RATIO
+            target.design_star_mark = 0
+            target.design_star_mark_timer = 0.0
+            if burst > 0:
+                dealt = target.take_damage(
+                    burst,
+                    source=self,
+                    damage_type="true_star_mark_burst",
+                    game_state=game_state,
+                )
+                if game_state is not None:
+                    spawn_attack_impact(game_state, target.pos, STAR_PIERCER_COLOR, radius=26, thickness=3, burst_count=14)
+                return dealt
+            return 0.0
+        target.design_star_mark = min(STAR_MARK_MAX, int(target.design_star_mark) + 1)
+        target.design_star_mark_timer = STAR_MARK_DURATION
+        return 0.0
+
+    def begin_star_pierce(self, center):
+        self.design_star_pierce_active = True
+        self.design_star_pierce_index = 0
+        self.design_star_pierce_timer = 0.0
+        self.design_star_pierce_center = pygame.Vector2(center)
+
+    def _star_pierce_step(self, game_state):
+        if game_state is None:
+            return
+        angle = math.radians(STAR_PIERCE_ANGLE_STEP * int(self.design_star_pierce_index))
+        direction = pygame.Vector2(math.cos(angle), math.sin(angle))
+        center = pygame.Vector2(self.design_star_pierce_center)
+        start = center + direction * STAR_PIERCE_START_OFFSET
+        end = center - direction * STAR_PIERCE_START_OFFSET
+        start.x = clamp(start.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+        start.y = clamp(start.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+        end.x = clamp(end.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+        end.y = clamp(end.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+        self.pos = pygame.Vector2(start)
+        self.update_rect()
+        self.design_untargetable_timer = max(self.design_untargetable_timer, STAR_PIERCE_IFRAME)
+        pierced = 0
+        for unit in get_targetables(game_state):
+            if not unit.alive or unit.owner_id == self.owner_id:
+                continue
+            if distance_point_to_segment(unit.pos, start, end) > getattr(unit, "radius", 0.0) + 14.0:
+                continue
+            damage = STAR_PIERCE_DAMAGE * self.star_momentum_multiplier()
+            unit.take_damage(damage, source=self, damage_type="design_physical_star_pierce", game_state=game_state)
+            if isinstance(unit, Character):
+                self.apply_star_mark(unit, game_state)
+            pierced += 1
+            spawn_attack_impact(game_state, unit.pos, STAR_PIERCER_COLOR, radius=12, thickness=2, burst_count=8)
+        if pierced:
+            self.add_star_momentum(pierced, game_state)
+            self.gain_mp_scaled(STAR_PIERCE_HIT_MP * pierced, "star_pierce_hit")
+        game_state["beam_events"].append(BeamEvent(start, end, STAR_PIERCER_COLOR))
+        self.design_star_traces.append({"start": pygame.Vector2(start), "end": pygame.Vector2(end), "life": 0.55, "max_life": 0.55})
+        self.pos = pygame.Vector2(end)
+        self.update_rect()
+        self.design_star_flash = 0.20
+
+    def _star_pierce_finish(self, game_state):
+        center = pygame.Vector2(self.design_star_pierce_center)
+        self.design_star_pierce_active = False
+        self.design_star_pierce_index = 0
+        self.design_star_pierce_timer = 0.0
+        self.pos = pygame.Vector2(center)
+        self.update_rect()
+        self.design_untargetable_timer = max(self.design_untargetable_timer, STAR_PIERCE_IFRAME)
+        self.design_star_flash = 0.35
+        if game_state is None:
+            return
+        for unit in get_targetables(game_state):
+            if not unit.alive or unit.owner_id == self.owner_id:
+                continue
+            if (unit.pos - center).length() > STAR_PIERCE_EXPLODE_RADIUS + getattr(unit, "radius", 0.0):
+                continue
+            unit.take_damage(STAR_PIERCE_EXPLODE_DAMAGE, source=self, damage_type="design_physical_star_burst", game_state=game_state)
+            if isinstance(unit, Character):
+                unit.design_star_weaken_timer = max(unit.design_star_weaken_timer, STAR_PIERCE_WEAKEN_DURATION)
+        spawn_attack_impact(game_state, center, STAR_PIERCER_COLOR, radius=STAR_PIERCE_EXPLODE_RADIUS, thickness=4, burst_count=22)
+        # 五芒星轮廓：把 5 个外侧端点按 0→2→4→1→3→0 连起来，画出标准五芒星
+        vertices = []
+        for index in range(STAR_PIERCE_STEPS):
+            angle = math.radians(STAR_PIERCE_ANGLE_STEP * index)
+            vertices.append(center + pygame.Vector2(math.cos(angle), math.sin(angle)) * STAR_PIERCE_START_OFFSET)
+        for index in range(STAR_PIERCE_STEPS):
+            start_vertex = vertices[index]
+            end_vertex = vertices[(index + 2) % STAR_PIERCE_STEPS]
+            self.design_star_traces.append(
+                {"start": pygame.Vector2(start_vertex), "end": pygame.Vector2(end_vertex), "life": 0.85, "max_life": 0.85}
+            )
+
+    def update_star_piercer(self, dt, game_state):
+        """151 星痕突骑：星势衰减 + 五芒穿刺状态机。"""
+        if self.design_star_weaken_timer > 0:
+            self.design_star_weaken_timer = max(0.0, self.design_star_weaken_timer - dt)
+        if self.design_star_mark_timer > 0:
+            self.design_star_mark_timer = max(0.0, self.design_star_mark_timer - dt)
+            if self.design_star_mark_timer == 0:
+                self.design_star_mark = 0
+        if not self.is_star_piercer():
+            return
+        if self.design_star_traces:
+            for trace in list(self.design_star_traces):
+                trace["life"] -= dt
+                if trace["life"] <= 0:
+                    self.design_star_traces.remove(trace)
+        if self.design_star_flash > 0:
+            self.design_star_flash = max(0.0, self.design_star_flash - dt)
+        if self.design_star_momentum_timer > 0:
+            self.design_star_momentum_timer = max(0.0, self.design_star_momentum_timer - dt)
+            if self.design_star_momentum_timer == 0:
+                self.design_star_momentum = 0
+        if self.design_star_haste_timer > 0:
+            self.design_star_haste_timer = max(0.0, self.design_star_haste_timer - dt)
+        if not self.design_star_pierce_active:
+            return
+        self.design_star_pierce_timer -= dt
+        if self.design_star_pierce_timer > 0:
+            return
+        if self.design_star_pierce_index < STAR_PIERCE_STEPS:
+            self._star_pierce_step(game_state)
+            self.design_star_pierce_index += 1
+            self.design_star_pierce_timer = STAR_PIERCE_INTERVAL
+        else:
+            self._star_pierce_finish(game_state)
+
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
         if self.design_arc_spell_penalty_timer > 0:
@@ -4124,6 +4289,12 @@ class Character:
         # 135 涟泉巫女【蓄势涟泉】：受疗友方 3 秒内受到伤害 -15%
         if self.design_ripple_guard_timer > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - RIPPLE_ULT_REDUCTION)
+        # 151 星痕突骑【星痕】：每层使该目标受到星痕突骑的伤害 +5%
+        if source_character is not None and source_character.is_star_piercer() and self.design_star_mark > 0 and not is_true_damage:
+            damage *= 1.0 + STAR_MARK_TAKEN_PER * self.design_star_mark
+        # 151 星痕突骑【星痕弱化】：受到所有伤害 +15%
+        if self.design_star_weaken_timer > 0 and not is_true_damage:
+            damage *= 1.0 + STAR_PIERCE_WEAKEN_BONUS
         # 150 电弧织者：电能环持续期间自身受到伤害 -40%
         if self.is_arcweaver() and self.design_arc_ring_timer > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - ARC_RING_SELF_REDUCTION)
@@ -6518,6 +6689,7 @@ class Character:
         self.update_resonance(dt, game_state)
         self.update_arc_current(dt, game_state)
         self.update_arcweaver(dt, game_state)
+        self.update_star_piercer(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -7218,6 +7390,12 @@ class Character:
                 twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
                 pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
                 pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
+        # 151 星痕突骑：五芒穿刺留下的星银蓝轨迹
+        for trace in self.design_star_traces:
+            ratio = max(0.0, trace["life"] / max(0.01, trace["max_life"]))
+            trace_color = tuple(int(channel * (0.35 + 0.65 * ratio)) for channel in STAR_PIERCER_COLOR)
+            width = max(1, int(4 * ratio))
+            pygame.draw.line(surface, trace_color, trace["start"], trace["end"], width)
         # 150 电弧织者：电能环（青蓝双环 + 旋转锯齿）
         if self.is_arcweaver() and self.design_arc_ring_timer > 0:
             ring_pulse = 0.5 + 0.5 * math.sin(self.design_arc_ring_timer * 9.0)

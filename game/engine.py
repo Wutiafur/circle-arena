@@ -3644,6 +3644,50 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 151:
+        # 151 星痕突骑【星冲】：向目标突进并穿过路径上所有敌人，停在目标身后
+        direction = target.pos - attacker.pos
+        if direction.length_squared() <= 1e-6:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        start_pos = pygame.Vector2(attacker.pos)
+        dash = min(STAR_DASH_DISTANCE, (target.pos - attacker.pos).length() + STAR_DASH_STOP_GAP)
+        end_pos = pygame.Vector2(start_pos) + direction * max(dash, 30.0)
+        attacker.pos = pygame.Vector2(end_pos)
+        attacker.pos.x = clamp(attacker.pos.x, ARENA_RECT.left + attacker.radius, ARENA_RECT.right - attacker.radius)
+        attacker.pos.y = clamp(attacker.pos.y, ARENA_RECT.top + attacker.radius, ARENA_RECT.bottom - attacker.radius)
+        end_pos = pygame.Vector2(attacker.pos)
+        attacker.update_rect()
+        game_state["beam_events"].append(BeamEvent(start_pos, end_pos, STAR_PIERCER_COLOR))
+        game_state["melee_effects"].append(
+            MeleeSwingEffect(start_pos, end_pos, STAR_PIERCER_COLOR)
+        )
+        base_damage = attacker.get_current_basic_damage() * attacker.star_momentum_multiplier()
+        pierced = 0
+        for unit in get_targetables(game_state):
+            if not unit.alive or unit.owner_id == attacker.owner_id:
+                continue
+            if distance_point_to_segment(unit.pos, start_pos, end_pos) > getattr(unit, "radius", 0.0) + 14.0:
+                continue
+            dealt = unit.take_damage(
+                base_damage * attacker.get_target_attack_bonus(unit),
+                source=attacker,
+                damage_type="design_physical_star_dash",
+                game_state=game_state,
+            )
+            if dealt <= 0:
+                continue
+            if isinstance(unit, Character):
+                apply_design_hit_effects(attacker, unit, game_state, True)
+                attacker.apply_star_mark(unit, game_state)
+                attacker.gain_mp_scaled(STAR_PIERCE_HIT_MP, "star_dash_hit")
+            pierced += 1
+            spawn_attack_impact(game_state, unit.pos, STAR_PIERCER_COLOR, radius=12, thickness=2, burst_count=8)
+        if pierced:
+            attacker.add_star_momentum(pierced, game_state)
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 97:
         direction = target.pos - attacker.pos
         if direction.length_squared() == 0:
@@ -5058,6 +5102,13 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "star_pierce":
+        # 151 星痕突骑【五芒穿刺】：锁定最近敌人为星心，5 个方向依次穿刺，最后星心爆炸
+        pierce_target = select_nearest_enemy(caster, game_state["characters"])
+        if pierce_target is None:
+            return False
+        caster.begin_star_pierce(pierce_target.pos)
+        spawn_attack_impact(game_state, pierce_target.pos, STAR_PIERCER_COLOR, radius=24, thickness=3, burst_count=14)
     elif token == "voltaic_ring":
         # 150 电弧织者【电能环】：原地展开半径 200 跟随自身的电能环（无位移）
         # 每秒 40 法术伤害 + 偷 3 MP + 减速 25%；同一敌人累计被命中 4 次 → 击晕 + 【电流】

@@ -396,6 +396,38 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
             angle = math.radians(angle_deg)
             spark = (int(center[0] + math.cos(angle) * radius * 1.14), int(center[1] + math.sin(angle) * radius * 1.14))
             pygame.draw.circle(surface, (252, 255, 255), spark, max(1, int(radius * 0.09)))
+    elif shape == "star_lance":
+        # 151 星痕突骑：五芒星刃（五芒星 + 中心枪尖 + 右下拖尾）
+        deep = tuple(max(30, int(channel * 0.58)) for channel in color)
+        pygame.draw.polygon(surface, color, star_points(center, radius, radius * 0.44, 5))
+        pygame.draw.polygon(surface, deep, star_points(center, radius, radius * 0.44, 5), max(1, int(radius * 0.08)))
+        blade_width = max(2, int(radius * 0.20))
+        pygame.draw.line(
+            surface,
+            (250, 252, 255),
+            (center[0], center[1] - radius * 0.62),
+            (center[0], center[1] + radius * 0.62),
+            blade_width,
+        )
+        pygame.draw.polygon(
+            surface,
+            (250, 252, 255),
+            [
+                (center[0], center[1] - radius * 1.02),
+                (center[0] - radius * 0.16, center[1] - radius * 0.58),
+                (center[0] + radius * 0.16, center[1] - radius * 0.58),
+            ],
+        )
+        trail_width = max(1, int(radius * 0.10))
+        for index in range(2):
+            offset = radius * (0.86 + index * 0.20)
+            pygame.draw.line(
+                surface,
+                deep,
+                (center[0] + offset * 0.42, center[1] + offset * 0.72),
+                (center[0] + offset * 0.92, center[1] + offset * 0.42),
+                trail_width,
+            )
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center
