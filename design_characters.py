@@ -284,6 +284,15 @@ ROLE_CONFIG_OVERRIDES = {
         "attack_range": 220.0,
         "shape": "star6",
     },
+    150: {
+        "skill_token": "voltaic_ring",
+        "basic_damage_kind": "spell",
+        "mp_mode": "damage_dealt_scaled",
+        "mp_rate": 0.5,
+        "attack_type": "ranged",
+        "attack_range": 260.0,
+        "shape": "star6",
+    },
 }
 
 

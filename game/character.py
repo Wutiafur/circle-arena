@@ -422,6 +422,13 @@ class Character:
         self.design_resonance_overheal_pool = 0.0
         self.design_resonance_overheal_timer = 0.0
         self.design_resonance_heal_flash = 0.0
+        # 150 电弧织者：窃电计时 / 电能环 / 电流
+        self.design_arc_steal_timer = ARC_STEAL_INTERVAL
+        self.design_arc_ring_timer = 0.0
+        self.design_arc_ring_tick = 0.0
+        self.design_arc_ring_hits = {}
+        self.design_arc_current_timer = 0.0
+        self.design_arc_current_tick = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -2817,6 +2824,101 @@ class Character:
             expired = min(self.design_resonance_overheal_pool, self.true_shield)
             self.true_shield = max(0.0, self.true_shield - expired)
             self.design_resonance_overheal_pool = 0.0
+
+    def is_arcweaver(self):
+        return self.job_name == ARCAVER_JOB_NAME
+
+    def begin_voltaic_ring(self):
+        """150 电弧织者【电能环】：开始跟随自身的电能环，并清空本次的命中计数。"""
+        self.design_arc_ring_timer = ARC_RING_DURATION
+        self.design_arc_ring_tick = 0.0
+        self.design_arc_ring_hits = {}
+
+    def apply_arc_current(self, duration=ARC_CURRENT_DURATION):
+        """施加【电流】：不可叠加，只刷新持续时间。"""
+        self.design_arc_current_timer = max(self.design_arc_current_timer, duration)
+        self.design_arc_current_tick = 0.0
+
+    def arcweaver_steal_mp(self, game_state):
+        """被动-窃电：半径 100 内每个敌人失去 5 点 MP，自身获得流失量的 60%（单次上限 10）。"""
+        if not self.is_arcweaver() or game_state is None:
+            return 0.0
+        drained = 0.0
+        for unit in get_targetables(game_state):
+            if not unit.alive or unit.owner_id == self.owner_id or not isinstance(unit, Character):
+                continue
+            if (unit.pos - self.pos).length() > ARC_STEAL_RADIUS + getattr(unit, "radius", 0.0):
+                continue
+            loss = min(ARC_STEAL_MP_PER_ENEMY, max(0.0, float(getattr(unit, "mp", 0.0))))
+            if loss <= 0:
+                continue
+            unit.mp = max(0.0, unit.mp - loss)
+            drained += loss
+            game_state["beam_events"].append(BeamEvent(unit.pos, self.pos, ARC_COLOR))
+        if drained <= 0:
+            return 0.0
+        gain = min(ARC_STEAL_MAX_GAIN, drained * ARC_STEAL_GAIN_RATIO)
+        self.gain_mp(gain, "arc_steal")
+        return gain
+
+    def update_arc_current(self, dt, game_state):
+        """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
+        if self.design_arc_current_timer <= 0:
+            return
+        self.design_arc_current_timer = max(0.0, self.design_arc_current_timer - dt)
+        self.design_arc_current_tick += dt
+        while self.design_arc_current_tick >= ARC_CURRENT_INTERVAL and self.design_arc_current_timer > 0:
+            self.design_arc_current_tick -= ARC_CURRENT_INTERVAL
+            if game_state is None:
+                continue
+            partners = [
+                unit
+                for unit in game_state.get("characters", [])
+                if unit.alive
+                and unit is not self
+                and unit.owner_id == self.owner_id
+                and (unit.pos - self.pos).length() <= ARC_CURRENT_RADIUS + getattr(unit, "radius", 0.0)
+            ]
+            if not partners:
+                continue
+            partner = min(partners, key=lambda unit: (unit.pos - self.pos).length_squared())
+            game_state["beam_events"].append(BeamEvent(self.pos, partner.pos, ARC_COLOR))
+            partner.take_damage(ARC_CURRENT_DAMAGE, source=None, damage_type="design_spell_arc_current", game_state=game_state)
+            self.take_damage(ARC_CURRENT_DAMAGE, source=None, damage_type="design_spell_arc_current", game_state=game_state)
+        if self.design_arc_current_timer == 0:
+            self.design_arc_current_tick = 0.0
+
+    def update_arcweaver(self, dt, game_state):
+        """130 电弧织者：被动窃电 + 电能环结算。"""
+        if not self.is_arcweaver() or game_state is None:
+            return
+        self.design_arc_steal_timer -= dt
+        if self.design_arc_steal_timer <= 0:
+            self.design_arc_steal_timer += ARC_STEAL_INTERVAL
+            self.arcweaver_steal_mp(game_state)
+        if self.design_arc_ring_timer <= 0:
+            return
+        self.design_arc_ring_timer = max(0.0, self.design_arc_ring_timer - dt)
+        self.design_arc_ring_tick += dt
+        while self.design_arc_ring_tick >= ARC_RING_TICK_INTERVAL and self.design_arc_ring_timer > 0:
+            self.design_arc_ring_tick -= ARC_RING_TICK_INTERVAL
+            for unit in get_targetables(game_state):
+                if not unit.alive or unit.owner_id == self.owner_id:
+                    continue
+                if (unit.pos - self.pos).length() > ARC_RING_RADIUS + getattr(unit, "radius", 0.0):
+                    continue
+                unit.take_damage(ARC_RING_DAMAGE, source=self, damage_type="design_spell_arc_ring", game_state=game_state)
+                if isinstance(unit, Character):
+                    unit.mp = max(0.0, float(getattr(unit, "mp", 0.0)) - ARC_RING_MP_DRAIN)
+                    hits = int(self.design_arc_ring_hits.get(id(unit), 0)) + 1
+                    self.design_arc_ring_hits[id(unit)] = hits
+                    if hits >= ARC_RING_STUN_HITS:
+                        if hasattr(unit, "apply_stun"):
+                            unit.apply_stun(ARC_RING_STUN_DURATION)
+                        unit.apply_arc_current(ARC_CURRENT_DURATION)
+                        spawn_attack_impact(game_state, unit.pos, ARC_COLOR, radius=26, thickness=3, burst_count=16)
+        if self.design_arc_ring_timer == 0:
+            self.design_arc_ring_hits = {}
 
     def update_ronin(self, dt, game_state):
         """61 浪人【心眼】：每 5 秒获得 1 秒免疫（此前该被动从未实现）。"""
@@ -6366,6 +6468,8 @@ class Character:
         self.update_ronin(dt, game_state)
         self.update_spellblade(dt, game_state)
         self.update_resonance(dt, game_state)
+        self.update_arc_current(dt, game_state)
+        self.update_arcweaver(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -7061,6 +7165,23 @@ class Character:
                 twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
                 pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
                 pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
+        # 150 电弧织者：电能环（青蓝双环 + 旋转锯齿）
+        if self.is_arcweaver() and self.design_arc_ring_timer > 0:
+            ring_pulse = 0.5 + 0.5 * math.sin(self.design_arc_ring_timer * 9.0)
+            arc_center = (round(self.pos.x), round(self.pos.y))
+            pygame.draw.circle(surface, (*ARC_COLOR, 80), arc_center, round(ARC_RING_RADIUS), 2)
+            pygame.draw.circle(surface, (*ARC_COLOR_DEEP, 60), arc_center, round(ARC_RING_RADIUS - 4 + ring_pulse * 2), 1)
+            for index in range(8):
+                angle = math.radians(self.design_arc_ring_timer * 180.0 + index * 45.0)
+                tip_x = self.pos.x + math.cos(angle) * ARC_RING_RADIUS
+                tip_y = self.pos.y + math.sin(angle) * ARC_RING_RADIUS
+                inner_x = self.pos.x + math.cos(angle) * (ARC_RING_RADIUS - 9)
+                inner_y = self.pos.y + math.sin(angle) * (ARC_RING_RADIUS - 9)
+                pygame.draw.line(surface, ARC_COLOR, (inner_x, inner_y), (tip_x, tip_y), 2)
+        # 150 电弧织者【电流】：脚下电弧环
+        if self.design_arc_current_timer > 0:
+            spark_pulse = 0.5 + 0.5 * math.sin(self.design_arc_current_timer * 26.0)
+            pygame.draw.circle(surface, (*ARC_COLOR, int(120 + 80 * spark_pulse)), center, round(self.radius + 9), 2)
         # 71 魔剑士：头顶符文刻度 + 当前属性剑光（紫/白/金）
         if self.is_spellblade():
             sb_kind = self.spellblade_current_kind()

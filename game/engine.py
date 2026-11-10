@@ -5055,6 +5055,12 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "voltaic_ring":
+        # 150 电弧织者【电能环】：半径 60 跟随自身 6 秒，每秒 30 法术伤害 + 偷 2 MP；
+        # 同一敌人累计被命中 4 次（离开环保留计数）→ 击晕 1.2 秒 + 施加【电流】
+        caster.begin_voltaic_ring()
+        spawn_attack_impact(game_state, caster.pos, ARC_COLOR, radius=ARC_RING_RADIUS, thickness=3, burst_count=18)
+        game_state["beam_events"].append(BeamEvent(caster.pos, caster.pos + pygame.Vector2(1, 0), ARC_COLOR_DEEP))
     elif token == "resonance_drain":
         # 149 共鸣咏者【共命汲取】：半径 30 内抽敌 5% 最大生命（真伤+减速）、抽友 5%（不致死）；
         # 抽取总量 ×150% 转真盾（上限 60% 最大生命），并把抽取量的 50% 均分返还给被抽取的友方
