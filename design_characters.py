@@ -294,7 +294,7 @@ ROLE_CONFIG_OVERRIDES = {
         "mp_mode": "damage_dealt_scaled",
         "mp_rate": 0.5,
         "attack_type": "ranged",
-        "attack_range": 260.0,
+        "attack_range": 130.0,
         "shape": "arc_coil",
     },
 }
