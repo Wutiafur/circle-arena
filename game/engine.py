@@ -3666,16 +3666,22 @@ def fire_design_basic_attack(attacker, target, game_state):
         )
         stance = attacker.design_medic_stance
         base_damage = attacker.get_current_basic_damage()
-        main_damage = base_damage * (MEDIC_STANCE_DAMAGE_MULT if stance else 1.0)
+        crit = stance and random.random() < MEDIC_STANCE_CRIT_CHANCE
+        crit_mult = MEDIC_CRIT_MULT if crit else 1.0
+        main_damage = base_damage * (MEDIC_STANCE_DAMAGE_MULT if stance else 1.0) * crit_mult
         dealt = target.take_damage(
             main_damage * attacker.get_target_attack_bonus(target),
             source=attacker,
             damage_type="design_physical_holy_fist",
             game_state=game_state,
         )
+        if crit and game_state is not None:
+            spawn_damage_text(game_state, target, 0.0, text="暴击!", color=MEDIC_COLOR_DEEP)
         if dealt > 0:
             apply_design_hit_effects(attacker, target, game_state, True)
             attacker.medic_on_hit(dealt, target, game_state)
+            if stance:
+                attacker.add_medic_warwound(MEDIC_STANCE_HIT_BONUS_PER_ENEMY)
             spawn_attack_impact(game_state, target.pos, MEDIC_COLOR, radius=12, thickness=2, burst_count=8)
         if stance:
             # 溅射：目标身后 40 距离、宽 40 的矩形
@@ -3694,7 +3700,10 @@ def fire_design_basic_attack(attacker, target, game_state):
                     continue
                 if across > MEDIC_STANCE_SPLASH_HALF_WIDTH + body:
                     continue
-                unit.take_damage(splash_damage, source=attacker, damage_type="design_physical_holy_splash", game_state=game_state)
+                unit.take_damage(
+                    splash_damage * crit_mult, source=attacker, damage_type="design_physical_holy_splash", game_state=game_state
+                )
+                attacker.add_medic_warwound(MEDIC_STANCE_HIT_BONUS_PER_ENEMY)
                 spawn_attack_impact(game_state, unit.pos, MEDIC_COLOR_DEEP, radius=10, thickness=2, burst_count=6)
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()

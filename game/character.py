@@ -459,6 +459,7 @@ class Character:
         self.design_medic_warwound = 0.0
         self.design_medic_stance = False
         self.design_medic_flash = 0.0
+        self.design_medic_last_stand_uses = MEDIC_LAST_STAND_USES if self.job_name == MEDIC_JOB_NAME else 0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -4496,6 +4497,9 @@ class Character:
         # 151 星痕突骑【星痕弱化】：受到所有伤害 +15%
         if self.design_star_weaken_timer > 0 and not is_true_damage:
             damage *= 1.0 + STAR_PIERCE_WEAKEN_BONUS
+        # 153 圣拳战医：圣战姿态期间受到伤害 -25%
+        if self.is_battle_medic() and self.design_medic_stance and not is_true_damage:
+            damage *= max(0.0, 1.0 - MEDIC_STANCE_REDUCTION)
         # 150 电弧织者：电能环持续期间自身受到伤害 -40%
         if self.is_arcweaver() and self.design_arc_ring_timer > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - ARC_RING_SELF_REDUCTION)
@@ -4707,6 +4711,20 @@ class Character:
             self.gain_mp_scaled(SUNFIRE_HIT_MP, "sunfire_hit")
         if self.job_name == "Knight" and self.guard_timer > 0:
             self.knight_recorded_damage += damage
+        # 153 圣拳战医【不倒战意】：致命伤害时消耗 30 战伤免疫该次伤害（每场 3 次）
+        if (
+            self.is_battle_medic()
+            and self.design_medic_last_stand_uses > 0
+            and self.design_medic_warwound >= MEDIC_LAST_STAND_COST
+            and damage >= self.hp > 0
+        ):
+            self.design_medic_last_stand_uses -= 1
+            self.design_medic_warwound = max(0.0, self.design_medic_warwound - MEDIC_LAST_STAND_COST)
+            self.design_medic_stance = True
+            if game_state is not None:
+                spawn_damage_text(game_state, self, 0.0, text="不倒!", color=MEDIC_COLOR)
+                spawn_attack_impact(game_state, self.pos, MEDIC_COLOR, radius=34, thickness=4, burst_count=18)
+            return 0.0
         pre_damage_hp = self.hp
         actual_damage_taken = damage
         self.damageTaken += damage
