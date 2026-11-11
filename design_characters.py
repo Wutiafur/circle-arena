@@ -25,6 +25,7 @@ VISUAL_SHAPE_MAP = {
     "共鸣环": "resonance_core",
     "五芒星刃": "star_lance",
     "断墙铁拳": "wall_fist",
+    "圣拳": "holy_fist",
     "电弧星环": "arc_coil",
     "锐棱状": "triangle",
     "长弧状": "slim_diamond",
@@ -104,6 +105,7 @@ COLOR_MAP = {
     "薄荷绿": (127, 232, 200),
     "星银蓝": (176, 208, 255),
     "铁锈橙": (212, 132, 84),
+    "奶白金": (246, 238, 214),
     "电光青": (110, 220, 255),
     "银蓝色": (156, 192, 220),
     "浅灰色": (206, 212, 220),
@@ -318,6 +320,15 @@ ROLE_CONFIG_OVERRIDES = {
         "attack_type": "melee",
         "attack_range": 44.0,
         "shape": "wall_fist",
+    },
+    153: {
+        "skill_token": "battle_stance",
+        "basic_damage_kind": "physical",
+        "mp_mode": "damage_dealt_scaled",
+        "mp_rate": 0.5,
+        "attack_type": "melee",
+        "attack_range": 48.0,
+        "shape": "holy_fist",
     },
 }
 

@@ -3651,6 +3651,54 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 153:
+        # 153 圣拳战医【圣拳】：常态 100%，圣战姿态下 200% + 身后 40x40 矩形溅射 80%
+        direction = target.pos - attacker.pos
+        if direction.length_squared() <= 1e-6:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        game_state["melee_effects"].append(
+            MeleeSwingEffect(
+                attacker.pos + direction * (attacker.radius + 2),
+                attacker.pos + direction * (attacker.get_current_attack_range() + 8),
+                MEDIC_COLOR,
+            )
+        )
+        stance = attacker.design_medic_stance
+        base_damage = attacker.get_current_basic_damage()
+        main_damage = base_damage * (MEDIC_STANCE_DAMAGE_MULT if stance else 1.0)
+        dealt = target.take_damage(
+            main_damage * attacker.get_target_attack_bonus(target),
+            source=attacker,
+            damage_type="design_physical_holy_fist",
+            game_state=game_state,
+        )
+        if dealt > 0:
+            apply_design_hit_effects(attacker, target, game_state, True)
+            attacker.medic_on_hit(dealt, target, game_state)
+            spawn_attack_impact(game_state, target.pos, MEDIC_COLOR, radius=12, thickness=2, burst_count=8)
+        if stance:
+            # 溅射：目标身后 40 距离、宽 40 的矩形
+            splash_origin = pygame.Vector2(target.pos)
+            axis_u = direction
+            axis_v = pygame.Vector2(-axis_u.y, axis_u.x)
+            splash_damage = base_damage * MEDIC_STANCE_SPLASH_MULT
+            for unit in get_targetables(game_state):
+                if not unit.alive or unit.owner_id == attacker.owner_id or unit is target:
+                    continue
+                relative = unit.pos - splash_origin
+                along = relative.dot(axis_u)
+                across = abs(relative.dot(axis_v))
+                body = getattr(unit, "radius", 0.0)
+                if along < -body or along > MEDIC_STANCE_SPLASH_LENGTH + body:
+                    continue
+                if across > MEDIC_STANCE_SPLASH_HALF_WIDTH + body:
+                    continue
+                unit.take_damage(splash_damage, source=attacker, damage_type="design_physical_holy_splash", game_state=game_state)
+                spawn_attack_impact(game_state, unit.pos, MEDIC_COLOR_DEEP, radius=10, thickness=2, burst_count=6)
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 151:
         # 151 星痕突骑【星冲】：向目标突进并穿过路径上所有敌人，停在目标身后
         direction = target.pos - attacker.pos
@@ -5109,6 +5157,13 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "battle_stance":
+        # 153 圣拳战医【圣战姿态】：战伤 ≥30 才能开启，否则不消耗充能
+        if caster.design_medic_warwound < MEDIC_STANCE_MIN_WARWOUND:
+            return False
+        caster.begin_medic_stance()
+        spawn_attack_impact(game_state, caster.pos, MEDIC_COLOR_DEEP, radius=36, thickness=4, burst_count=18)
+        game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.08)
     elif token == "rampart_throw":
         # 152 碎墙力士【撞墙摔】：抓住半径 60 内生命比例最低的敌人，蓄力 0.35 秒后掷向最远的墙
         grab_candidates = [

@@ -455,6 +455,10 @@ class Character:
         self.design_rampart_next_tick = 100.0
         self.design_rampart_source = None
         self.design_rampart_held = False
+        # 153 圣拳战医：战伤资源 + 圣战姿态
+        self.design_medic_warwound = 0.0
+        self.design_medic_stance = False
+        self.design_medic_flash = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -3183,6 +3187,63 @@ class Character:
             target.update_rect()
         if self.design_rampart_charge_timer <= 0:
             self.rampart_throw(game_state)
+
+    def is_battle_medic(self):
+        return self.job_name == MEDIC_JOB_NAME
+
+    def add_medic_warwound(self, amount):
+        if amount <= 0:
+            return
+        self.design_medic_warwound = min(MEDIC_WARWOUND_MAX, self.design_medic_warwound + float(amount))
+
+    def medic_on_hit(self, dealt, target=None, game_state=None):
+        """【战地包扎】：实际伤害的 35% 自愈，其中 50% 分给最近的残血友方；溢出转战伤。"""
+        if not self.is_battle_medic() or dealt <= 0:
+            return 0.0
+        heal_amount = dealt * MEDIC_LIFESTEAL_RATIO
+        healed_self = self.heal(heal_amount)
+        warwound_gain = heal_amount  # 满血溢出也全额计入战伤
+        shared = heal_amount * MEDIC_SHARE_RATIO
+        if shared > 0 and game_state is not None:
+            allies = [
+                unit
+                for unit in game_state.get("characters", [])
+                if unit.alive
+                and unit is not self
+                and unit.owner_id == self.owner_id
+                and isinstance(unit, Character)
+                and (unit.pos - self.pos).length() <= MEDIC_SHARE_RADIUS + getattr(unit, "radius", 0.0)
+                and unit.hp < unit.max_hp
+            ]
+            if allies:
+                ally = min(allies, key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - self.pos).length_squared()))
+                healed_ally = ally.heal(shared)
+                warwound_gain += healed_ally
+                if game_state is not None:
+                    game_state["beam_events"].append(BeamEvent(self.pos, ally.pos, MEDIC_COLOR))
+        if self.design_medic_stance:
+            warwound_gain += MEDIC_STANCE_HIT_WARWOUND
+        self.add_medic_warwound(warwound_gain)
+        self.design_medic_flash = 0.25
+        return healed_self
+
+    def begin_medic_stance(self):
+        self.design_medic_stance = True
+        self.design_medic_flash = 0.3
+
+    def update_medic(self, dt, game_state=None):
+        """153 圣拳战医：圣战姿态按秒消耗战伤，耗尽即结束。"""
+        if self.design_medic_flash > 0:
+            self.design_medic_flash = max(0.0, self.design_medic_flash - dt)
+        if not self.design_medic_stance:
+            return
+        if not self.alive:
+            self.design_medic_stance = False
+            self.design_medic_warwound = 0.0
+            return
+        self.design_medic_warwound = max(0.0, self.design_medic_warwound - MEDIC_STANCE_DRAIN * dt)
+        if self.design_medic_warwound <= 0:
+            self.design_medic_stance = False
 
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
@@ -6835,6 +6896,7 @@ class Character:
         self.update_star_piercer(dt, game_state)
         self.update_rampart(dt, game_state)
         self.update_rampart_throw(dt, game_state)
+        self.update_medic(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -7535,6 +7597,22 @@ class Character:
                 twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
                 pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
                 pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
+        # 153 圣拳战医：战伤条（脚下金色细条）+ 姿态光环
+        if self.is_battle_medic():
+            if self.design_medic_warwound > 0:
+                bar_w = 30
+                ratio = clamp(self.design_medic_warwound / MEDIC_WARWOUND_MAX, 0.0, 1.0)
+                bar_rect = pygame.Rect(round(self.pos.x - bar_w / 2), round(self.pos.y + self.radius + 6), bar_w, 3)
+                pygame.draw.rect(surface, (58, 52, 36), bar_rect, border_radius=1)
+                pygame.draw.rect(
+                    surface,
+                    MEDIC_COLOR_DEEP,
+                    pygame.Rect(bar_rect.left, bar_rect.top, max(1, int(bar_w * ratio)), 3),
+                    border_radius=1,
+                )
+            if self.design_medic_stance:
+                pulse = 0.5 + 0.5 * math.sin(self.design_medic_flash * 20.0 + self.pos.x * 0.05)
+                pygame.draw.circle(surface, (*MEDIC_COLOR_DEEP, int(120 + 90 * pulse)), center, round(self.radius + 8), 2)
         # 151 星痕突骑：五芒穿刺留下的星银蓝轨迹
         for trace in self.design_star_traces:
             ratio = max(0.0, trace["life"] / max(0.01, trace["max_life"]))

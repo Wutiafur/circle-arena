@@ -450,6 +450,29 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
             (center[0] - radius * 0.20, center[1] + radius * 0.34),
         ]
         pygame.draw.lines(surface, deep, False, crack, max(1, int(radius * 0.08)))
+    elif shape == "holy_fist":
+        # 153 圣拳战医：奶白金圣拳（圆拳套 + 十字圣徽 + 治疗血滴）
+        deep = tuple(max(30, int(channel * 0.62)) for channel in color)
+        fist = pygame.Rect(0, 0, radius * 1.6, radius * 1.5)
+        fist.center = center
+        pygame.draw.ellipse(surface, color, fist)
+        pygame.draw.ellipse(surface, deep, fist, max(1, int(radius * 0.09)))
+        # 指节分线
+        seam = max(1, int(radius * 0.06))
+        for offset in (-0.42, 0.0, 0.42):
+            pygame.draw.line(
+                surface,
+                deep,
+                (center[0] + radius * 0.18, center[1] + radius * offset),
+                (center[0] + radius * 0.74, center[1] + radius * offset),
+                seam,
+            )
+        # 十字圣徽
+        cross = max(2, int(radius * 0.20))
+        pygame.draw.line(surface, (206, 96, 76), (center[0] - radius * 0.44, center[1] - radius * 0.12), (center[0] + radius * 0.10, center[1] - radius * 0.12), cross)
+        pygame.draw.line(surface, (206, 96, 76), (center[0] - radius * 0.17, center[1] - radius * 0.39), (center[0] - radius * 0.17, center[1] + radius * 0.15), cross)
+        # 治疗血滴
+        pygame.draw.circle(surface, (150, 224, 196), (int(center[0] - radius * 0.30), int(center[1] + radius * 0.52)), max(2, int(radius * 0.22)))
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center
