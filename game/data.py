@@ -370,7 +370,7 @@ FROST_NOVA_RADIUS = 72.0
 FROST_NOVA_TICKS = 12
 # 61 浪人【心眼】：每 5 秒获得 1 秒免疫（此前从未实现）
 RONIN_MIND_EYE_INTERVAL = 5.0
-RONIN_MIND_EYE_DURATION = 1.0
+RONIN_MIND_EYE_DURATION = 1.3
 RONIN_MIND_EYE_COLOR = (226, 226, 236)
 PYRO_BREATH_DURATION = 2.8
 PYRO_BREATH_INTERVAL = 0.2
@@ -396,7 +396,7 @@ ELECTRO_CHAIN_DAMAGE = 12.0
 ELECTRO_DOOM_DURATION = 4.0
 ELECTRO_DOOM_DPS = 10.0
 ELECTRO_DOOM_EXECUTE_RATIO = 0.15
-PUPPETEER_CONTROL_DURATION = 8.0
+PUPPETEER_CONTROL_DURATION = 10.0
 SMASHER_LEAP_DURATION = 0.65
 SMASHER_SLAM_RADIUS = 40.0
 SMASHER_SLAM_DAMAGE = 30.0
@@ -1334,7 +1334,7 @@ JOB_RESISTANCE_PROFILES = {
     "Mech Armor": {"physical_resistance": 0.80, "spell_resistance": 1.00},
     "Druid": {"physical_resistance": 0.90, "spell_resistance": 0.90},
     "Electro Trooper": {"physical_resistance": 1.02, "spell_resistance": 0.84},
-    "Puppeteer": {"physical_resistance": 1.00, "spell_resistance": 0.86},
+    "Puppeteer": {"physical_resistance": 0.85, "spell_resistance": 0.86},
     "Smasher": {"physical_resistance": 0.76, "spell_resistance": 1.02},
     "Succubus": {"physical_resistance": 1.06, "spell_resistance": 0.88},
     "Gunslinger": {"physical_resistance": 0.98, "spell_resistance": 1.06},
@@ -1649,7 +1649,7 @@ JOB_DEFS.update(
         "Puppeteer": {
             "shape": "pentagon",
             "color": (82, 34, 110),
-            "max_hp": 651.0,
+            "max_hp": 900.0,
             "mp_mode": "passive",
             "mp_rate": MP_RATE_SLOW,
             "attack_type": "melee",
@@ -4278,11 +4278,11 @@ BLADE_WAVE_SPEED = 360.0
 BLADE_WAVE_HALF_WIDTH = 20.0
 # 149 共鸣咏者（慈光共鸣 + 同频 + 共命汲取）
 # 76 气修者加强：保底飞剑 + 更快的吐纳回血
-QI_SWORD_MIN_COUNT = 3
-QI_SWORD_DAMAGE = 28.0
+QI_SWORD_MIN_COUNT = 4
+QI_SWORD_DAMAGE = 36.0
 QI_SWORD_REGEN_PER_SEC = 8.0
 # 61 浪人加强
-RONIN_SWALLOW_DAMAGE = 70.0
+RONIN_SWALLOW_DAMAGE = 95.0
 # 151 星痕突骑（星冲穿身 + 五芒穿刺 + 星势 / 星痕）
 # 152 碎墙力士（碎骨失衡 / 蛮力 / 撞墙摔）
 # 153 圣拳战医（战地包扎 / 战伤 / 圣战姿态）
@@ -4328,11 +4328,11 @@ MEDIC_STANCE_SPLASH_MULT = 0.8
 MEDIC_STANCE_SPLASH_LENGTH = 40.0
 MEDIC_STANCE_SPLASH_HALF_WIDTH = 20.0
 MEDIC_STANCE_HIT_WARWOUND = 16.0
-MEDIC_STANCE_REDUCTION = 0.25
-MEDIC_STANCE_HIT_BONUS_PER_ENEMY = 6.0
+MEDIC_STANCE_REDUCTION = 0.20
+MEDIC_STANCE_HIT_BONUS_PER_ENEMY = 4.0
 MEDIC_STANCE_CRIT_CHANCE = 0.20
 MEDIC_CRIT_MULT = 1.5
-MEDIC_LAST_STAND_USES = 3
+MEDIC_LAST_STAND_USES = 2
 MEDIC_LAST_STAND_COST = 30.0
 MEDIC_COLOR = (246, 238, 214)
 MEDIC_COLOR_DEEP = (206, 178, 96)
@@ -4389,7 +4389,7 @@ RESONANCE_SHIELD_HEAL_PER_POINT = 0.4
 RESONANCE_OVERHEAL_SHIELD_CAP = 0.30
 RESONANCE_OVERHEAL_SHIELD_LIFETIME = 10.0
 RESONANCE_HEAL_MP_GAIN = 3.0
-RESONANCE_LONELY_MP_GAIN = 4.0
+RESONANCE_LONELY_MP_GAIN = 6.0
 RESONANCE_DRAIN_RADIUS = 30.0
 RESONANCE_DRAIN_RATIO = 0.05
 RESONANCE_DRAIN_ALLY_FLOOR = 0.30
