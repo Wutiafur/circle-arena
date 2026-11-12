@@ -3651,6 +3651,29 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 155:
+        # 155 霜棺巫师【冰棱】：法术远程弹道，命中叠 1 层寒霜
+        direction = target.pos - attacker.pos
+        if direction.length_squared() <= 1e-6:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+
+        def _frost_lance_on_hit(projectile, hit_target, dealt, hit_game_state):
+            if dealt > 0 and isinstance(hit_target, Character):
+                attacker.apply_frost_chill(hit_target, 1, hit_game_state)
+
+        spawn_design_projectile(
+            attacker,
+            game_state,
+            direction,
+            attacker.get_current_basic_damage(),
+            attacker.get_design_damage_type("basic"),
+            FROST_COLOR,
+            on_hit=_frost_lance_on_hit,
+        )
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 153:
         # 153 圣拳战医【圣拳】：常态 100%，圣战姿态下 200% + 身后 40x40 矩形溅射 80%
         direction = target.pos - attacker.pos
@@ -5166,6 +5189,18 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "frost_coffin":
+        # 155 霜棺巫师【冰封棺椁】：90 法伤 + 叠寒霜；寒霜 ≥3 层则冻结 3 秒并附加冰棺
+        target = select_nearest_enemy(caster, game_state["characters"])
+        if target is None:
+            return False
+        stacks_before = int(getattr(target, "design_frost_chill", 0))
+        dealt = target.take_damage(FROST_COFFIN_DAMAGE, source=caster, damage_type="design_spell_frost_coffin", game_state=game_state)
+        spawn_attack_impact(game_state, target.pos, FROST_COLOR, radius=16, thickness=3, burst_count=12)
+        if isinstance(target, Character):
+            caster.apply_frost_chill(target, 1, game_state)
+            if stacks_before >= FROST_COFFIN_MIN_STACKS:
+                caster.begin_frost_coffin(target, stacks_before, game_state)
     elif token == "snowball":
         # 154 雪球术士【雪球弹射】：首弹 60，至多再弹 4 次（每次 ×0.9），每次命中叠 1 层霜标
         # 场上只有 1 名敌人时不弹射，改为直接给该敌人 2 层霜标

@@ -503,6 +503,26 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
             left_pt = (center[0] + radius * (offset - 0.12), center[1] + radius * 0.64)
             right_pt = (center[0] + radius * (offset + 0.12), center[1] + radius * 0.64)
             pygame.draw.polygon(surface, SNOW_COLOR_DEEP, [tip, left_pt, right_pt])
+    elif shape == "frost_coffin_icon":
+        # 155 霜棺巫师：六角冰棺（六角冰晶 + 内部裂纹 + 底部霜座）
+        deep = tuple(max(30, int(channel * 0.60)) for channel in color)
+        hexa = regular_polygon_points(center, radius * 0.94, 6, math.pi / 6)
+        pygame.draw.polygon(surface, color, hexa)
+        pygame.draw.polygon(surface, deep, hexa, max(1, int(radius * 0.10)))
+        inner = regular_polygon_points(center, radius * 0.60, 6, math.pi / 6)
+        pygame.draw.polygon(surface, (250, 253, 255), inner, max(1, int(radius * 0.07)))
+        # 内部裂纹
+        crack = [
+            (center[0] - radius * 0.26, center[1] - radius * 0.34),
+            (center[0] + radius * 0.04, center[1] - radius * 0.05),
+            (center[0] - radius * 0.12, center[1] + radius * 0.20),
+            (center[0] + radius * 0.24, center[1] + radius * 0.42),
+        ]
+        pygame.draw.lines(surface, deep, False, crack, max(1, int(radius * 0.08)))
+        # 底部霜座
+        base = pygame.Rect(0, 0, radius * 1.5, radius * 0.34)
+        base.center = (center[0], center[1] + int(radius * 1.02))
+        pygame.draw.ellipse(surface, deep, base)
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center

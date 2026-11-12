@@ -67,6 +67,34 @@ def notify_snow_freeze(target):
         _SNOW_FREEZE_DEPTH -= 1
 
 
+_FROST_BURST_DEPTH = 0
+
+
+def notify_frost_burst(target):
+    """155 霜棺巫师【霜爆】：敌人被冻结时，按寒霜层数引爆真伤。"""
+    global _FROST_BURST_DEPTH
+    if _FROST_BURST_DEPTH > 0 or target is None or not getattr(target, "alive", False):
+        return
+    if getattr(target, "design_frost_chill", 0) <= 0:
+        return
+    game_state = runtime._LIVE_GAME_STATE
+    if game_state is None:
+        return
+    casters = [
+        unit
+        for unit in game_state.get("characters", [])
+        if getattr(unit, "alive", False) and unit.is_frost_coffin_mage() and unit.owner_id != target.owner_id
+    ]
+    if not casters:
+        return
+    _FROST_BURST_DEPTH += 1
+    try:
+        for caster in casters:
+            caster.frost_burst(target, game_state)
+    finally:
+        _FROST_BURST_DEPTH -= 1
+
+
 class Character:
     # 玄血条视觉开关：玄血武者(132)本场登场过即永久显示全体玄血条（阵亡后保留）
     _blood_visual_seen = False
@@ -495,6 +523,14 @@ class Character:
         self.design_snow_bounce_power = 0.0
         self.design_snow_bounce_hit_ids = []
         self.design_snow_bounce_last_pos = None
+        # 155 霜棺巫师：寒霜层数 / 冰棺状态
+        self.design_frost_chill = 0
+        self.design_frost_chill_timer = 0.0
+        self.design_frost_coffin_timer = 0.0
+        self.design_frost_coffin_amp_timer = 0.0
+        self.design_frost_coffin_shatter = 0.0
+        self.design_frost_coffin_owner = None
+        self.design_frost_flash = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -1723,6 +1759,7 @@ class Character:
         # 真正进入冰冻（未被控制免疫挡掉）才广播给雪球术士
         if self.stun_timer > stun_before + 1e-6:
             notify_snow_freeze(self)
+            notify_frost_burst(self)
 
     def apply_doom(self, duration):
         self.doom_timer = max(self.doom_timer, duration)
@@ -3377,6 +3414,81 @@ class Character:
             self.apply_snow_mark(target, 1, game_state)
         self.design_snow_flash = 0.20
 
+    def is_frost_coffin_mage(self):
+        return self.job_name == FROSTCOFFIN_JOB_NAME
+
+    def apply_frost_chill(self, target, stacks=1, game_state=None):
+        """【寒霜侵蚀】：叠层（上限 5，6 秒刷新），每层减速并提升其受到的法术伤害。"""
+        if target is None or not getattr(target, "alive", False):
+            return
+        if not hasattr(target, "design_frost_chill"):
+            return
+        target.design_frost_chill = min(FROST_CHILL_MAX, int(target.design_frost_chill) + max(1, int(stacks)))
+        target.design_frost_chill_timer = FROST_CHILL_DURATION
+        if hasattr(target, "apply_slow"):
+            target.apply_slow(target.design_frost_chill * FROST_CHILL_SLOW_PER, 1.2)
+        if game_state is not None:
+            spawn_attack_impact(game_state, target.pos, FROST_COLOR, radius=12, thickness=2, burst_count=6)
+
+    def frost_burst(self, target, game_state=None):
+        """【霜爆】：目标被冻结时，按其寒霜层数造成真伤并清空层数。"""
+        stacks = int(getattr(target, "design_frost_chill", 0))
+        if stacks <= 0:
+            return 0.0
+        amount = stacks * FROST_BURST_PER_STACK
+        target.design_frost_chill = 0
+        target.design_frost_chill_timer = 0.0
+        dealt = target.take_damage(amount, source=self, damage_type="true_frost_burst", game_state=game_state)
+        if game_state is not None and dealt > 0:
+            spawn_attack_impact(game_state, target.pos, FROST_COLOR, radius=24, thickness=3, burst_count=14)
+        return dealt
+
+    def begin_frost_coffin(self, target, stacks, game_state=None):
+        """【冰封棺椁】：冻结目标并附加冰棺（禁疗 + 法术易伤 40%），解冻时碎裂。"""
+        self.design_frost_flash = 0.3
+        if target is None or not getattr(target, "alive", False):
+            return False
+        shatter = max(0.0, stacks * FROST_COFFIN_SHATTER_PER_STACK)
+        if hasattr(target, "apply_freeze"):
+            target.apply_freeze(FROST_COFFIN_FREEZE)
+        if target.stun_timer <= 0:
+            return False  # 被免控：冰棺不生效，层数保留
+        target.design_frost_chill = 0
+        target.design_frost_chill_timer = 0.0
+        target.design_frost_coffin_timer = FROST_COFFIN_FREEZE
+        target.design_frost_coffin_amp_timer = FROST_COFFIN_FREEZE
+        target.design_frost_coffin_shatter = shatter
+        target.design_frost_coffin_owner = self
+        if game_state is not None:
+            spawn_attack_impact(game_state, target.pos, FROST_COLOR, radius=30, thickness=4, burst_count=18)
+        return True
+
+    def _frost_coffin_shatter(self, game_state=None):
+        amount = self.design_frost_coffin_shatter
+        owner = self.design_frost_coffin_owner
+        self.design_frost_coffin_shatter = 0.0
+        self.design_frost_coffin_owner = None
+        if amount <= 0 or owner is None or not getattr(owner, "alive", False):
+            return
+        self.take_damage(amount, source=owner, damage_type="true_frost_coffin_shatter", game_state=game_state)
+        if game_state is not None:
+            spawn_attack_impact(game_state, self.pos, (250, 253, 255), radius=34, thickness=4, burst_count=20)
+
+    def update_frost_coffin(self, dt, game_state=None):
+        """155 霜棺巫师：寒霜衰减 + 冰棺禁疗/易伤计时与解冻碎裂。"""
+        if self.design_frost_flash > 0:
+            self.design_frost_flash = max(0.0, self.design_frost_flash - dt)
+        if self.design_frost_chill_timer > 0:
+            self.design_frost_chill_timer = max(0.0, self.design_frost_chill_timer - dt)
+            if self.design_frost_chill_timer == 0:
+                self.design_frost_chill = 0
+        if self.design_frost_coffin_amp_timer > 0:
+            self.design_frost_coffin_amp_timer = max(0.0, self.design_frost_coffin_amp_timer - dt)
+        if self.design_frost_coffin_timer > 0:
+            self.design_frost_coffin_timer = max(0.0, self.design_frost_coffin_timer - dt)
+            if self.design_frost_coffin_timer == 0:
+                self._frost_coffin_shatter(game_state)
+
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
         if self.design_arc_spell_penalty_timer > 0:
@@ -4075,6 +4187,9 @@ class Character:
     def heal(self, amount):
         if not self.alive or amount <= 0:
             return 0.0
+        # 155 霜棺巫师【冰棺】：冻结期间无法被任何方式治疗
+        if self.design_frost_coffin_timer > 0:
+            return 0.0
         if self.is_vampire():
             amount *= 1.0 + self.get_vampire_blood_stacks() * 0.05
         # 玄血等额扣除：目标受到回复时，回复量先等额清洗玄血（玄血-回复量），剩余部分才回 HP
@@ -4674,6 +4789,12 @@ class Character:
             # 150 电弧织者【电能环】：被环命中的敌人法术抗性 -20%（受伤 ×1.2）
             if self.design_arc_spell_penalty_timer > 0:
                 damage *= 1.0 + ARC_RING_SPELL_PENALTY
+            # 155 霜棺巫师【寒霜侵蚀】：每层使受到的法术伤害 +3%
+            if self.design_frost_chill > 0:
+                damage *= 1.0 + self.design_frost_chill * FROST_CHILL_SPELL_AMP_PER
+            # 155 霜棺巫师【冰棺】：冻结期间受到的法术伤害 +40%
+            if self.design_frost_coffin_amp_timer > 0:
+                damage *= 1.0 + FROST_COFFIN_SPELL_AMP
             if self.thunder_resist_timer > 0:
                 damage *= max(0.0, 1.0 - THUNDER_SLASH_RESIST_BONUS)
         if self.is_xuanwu() and self.design_shell_stacks > 0 and not is_true_damage:
@@ -7047,6 +7168,7 @@ class Character:
         self.update_rampart_throw(dt, game_state)
         self.update_medic(dt, game_state)
         self.update_snowball(dt, game_state)
+        self.update_frost_coffin(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:

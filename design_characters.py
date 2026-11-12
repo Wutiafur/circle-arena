@@ -27,6 +27,7 @@ VISUAL_SHAPE_MAP = {
     "断墙铁拳": "wall_fist",
     "圣拳": "holy_fist",
     "雪团": "snow_orb",
+    "六角冰棺": "frost_coffin_icon",
     "电弧星环": "arc_coil",
     "锐棱状": "triangle",
     "长弧状": "slim_diamond",
@@ -108,6 +109,7 @@ COLOR_MAP = {
     "铁锈橙": (212, 132, 84),
     "奶白金": (246, 238, 214),
     "霜白": (226, 240, 255),
+    "冰蓝": (168, 216, 255),
     "电光青": (110, 220, 255),
     "银蓝色": (156, 192, 220),
     "浅灰色": (206, 212, 220),
@@ -340,6 +342,15 @@ ROLE_CONFIG_OVERRIDES = {
         "attack_type": "ranged",
         "attack_range": 280.0,
         "shape": "snow_orb",
+    },
+    155: {
+        "skill_token": "frost_coffin",
+        "basic_damage_kind": "spell",
+        "mp_mode": "damage_dealt_scaled",
+        "mp_rate": 0.6,
+        "attack_type": "ranged",
+        "attack_range": 300.0,
+        "shape": "frost_coffin_icon",
     },
 }
 
