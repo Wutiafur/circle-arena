@@ -5166,6 +5166,31 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "snowball":
+        # 154 雪球术士【雪球弹射】：首弹 60，至多再弹 4 次（每次 ×0.9），每次命中叠 1 层霜标
+        # 场上只有 1 名敌人时不弹射，改为直接给该敌人 2 层霜标
+        enemies = [unit for unit in get_targetables(game_state) if unit.alive and unit.owner_id != caster.owner_id]
+        if not enemies:
+            return False
+        nearest = min(enemies, key=lambda unit: (unit.pos - caster.pos).length_squared())
+        only_one = len([unit for unit in enemies if isinstance(unit, Character)]) == 1
+        caster.begin_snowball(game_state)
+        caster.design_snow_bounce_last_pos = pygame.Vector2(caster.pos)
+        dealt = nearest.take_damage(SNOWBALL_FIRST_DAMAGE, source=caster, damage_type="design_spell_snowball", game_state=game_state)
+        game_state["beam_events"].append(BeamEvent(caster.pos, nearest.pos, SNOW_COLOR))
+        spawn_attack_impact(game_state, nearest.pos, SNOW_COLOR, radius=14, thickness=2, burst_count=10)
+        caster.design_snow_bounce_last_pos = pygame.Vector2(nearest.pos)
+        caster.design_snow_bounce_power = SNOWBALL_FIRST_DAMAGE * SNOWBALL_DECAY
+        caster.design_snow_bounce_left = SNOWBALL_BOUNCES - 1
+        caster.design_snow_bounce_timer = SNOWBALL_SEGMENT_TIME
+        caster.design_snow_bounce_hit_ids = [id(nearest)]
+        if isinstance(nearest, Character) and dealt > 0:
+            if only_one:
+                # 只有一个敌人：不弹射，但给予 2 层霜标
+                caster.apply_snow_mark(nearest, SNOWBALL_SINGLE_ENEMY_STACKS, game_state)
+                caster.design_snow_bounce_left = 0
+            else:
+                caster.apply_snow_mark(nearest, 1, game_state)
     elif token == "battle_stance":
         # 153 圣拳战医【圣战姿态】：战伤 ≥30 才能开启，否则不消耗充能
         if caster.design_medic_warwound < MEDIC_STANCE_MIN_WARWOUND:

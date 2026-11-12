@@ -473,6 +473,36 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         pygame.draw.line(surface, (206, 96, 76), (center[0] - radius * 0.17, center[1] - radius * 0.39), (center[0] - radius * 0.17, center[1] + radius * 0.15), cross)
         # 治疗血滴
         pygame.draw.circle(surface, (150, 224, 196), (int(center[0] - radius * 0.30), int(center[1] + radius * 0.52)), max(2, int(radius * 0.22)))
+    elif shape == "snow_orb":
+        # 154 雪球术士：霜白雪团（雪球本体 + 顶部霜尖 + 底部冰晶）
+        deep = tuple(max(30, int(channel * 0.66)) for channel in color)
+        body = pygame.Rect(0, 0, radius * 1.72, radius * 1.62)
+        body.center = center
+        pygame.draw.ellipse(surface, color, body)
+        pygame.draw.ellipse(surface, deep, body, max(1, int(radius * 0.09)))
+        # 顶部霜尖
+        pygame.draw.polygon(
+            surface,
+            (255, 255, 255),
+            [
+                (center[0], center[1] - radius * 1.06),
+                (center[0] - radius * 0.26, center[1] - radius * 0.56),
+                (center[0] + radius * 0.26, center[1] - radius * 0.56),
+            ],
+        )
+        # 雪花冰晶（中心）
+        flake = max(1, int(radius * 0.07))
+        for index in range(3):
+            angle = math.radians(60 * index)
+            dx = math.cos(angle) * radius * 0.46
+            dy = math.sin(angle) * radius * 0.46
+            pygame.draw.line(surface, deep, (center[0] - dx, center[1] - dy), (center[0] + dx, center[1] + dy), flake)
+        # 底部冰晶
+        for offset in (-0.34, 0.0, 0.34):
+            tip = (center[0] + radius * offset, center[1] + radius * 0.96)
+            left_pt = (center[0] + radius * (offset - 0.12), center[1] + radius * 0.64)
+            right_pt = (center[0] + radius * (offset + 0.12), center[1] + radius * 0.64)
+            pygame.draw.polygon(surface, SNOW_COLOR_DEEP, [tip, left_pt, right_pt])
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center

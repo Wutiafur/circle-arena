@@ -41,6 +41,32 @@ def notify_heal_observed(target, healed):
         _HEAL_NOTIFY_DEPTH -= 1
 
 
+_SNOW_FREEZE_DEPTH = 0
+
+
+def notify_snow_freeze(target):
+    """154 雪球术士【凛冬回响】：任何敌人被冰冻时，场上的雪球术士对其造成真伤。"""
+    global _SNOW_FREEZE_DEPTH
+    if _SNOW_FREEZE_DEPTH > 0 or target is None or not getattr(target, "alive", False):
+        return
+    game_state = runtime._LIVE_GAME_STATE
+    if game_state is None:
+        return
+    casters = [
+        unit
+        for unit in game_state.get("characters", [])
+        if getattr(unit, "alive", False) and unit.is_snowball_mage() and unit.owner_id != target.owner_id
+    ]
+    if not casters:
+        return
+    _SNOW_FREEZE_DEPTH += 1
+    try:
+        for caster in casters:
+            caster.snow_true_damage(target, game_state)
+    finally:
+        _SNOW_FREEZE_DEPTH -= 1
+
+
 class Character:
     # 玄血条视觉开关：玄血武者(132)本场登场过即永久显示全体玄血条（阵亡后保留）
     _blood_visual_seen = False
@@ -460,6 +486,15 @@ class Character:
         self.design_medic_stance = False
         self.design_medic_flash = 0.0
         self.design_medic_last_stand_uses = MEDIC_LAST_STAND_USES if self.job_name == MEDIC_JOB_NAME else 0
+        # 154 雪球术士：霜标 / 雪球弹射状态机
+        self.design_snow_mark = 0
+        self.design_snow_mark_timer = 0.0
+        self.design_snow_flash = 0.0
+        self.design_snow_bounce_left = 0
+        self.design_snow_bounce_timer = 0.0
+        self.design_snow_bounce_power = 0.0
+        self.design_snow_bounce_hit_ids = []
+        self.design_snow_bounce_last_pos = None
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -1683,7 +1718,11 @@ class Character:
 
     def apply_freeze(self, duration):
         self.freeze_timer = max(self.freeze_timer, duration)
+        stun_before = self.stun_timer
         self.apply_stun(duration)
+        # 真正进入冰冻（未被控制免疫挡掉）才广播给雪球术士
+        if self.stun_timer > stun_before + 1e-6:
+            notify_snow_freeze(self)
 
     def apply_doom(self, duration):
         self.doom_timer = max(self.doom_timer, duration)
@@ -3245,6 +3284,98 @@ class Character:
         self.design_medic_warwound = max(0.0, self.design_medic_warwound - MEDIC_STANCE_DRAIN * dt)
         if self.design_medic_warwound <= 0:
             self.design_medic_stance = False
+
+    def is_snowball_mage(self):
+        return self.job_name == SNOWBALL_JOB_NAME
+
+    def snow_true_damage(self, target, game_state=None):
+        """【凛冬回响】：目标被冰冻时对其造成 (1% 最大生命 + 20) 真实伤害。"""
+        if target is None or not getattr(target, "alive", False):
+            return 0.0
+        if target.owner_id == self.owner_id:
+            return 0.0
+        amount = float(getattr(target, "max_hp", 0.0)) * SNOW_TRUE_HP_RATIO + SNOW_TRUE_FLAT
+        dealt = target.take_damage(amount, source=self, damage_type="true_snow_reverberation", game_state=game_state)
+        if game_state is not None and dealt > 0:
+            spawn_attack_impact(game_state, target.pos, SNOW_COLOR, radius=26, thickness=3, burst_count=14)
+        return dealt
+
+    def apply_snow_mark(self, target, stacks=1, game_state=None):
+        """【霜标】：技能命中叠层；满 3 层冰冻 3 秒并清空。"""
+        if not self.is_snowball_mage() or target is None or not getattr(target, "alive", False):
+            return
+        if not hasattr(target, "design_snow_mark"):
+            return
+        target.design_snow_mark = min(SNOW_MARK_MAX, int(target.design_snow_mark) + max(1, int(stacks)))
+        target.design_snow_mark_timer = SNOW_MARK_DURATION
+        self.gain_mp_scaled(SNOW_MARK_MP_GAIN * max(1, int(stacks)), "snow_mark")
+        if target.design_snow_mark >= SNOW_MARK_MAX:
+            target.design_snow_mark = 0
+            target.design_snow_mark_timer = 0.0
+            if hasattr(target, "apply_freeze"):
+                target.apply_freeze(SNOW_MARK_FREEZE)
+            if game_state is not None:
+                spawn_attack_impact(game_state, target.pos, SNOW_COLOR, radius=30, thickness=4, burst_count=18)
+
+    def begin_snowball(self, game_state):
+        self.design_snow_bounce_left = SNOWBALL_BOUNCES
+        self.design_snow_bounce_timer = 0.0
+        self.design_snow_bounce_power = SNOWBALL_FIRST_DAMAGE
+        self.design_snow_bounce_hit_ids = []
+        self.design_snow_bounce_last_pos = None
+
+    def _snowball_pick_target(self, game_state):
+        if game_state is None:
+            return None
+        candidates = [
+            unit
+            for unit in get_targetables(game_state)
+            if unit.alive and unit.owner_id != self.owner_id
+        ]
+        if not candidates:
+            return None
+        origin = self.design_snow_bounce_last_pos if self.design_snow_bounce_last_pos is not None else self.pos
+        fresh = [unit for unit in candidates if id(unit) not in self.design_snow_bounce_hit_ids]
+        pool = fresh if fresh else candidates
+        near = [unit for unit in pool if (unit.pos - origin).length() <= SNOWBALL_RANGE + getattr(unit, "radius", 0.0)]
+        if not near:
+            return None
+        return min(near, key=lambda unit: (unit.pos - origin).length_squared())
+
+    def update_snowball(self, dt, game_state):
+        """154 雪球术士：雪球弹射链推进（每段 0.10 秒）。"""
+        if self.design_snow_flash > 0:
+            self.design_snow_flash = max(0.0, self.design_snow_flash - dt)
+        if self.design_snow_mark_timer > 0:
+            self.design_snow_mark_timer = max(0.0, self.design_snow_mark_timer - dt)
+            if self.design_snow_mark_timer == 0:
+                self.design_snow_mark = 0
+        if self.design_snow_bounce_left <= 0:
+            return
+        if not self.alive:
+            self.design_snow_bounce_left = 0
+            return
+        self.design_snow_bounce_timer -= dt
+        if self.design_snow_bounce_timer > 0:
+            return
+        target = self._snowball_pick_target(game_state)
+        if target is None:
+            self.design_snow_bounce_left = 0
+            return
+        origin = self.design_snow_bounce_last_pos if self.design_snow_bounce_last_pos is not None else self.pos
+        self.design_snow_bounce_last_pos = pygame.Vector2(target.pos)
+        self.design_snow_bounce_left -= 1
+        self.design_snow_bounce_timer = SNOWBALL_SEGMENT_TIME
+        self.design_snow_bounce_hit_ids.append(id(target))
+        damage = self.design_snow_bounce_power
+        self.design_snow_bounce_power *= SNOWBALL_DECAY
+        dealt = target.take_damage(damage, source=self, damage_type="design_spell_snowball", game_state=game_state)
+        if game_state is not None:
+            game_state["beam_events"].append(BeamEvent(origin, target.pos, SNOW_COLOR))
+            spawn_attack_impact(game_state, target.pos, SNOW_COLOR, radius=12, thickness=2, burst_count=8)
+        if dealt > 0 and isinstance(target, Character):
+            self.apply_snow_mark(target, 1, game_state)
+        self.design_snow_flash = 0.20
 
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
@@ -6915,6 +7046,7 @@ class Character:
         self.update_rampart(dt, game_state)
         self.update_rampart_throw(dt, game_state)
         self.update_medic(dt, game_state)
+        self.update_snowball(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -7615,6 +7747,14 @@ class Character:
                 twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
                 pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
                 pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
+        # 154 雪球术士：霜标雪花（3 颗，满层转红）
+        if self.design_snow_mark > 0:
+            snow_color = SNOW_COLOR if self.design_snow_mark < SNOW_MARK_MAX else (240, 120, 140)
+            for index in range(self.design_snow_mark):
+                angle = math.radians(-90 + index * 120 + self.design_snow_flash * 240.0)
+                sx = center[0] + math.cos(angle) * (self.radius + 9)
+                sy = center[1] + math.sin(angle) * (self.radius + 9)
+                pygame.draw.circle(surface, snow_color, (round(sx), round(sy)), 2)
         # 153 圣拳战医：战伤条（脚下金色细条）+ 姿态光环
         if self.is_battle_medic():
             if self.design_medic_warwound > 0:
