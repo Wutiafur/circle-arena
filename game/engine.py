@@ -3651,6 +3651,32 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 149:
+        # 149 共鸣咏者：法术远程普攻；每次命中额外获得 3% 上限的 MP，并在无可共鸣目标时触发兜底
+        direction = target.pos - attacker.pos
+        if direction.length_squared() <= 1e-6:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+
+        def _resonance_on_hit(projectile, hit_target, dealt, hit_game_state):
+            if dealt <= 0:
+                return
+            attacker.gain_mp(attacker.max_mp * RESONANCE_ATTACK_MP_RATIO, "resonance_attack")
+            if isinstance(hit_target, Character):
+                attacker.resonance_lonely_mp(hit_game_state)
+
+        spawn_design_projectile(
+            attacker,
+            game_state,
+            direction,
+            attacker.get_current_basic_damage(),
+            attacker.get_design_damage_type("basic"),
+            RESONANCE_COLOR,
+            on_hit=_resonance_on_hit,
+        )
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 155:
         # 155 霜棺巫师【冰棱】：法术远程弹道，命中叠 1 层寒霜
         direction = target.pos - attacker.pos
