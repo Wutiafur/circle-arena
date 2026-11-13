@@ -4743,6 +4743,15 @@ class Character:
         # 151 星痕突骑【星痕弱化】：受到所有伤害 +15%
         if self.design_star_weaken_timer > 0 and not is_true_damage:
             damage *= 1.0 + STAR_PIERCE_WEAKEN_BONUS
+        # 68 蛛后【毒刺】：受到任意角色攻击时，30% 概率使攻击者中毒
+        if (
+            self.job_name == "DesignRole68_arachnid"
+            and source_character is not None
+            and source_character is not self
+            and source_character.owner_id != self.owner_id
+            and random.random() < ARACHNID_STING_CHANCE
+        ):
+            call_target_method(source_character, "add_poison_progress", 1.0)
         # 153 圣拳战医：圣战姿态期间受到伤害 -25%
         if self.is_battle_medic() and self.design_medic_stance and not is_true_damage:
             damage *= max(0.0, 1.0 - MEDIC_STANCE_REDUCTION)

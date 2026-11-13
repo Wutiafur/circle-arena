@@ -3185,7 +3185,9 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
         attacker.add_rampart_rage(1, game_state)
     if role_num == 44 and random.random() < 0.6:
         call_target_method(target, "apply_bleed", 1)
-    if role_num in {45, 68} and random.random() < 0.2:
+    if role_num == 45 and random.random() < PLAGUE_BASIC_POISON_CHANCE:
+        call_target_method(target, "add_poison_progress", 1.0)
+    if role_num == 68 and random.random() < ARACHNID_BASIC_POISON_CHANCE:
         call_target_method(target, "add_poison_progress", 1.0)
     if role_num == 62 and random.random() < 0.1:
         call_target_method(target, "apply_cold", 1)
@@ -4698,12 +4700,20 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "plague_mark":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
-            target.take_damage(5.0, source=caster, damage_type="design_spell_plague", game_state=game_state)
+            target.take_damage(PLAGUE_SKILL_DAMAGE, source=caster, damage_type="design_spell_plague", game_state=game_state)
             if target.design_marked and target.design_mark_owner_id == caster.owner_id:
-                target.add_poison_progress(5.0)
+                target.add_poison_progress(PLAGUE_BURST_STACKS)
                 target.design_poison_erosion += 1
                 target.design_marked = False
                 target.design_mark_duration = 0.0
+                # 毒爆扩散：半径 100 内其他敌人各叠 2 层
+                for other in get_targetables(game_state):
+                    if not other.alive or other.owner_id == caster.owner_id or other is target:
+                        continue
+                    if (other.pos - target.pos).length() > PLAGUE_SPREAD_RADIUS + getattr(other, "radius", 0.0):
+                        continue
+                    call_target_method(other, "add_poison_progress", PLAGUE_SPREAD_STACKS)
+                    spawn_attack_impact(game_state, other.pos, (132, 226, 108), radius=12, thickness=2, burst_count=8)
             else:
                 target.design_marked = True
                 target.design_mark_owner_id = caster.owner_id
@@ -5199,11 +5209,20 @@ def cast_design_skill(caster, game_state, token=None):
             target.apply_knockback(target.pos - caster.pos, 90.0)
             target.apply_stun(0.4)
     elif token == "web_bind":
+        # 68 蛛后【蛛网束缚】：以最近敌人为中心，半径 100 内所有敌人受伤 + 减速 + 禁技
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
-            target.take_damage(50.0, source=caster, damage_type="design_spell_web", game_state=game_state)
-            target.apply_slow(0.8, 3.0)
-            target.apply_silence(3.0)
+            for enemy in get_targetables(game_state):
+                if not enemy.alive or enemy.owner_id == caster.owner_id:
+                    continue
+                if (enemy.pos - target.pos).length() > ARACHNID_WEB_RADIUS + getattr(enemy, "radius", 0.0):
+                    continue
+                enemy.take_damage(ARACHNID_WEB_DAMAGE, source=caster, damage_type="design_spell_web", game_state=game_state)
+                if hasattr(enemy, "apply_slow"):
+                    enemy.apply_slow(ARACHNID_WEB_SLOW, ARACHNID_WEB_SLOW_DURATION)
+                if hasattr(enemy, "apply_silence"):
+                    enemy.apply_silence(ARACHNID_WEB_SILENCE)
+                spawn_attack_impact(game_state, enemy.pos, (186, 148, 226), radius=14, thickness=2, burst_count=8)
     elif token == "taunt_roar":
         caster.design_damage_reduction = 0.5
         caster.design_taunt_timer = 3.0
