@@ -5275,18 +5275,16 @@ def cast_design_skill(caster, game_state, token=None):
         ]
         if not candidates:
             return False
+        # 先给未带【破】的敌人刻上第 1 层，再给所有已带【破】的敌人各 +1 层（一次技能全场 +1）
         unmarked = [unit for unit in candidates if int(getattr(unit, "design_break_mark", 0)) <= 0]
-        if unmarked:
-            for unit in unmarked:
-                unit.take_damage(BREAK_SKILL_DAMAGE, source=caster, damage_type="design_spell_break_mark", game_state=game_state)
-                caster.apply_break_mark(unit, 1, game_state)
-        else:
-            lowest = min(
-                candidates,
-                key=lambda unit: (int(getattr(unit, "design_break_mark", 0)), (unit.pos - caster.pos).length_squared()),
-            )
-            lowest.take_damage(BREAK_SKILL_DAMAGE, source=caster, damage_type="design_spell_break_mark", game_state=game_state)
-            caster.apply_break_mark(lowest, 1, game_state)
+        for unit in unmarked:
+            unit.take_damage(BREAK_SKILL_DAMAGE, source=caster, damage_type="design_spell_break_mark", game_state=game_state)
+            caster.apply_break_mark(unit, 1, game_state)
+        for unit in candidates:
+            if unit in unmarked:
+                continue
+            unit.take_damage(BREAK_SKILL_DAMAGE, source=caster, damage_type="design_spell_break_mark", game_state=game_state)
+            caster.apply_break_mark(unit, 1, game_state)
     elif token == "frost_coffin":
         # 155 霜棺巫师【冰封棺椁】：90 法伤 + 叠寒霜；寒霜 ≥3 层则冻结 3 秒并附加冰棺
         target = select_nearest_enemy(caster, game_state["characters"])
