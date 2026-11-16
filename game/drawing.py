@@ -555,6 +555,30 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         # 出膛火光
         muzzle = (center[0] + radius * 0.86, center[1] - radius * 0.72)
         pygame.draw.circle(surface, (255, 232, 168), (int(muzzle[0]), int(muzzle[1])), max(2, int(radius * 0.18)))
+    elif shape == "wide_muzzle":
+        # 158 破片枪手：广口枪管（枪管 + 扇形弹幕 + 弹壳）
+        deep = tuple(max(30, int(channel * 0.55)) for channel in color)
+        barrel = pygame.Rect(0, 0, radius * 0.86, radius * 1.30)
+        barrel.center = (center[0] - int(radius * 0.30), center[1])
+        pygame.draw.rect(surface, color, barrel, border_radius=max(2, int(radius * 0.12)))
+        pygame.draw.rect(surface, deep, barrel, max(1, int(radius * 0.08)), border_radius=max(2, int(radius * 0.12)))
+        # 广口喇叭口
+        muzzle = [(center[0] + radius * 0.06, center[1] - radius * 0.30),
+                  (center[0] + radius * 0.94, center[1] - radius * 0.62),
+                  (center[0] + radius * 0.94, center[1] + radius * 0.62),
+                  (center[0] + radius * 0.06, center[1] + radius * 0.30)]
+        pygame.draw.polygon(surface, color, muzzle)
+        pygame.draw.polygon(surface, deep, muzzle, max(1, int(radius * 0.08)))
+        # 扇形弹幕短线
+        for index in range(4):
+            angle = math.radians(-16 + index * 10.6)
+            start = (center[0] + radius * 0.98, center[1])
+            end = (center[0] + radius * (0.98 + 0.42 * math.cos(angle)), center[1] + radius * 0.42 * math.sin(angle))
+            pygame.draw.line(surface, (246, 246, 250), start, end, max(1, int(radius * 0.06)))
+        # 弹壳
+        shell = pygame.Rect(0, 0, radius * 0.22, radius * 0.44)
+        shell.center = (center[0] - radius * 0.72, center[1] + radius * 0.66)
+        pygame.draw.rect(surface, (214, 178, 92), shell, border_radius=1)
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center

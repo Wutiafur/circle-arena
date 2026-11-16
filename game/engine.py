@@ -3711,6 +3711,26 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 158:
+        # 158 破片枪手【霰弹】：消耗 1 发子弹射出 12 枚扇形弹丸；空匣 / 装填中无法射击
+        if attacker.design_scatter_reload > 0:
+            attacker.attack_cooldown = max(0.1, attacker.design_scatter_reload)
+            return
+        if attacker.design_scatter_shells <= 0:
+            attacker.scatter_begin_reload()
+            attacker.attack_cooldown = attacker.design_scatter_reload
+            return
+        direction = target.pos - attacker.pos
+        if direction.length_squared() <= 1e-6:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        attacker.design_scatter_shells -= 1
+        attacker.scatter_fire_volley(direction, SCATTER_PELLET_DAMAGE, game_state, attacker.design_scatter_hits)
+        if attacker.design_scatter_shells <= 0:
+            attacker.scatter_begin_reload()
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 155:
         # 155 霜棺巫师【冰棱】：法术远程弹道，命中叠 1 层寒霜
         direction = target.pos - attacker.pos
@@ -5266,6 +5286,14 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "scattergunner_blast":
+        # 158 破片枪手【全弹倾泻】：打光弹匣剩余子弹，每发弹丸伤害 ×2，之后 8 秒装填
+        if caster.design_scatter_reload > 0 or caster.design_scatter_shells <= 0:
+            return False
+        caster.design_scatter_blast_left = caster.design_scatter_shells
+        caster.design_scatter_blast_timer = 0.0
+        caster.design_scatter_shells = 0
+        spawn_attack_impact(game_state, caster.pos, SCATTER_COLOR, radius=24, thickness=3, burst_count=14)
     elif token == "ammo_support":
         # 157 弹药中继师【弹幕支援】：装填 5 发支援弹并进入装填期（攻速 6 秒、不获得 MP）
         caster.begin_ammo_support()

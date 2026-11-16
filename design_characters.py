@@ -30,6 +30,7 @@ VISUAL_SHAPE_MAP = {
     "六角冰棺": "frost_coffin_icon",
     "裂纹十字": "crack_cross",
     "弹匣": "ammo_clip",
+    "广口枪管": "wide_muzzle",
     "电弧星环": "arc_coil",
     "锐棱状": "triangle",
     "长弧状": "slim_diamond",
@@ -114,6 +115,7 @@ COLOR_MAP = {
     "冰蓝": (168, 216, 255),
     "熔金橙": (240, 176, 96),
     "铜金": (214, 178, 92),
+    "铅灰蓝": (150, 166, 190),
     "电光青": (110, 220, 255),
     "银蓝色": (156, 192, 220),
     "浅灰色": (206, 212, 220),
@@ -373,6 +375,15 @@ ROLE_CONFIG_OVERRIDES = {
         "attack_type": "ranged",
         "attack_range": 300.0,
         "shape": "ammo_clip",
+    },
+    158: {
+        "skill_token": "scattergunner_blast",
+        "basic_damage_kind": "physical",
+        "mp_mode": "damage_dealt_scaled",
+        "mp_rate": 0.4,
+        "attack_type": "ranged",
+        "attack_range": 260.0,
+        "shape": "wide_muzzle",
     },
 }
 
