@@ -4288,6 +4288,15 @@ RONIN_SWALLOW_DAMAGE = 95.0
 # 153 圣拳战医（战地包扎 / 战伤 / 圣战姿态）
 # 154 雪球术士（霜标 / 凛冬回响 / 雪球弹射）
 # 155 霜棺巫师（寒霜侵蚀 / 霜爆 / 冰封棺椁）
+# 156 破军剑客（破标记 / 追击 / 见血）
+BREAKPOINT_JOB_NAME = "DesignRole156_breakpoint_duelist"
+BREAK_MARK_MAX = 4
+BREAK_MARK_DURATION = 12.0
+BREAK_CHASE_RATIO = 0.5
+BREAK_EXPOSE_PER_STACK = 0.04
+BREAK_SKILL_DAMAGE = 40.0
+BREAK_COLOR = (240, 176, 96)
+BREAK_COLOR_DEEP = (168, 108, 52)
 FROSTCOFFIN_JOB_NAME = "DesignRole155_frost_coffin_mage"
 FROST_CHILL_MAX = 5
 FROST_CHILL_DURATION = 6.0

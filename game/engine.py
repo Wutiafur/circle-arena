@@ -3679,6 +3679,38 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 156:
+        # 156 破军剑客【裂斩】：命中后对场上所有带【破】的敌人各打出 n 段【追击】
+        direction = target.pos - attacker.pos
+        if direction.length_squared() <= 1e-6:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        game_state["melee_effects"].append(
+            MeleeSwingEffect(
+                attacker.pos + direction * (attacker.radius + 2),
+                attacker.pos + direction * (attacker.get_current_attack_range() + 8),
+                BREAK_COLOR,
+            )
+        )
+        base_damage = attacker.get_current_basic_damage()
+        dealt = target.take_damage(
+            base_damage * attacker.get_target_attack_bonus(target),
+            source=attacker,
+            damage_type="design_physical_break_slash",
+            game_state=game_state,
+        )
+        if dealt > 0:
+            apply_design_hit_effects(attacker, target, game_state, True)
+        # 追击：对场上每个带【破】的敌人（含当前目标）各 n 段，每段 50% 普攻
+        for unit in get_targetables(game_state):
+            if not unit.alive or unit.owner_id == attacker.owner_id:
+                continue
+            if not isinstance(unit, Character):
+                continue
+            attacker.break_chase_strike(unit, base_damage, game_state)
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 155:
         # 155 霜棺巫师【冰棱】：法术远程弹道，命中叠 1 层寒霜
         direction = target.pos - attacker.pos
@@ -5234,6 +5266,27 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "break_mark":
+        # 156 破军剑客【破绽印记】：给未带【破】的敌人各挂 1 层；若全带则给层数最低者 +1 层
+        candidates = [
+            unit
+            for unit in get_targetables(game_state)
+            if unit.alive and unit.owner_id != caster.owner_id and isinstance(unit, Character)
+        ]
+        if not candidates:
+            return False
+        unmarked = [unit for unit in candidates if int(getattr(unit, "design_break_mark", 0)) <= 0]
+        if unmarked:
+            for unit in unmarked:
+                unit.take_damage(BREAK_SKILL_DAMAGE, source=caster, damage_type="design_spell_break_mark", game_state=game_state)
+                caster.apply_break_mark(unit, 1, game_state)
+        else:
+            lowest = min(
+                candidates,
+                key=lambda unit: (int(getattr(unit, "design_break_mark", 0)), (unit.pos - caster.pos).length_squared()),
+            )
+            lowest.take_damage(BREAK_SKILL_DAMAGE, source=caster, damage_type="design_spell_break_mark", game_state=game_state)
+            caster.apply_break_mark(lowest, 1, game_state)
     elif token == "frost_coffin":
         # 155 霜棺巫师【冰封棺椁】：90 法伤 + 叠寒霜；寒霜 ≥3 层则冻结 3 秒并附加冰棺
         target = select_nearest_enemy(caster, game_state["characters"])

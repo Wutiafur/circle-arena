@@ -531,6 +531,10 @@ class Character:
         self.design_frost_coffin_shatter = 0.0
         self.design_frost_coffin_owner = None
         self.design_frost_flash = 0.0
+        # 156 破军剑客：破标记 / 追击闪光
+        self.design_break_mark = 0
+        self.design_break_mark_timer = 0.0
+        self.design_break_flash = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -3489,6 +3493,54 @@ class Character:
             if self.design_frost_coffin_timer == 0:
                 self._frost_coffin_shatter(game_state)
 
+    def is_breakpoint_duelist(self):
+        return self.job_name == BREAKPOINT_JOB_NAME
+
+    def apply_break_mark(self, target, stacks=1, game_state=None):
+        """【破】：叠层（上限 4），获得时刷新 12 秒计时。"""
+        if target is None or not getattr(target, "alive", False):
+            return
+        if not hasattr(target, "design_break_mark"):
+            return
+        target.design_break_mark = min(BREAK_MARK_MAX, int(target.design_break_mark) + max(1, int(stacks)))
+        target.design_break_mark_timer = BREAK_MARK_DURATION
+        if game_state is not None:
+            spawn_attack_impact(game_state, target.pos, BREAK_COLOR, radius=14, thickness=2, burst_count=8)
+
+    def break_chase_strike(self, target, base_damage, game_state=None):
+        """【追击】：对单个目标按层数打出 n 段 50% 普攻伤害（不叠破、不消耗、不给 MP）。"""
+        if target is None or not getattr(target, "alive", False):
+            return 0.0
+        stacks = int(getattr(target, "design_break_mark", 0))
+        if stacks <= 0:
+            return 0.0
+        total = 0.0
+        for _ in range(stacks):
+            if not target.alive:
+                break
+            dealt = target.take_damage(
+                base_damage * BREAK_CHASE_RATIO,
+                source=self,
+                damage_type="design_physical_breakpoint_chase",
+                game_state=game_state,
+            )
+            total += dealt
+            if game_state is not None:
+                spawn_attack_impact(game_state, target.pos, BREAK_COLOR_DEEP, radius=10, thickness=2, burst_count=5)
+        if total > 0:
+            self.design_break_flash = 0.25
+        return total
+
+    def update_break(self, dt, game_state=None):
+        """156 破军剑客：破标记自然衰减（12 秒未刷新则清空）。"""
+        if self.design_break_flash > 0:
+            self.design_break_flash = max(0.0, self.design_break_flash - dt)
+        if self.design_break_mark <= 0:
+            return
+        self.design_break_mark_timer = max(0.0, self.design_break_mark_timer - dt)
+        if self.design_break_mark_timer == 0:
+            self.design_break_mark = 0
+
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
         if self.design_arc_spell_penalty_timer > 0:
@@ -4798,7 +4850,10 @@ class Character:
             # 150 电弧织者【电能环】：被环命中的敌人法术抗性 -20%（受伤 ×1.2）
             if self.design_arc_spell_penalty_timer > 0:
                 damage *= 1.0 + ARC_RING_SPELL_PENALTY
-            # 155 霜棺巫师【寒霜侵蚀】：每层使受到的法术伤害 +3%
+            # 156 破军剑客【见血】：每层【破】使受到该角色的伤害 +4%
+        if source_character is not None and source_character.is_breakpoint_duelist() and self.design_break_mark > 0 and not is_true_damage:
+            damage *= 1.0 + self.design_break_mark * BREAK_EXPOSE_PER_STACK
+        # 155 霜棺巫师【寒霜侵蚀】：每层使受到的法术伤害 +3%
             if self.design_frost_chill > 0:
                 damage *= 1.0 + self.design_frost_chill * FROST_CHILL_SPELL_AMP_PER
             # 155 霜棺巫师【冰棺】：冻结期间受到的法术伤害 +40%
@@ -7178,6 +7233,7 @@ class Character:
         self.update_medic(dt, game_state)
         self.update_snowball(dt, game_state)
         self.update_frost_coffin(dt, game_state)
+        self.update_break(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:

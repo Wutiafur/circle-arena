@@ -523,6 +523,23 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         base = pygame.Rect(0, 0, radius * 1.5, radius * 0.34)
         base.center = (center[0], center[1] + int(radius * 1.02))
         pygame.draw.ellipse(surface, deep, base)
+    elif shape == "crack_cross":
+        # 156 破军剑客：裂纹十字（十字本体 + 放射裂纹 + 金色裂心）
+        deep = tuple(max(30, int(channel * 0.55)) for channel in color)
+        bar_thickness = max(2, int(radius * 0.42))
+        pygame.draw.line(surface, color, (center[0], center[1] - radius * 0.92), (center[0], center[1] + radius * 0.92), bar_thickness)
+        pygame.draw.line(surface, color, (center[0] - radius * 0.92, center[1]), (center[0] + radius * 0.92, center[1]), bar_thickness)
+        # 放射裂纹
+        crack_width = max(1, int(radius * 0.10))
+        for angle_deg in (35.0, 145.0, 215.0, 325.0):
+            angle = math.radians(angle_deg)
+            inner = (center[0] + math.cos(angle) * radius * 0.30, center[1] + math.sin(angle) * radius * 0.30)
+            mid = (center[0] + math.cos(angle) * radius * 0.72, center[1] + math.sin(angle) * radius * 0.86)
+            outer = (center[0] + math.cos(angle + 0.18) * radius * 1.04, center[1] + math.sin(angle + 0.18) * radius * 1.08)
+            pygame.draw.lines(surface, deep, False, [inner, mid, outer], crack_width)
+        # 金色裂心
+        pygame.draw.circle(surface, (255, 232, 176), center, max(2, int(radius * 0.24)))
+        pygame.draw.circle(surface, deep, center, max(2, int(radius * 0.24)), max(1, int(radius * 0.07)))
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center
