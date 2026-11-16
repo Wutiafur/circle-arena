@@ -95,6 +95,37 @@ def notify_frost_burst(target):
         _FROST_BURST_DEPTH -= 1
 
 
+_CHASE_NOTIFY_DEPTH = 0
+
+
+def notify_chase_triggered(source, target):
+    """队友触发【追击】时通知场上的弹药中继师（source 为触发者，target 为被追击目标）。"""
+    global _CHASE_NOTIFY_DEPTH
+    if _CHASE_NOTIFY_DEPTH > 0 or source is None or target is None:
+        return
+    if not getattr(target, "alive", False):
+        return
+    game_state = runtime._LIVE_GAME_STATE
+    if game_state is None:
+        return
+    relays = [
+        unit
+        for unit in game_state.get("characters", [])
+        if getattr(unit, "alive", False)
+        and unit.is_ammo_relay()
+        and unit is not source
+        and unit.owner_id != target.owner_id
+    ]
+    if not relays:
+        return
+    _CHASE_NOTIFY_DEPTH += 1
+    try:
+        for relay in relays:
+            relay.consume_ammo_bullet(target, game_state)
+    finally:
+        _CHASE_NOTIFY_DEPTH -= 1
+
+
 class Character:
     # 玄血条视觉开关：玄血武者(132)本场登场过即永久显示全体玄血条（阵亡后保留）
     _blood_visual_seen = False
@@ -535,6 +566,11 @@ class Character:
         self.design_break_mark = 0
         self.design_break_mark_timer = 0.0
         self.design_break_flash = 0.0
+        # 157 弹药中继师：支援弹 / 装填状态
+        self.design_ammo_bullets = 0
+        self.design_ammo_state = False
+        self.design_ammo_timer = 0.0
+        self.design_ammo_idle = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -1670,6 +1706,8 @@ class Character:
         return max(0.05, multiplier)
 
     def get_basic_attack_cooldown(self):
+        if self.is_ammo_relay() and self.design_ammo_state:
+            return AMMO_ATTACK_INTERVAL
         if self.is_soul_moth() and self.design_soul_moth_form:
             return SOUL_MOTH_FORM_ACCELERATION * self.get_attack_interval_multiplier()
         return self.base_attack_interval * self.get_attack_interval_multiplier()
@@ -3525,6 +3563,8 @@ class Character:
                 game_state=game_state,
             )
             total += dealt
+            if dealt > 0:
+                notify_chase_triggered(self, target)
             if game_state is not None:
                 spawn_attack_impact(game_state, target.pos, BREAK_COLOR_DEEP, radius=10, thickness=2, burst_count=5)
         if total > 0:
@@ -3540,6 +3580,111 @@ class Character:
         self.design_break_mark_timer = max(0.0, self.design_break_mark_timer - dt)
         if self.design_break_mark_timer == 0:
             self.design_break_mark = 0
+
+    def is_ammo_relay(self):
+        return self.job_name == AMMO_JOB_NAME
+
+    def begin_ammo_support(self):
+        """【弹幕支援】：装填 5 发支援弹，进入装填期。"""
+        self.design_ammo_bullets = AMMO_BULLETS
+        self.design_ammo_state = True
+        self.design_ammo_timer = AMMO_DURATION
+        self.design_ammo_idle = 0.0
+
+    def end_ammo_support(self):
+        self.design_ammo_state = False
+        self.design_ammo_bullets = 0
+        self.design_ammo_timer = 0.0
+        self.design_ammo_idle = 0.0
+
+    def _ammo_wants_chase(self, unit):
+        return getattr(unit, "is_breakpoint_duelist", None) is not None and unit.is_breakpoint_duelist()
+
+    def pick_air_strike_ally(self, game_state):
+        """选空投队友：优先具备【追击】机制的队友，其次按攻击力最高。"""
+        if game_state is None:
+            return None
+        allies = [
+            unit
+            for unit in game_state.get("characters", [])
+            if getattr(unit, "alive", False)
+            and unit.owner_id == self.owner_id
+            and unit is not self
+            and isinstance(unit, Character)
+        ]
+        if not allies:
+            return None
+        return max(
+            allies,
+            key=lambda unit: (
+                1 if self._ammo_wants_chase(unit) else 0,
+                unit.get_current_basic_damage(),
+            ),
+        )
+
+    def _ammo_nearest_enemy(self, game_state, origin):
+        if game_state is None:
+            return None
+        enemies = [
+            unit
+            for unit in game_state.get("characters", [])
+            if getattr(unit, "alive", False) and unit.owner_id != self.owner_id and isinstance(unit, Character)
+        ]
+        if not enemies:
+            return None
+        return min(enemies, key=lambda unit: (unit.pos - pygame.Vector2(origin)).length_squared())
+
+    def consume_ammo_bullet(self, target, game_state=None):
+        """消耗 1 发支援弹：对目标造成追击伤害 + 让最佳队友空投 1 次普攻。"""
+        if not self.is_ammo_relay() or not self.design_ammo_state or self.design_ammo_bullets <= 0:
+            return 0.0
+        if game_state is None:
+            game_state = runtime._LIVE_GAME_STATE
+        if target is None or not getattr(target, "alive", False):
+            target = self._ammo_nearest_enemy(game_state, self.pos)
+            if target is None:
+                self.end_ammo_support()
+                return 0.0
+        self.design_ammo_bullets -= 1
+        self.design_ammo_idle = 0.0
+        dealt = target.take_damage(
+            AMMO_CHASE_DAMAGE,
+            source=self,
+            damage_type="design_spell_ammo_chase",
+            game_state=game_state,
+        )
+        if game_state is not None:
+            game_state["beam_events"].append(BeamEvent(self.pos, target.pos, AMMO_COLOR))
+            spawn_attack_impact(game_state, target.pos, AMMO_COLOR, radius=14, thickness=2, burst_count=8)
+            ally = self.pick_air_strike_ally(game_state)
+            if ally is not None and getattr(target, "alive", False):
+                ally_damage = ally.get_current_basic_damage()
+                target.take_damage(ally_damage, source=ally, damage_type="design_physical_air_strike", game_state=game_state)
+                apply_design_hit_effects(ally, target, game_state, True)
+                game_state["beam_events"].append(BeamEvent(ally.pos, target.pos, AMMO_COLOR_DEEP))
+                spawn_attack_impact(game_state, target.pos, AMMO_COLOR_DEEP, radius=16, thickness=3, burst_count=10)
+        if self.design_ammo_bullets <= 0:
+            self.end_ammo_support()
+        return dealt
+
+    def update_ammo(self, dt, game_state=None):
+        """157 弹药中继师：装填期计时与兜底（6 秒无队友触发追击则自动消耗 1 发）。"""
+        if not self.is_ammo_relay() or not self.design_ammo_state:
+            return
+        if not self.alive:
+            self.end_ammo_support()
+            return
+        self.design_ammo_timer = max(0.0, self.design_ammo_timer - dt)
+        if self.design_ammo_timer == 0:
+            self.end_ammo_support()
+            return
+        self.design_ammo_idle += dt
+        if self.design_ammo_idle >= AMMO_IDLE_TRIGGER:
+            target = self._ammo_nearest_enemy(game_state, self.pos)
+            if target is None:
+                self.end_ammo_support()
+                return
+            self.consume_ammo_bullet(target, game_state)
 
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
@@ -4287,6 +4432,9 @@ class Character:
         if not self.alive or amount <= 0:
             return
         if self.design_banished:
+            return
+        # 157 弹药中继师：装填期不获得任何 MP
+        if self.is_ammo_relay() and self.design_ammo_state:
             return
         # 150 电弧织者：电能环持续期间不获得任何 MP
         if self.is_arcweaver() and self.design_arc_ring_timer > 0:
@@ -7234,6 +7382,7 @@ class Character:
         self.update_snowball(dt, game_state)
         self.update_frost_coffin(dt, game_state)
         self.update_break(dt, game_state)
+        self.update_ammo(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -7942,6 +8091,34 @@ class Character:
                 sx = center[0] + math.cos(angle) * (self.radius + 9)
                 sy = center[1] + math.sin(angle) * (self.radius + 9)
                 pygame.draw.circle(surface, snow_color, (round(sx), round(sy)), 2)
+        # 155 霜棺巫师：寒霜冰晶（5 片）
+        if self.design_frost_chill > 0:
+            for index in range(self.design_frost_chill):
+                fx = center[0] - (FROST_CHILL_MAX - 1) * 3 + index * 6
+                fy = center[1] - self.radius - 14
+                pygame.draw.polygon(
+                    surface,
+                    FROST_COLOR if self.design_frost_chill < FROST_CHILL_MAX else (255, 255, 255),
+                    [(fx, fy - 3), (fx + 2, fy), (fx, fy + 3), (fx - 2, fy)],
+                )
+        if self.design_frost_coffin_timer > 0:
+            coffin_pulse = 0.5 + 0.5 * math.sin(self.design_frost_coffin_timer * 16.0)
+            pygame.draw.circle(surface, (*FROST_COLOR, int(110 + 80 * coffin_pulse)), center, round(self.radius + 10), 2)
+        # 156 破军剑客：破裂纹（每层一道，满层转亮）
+        if self.design_break_mark > 0:
+            crack_color = BREAK_COLOR if self.design_break_mark < BREAK_MARK_MAX else (255, 232, 176)
+            for index in range(self.design_break_mark):
+                angle = math.radians(45 + index * (360.0 / BREAK_MARK_MAX))
+                inner = (center[0] + math.cos(angle) * self.radius * 0.35, center[1] + math.sin(angle) * self.radius * 0.35)
+                outer = (center[0] + math.cos(angle) * self.radius * 1.10, center[1] + math.sin(angle) * self.radius * 1.10)
+                pygame.draw.line(surface, crack_color, inner, outer, 2)
+        # 157 弹药中继师：支援弹（脚下 5 颗铜金弹丸，用掉一颗暗一颗）
+        if self.is_ammo_relay() and self.design_ammo_state:
+            for index in range(AMMO_BULLETS):
+                bx = center[0] - (AMMO_BULLETS - 1) * 4 + index * 8
+                by = center[1] + self.radius + 10
+                pip = AMMO_COLOR if index < self.design_ammo_bullets else (72, 64, 46)
+                pygame.draw.circle(surface, pip, (bx, by), 3)
         # 153 圣拳战医：战伤条（脚下金色细条）+ 姿态光环
         if self.is_battle_medic():
             if self.design_medic_warwound > 0:

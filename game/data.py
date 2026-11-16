@@ -4289,6 +4289,15 @@ RONIN_SWALLOW_DAMAGE = 95.0
 # 154 雪球术士（霜标 / 凛冬回响 / 雪球弹射）
 # 155 霜棺巫师（寒霜侵蚀 / 霜爆 / 冰封棺椁）
 # 156 破军剑客（破标记 / 追击 / 见血）
+# 157 弹药中继师（联动追击 / 支援弹 / 空中打击）
+AMMO_JOB_NAME = "DesignRole157_ammo_relay"
+AMMO_BULLETS = 5
+AMMO_DURATION = 30.0
+AMMO_CHASE_DAMAGE = 45.0
+AMMO_IDLE_TRIGGER = 6.0
+AMMO_ATTACK_INTERVAL = 6.0
+AMMO_COLOR = (214, 178, 92)
+AMMO_COLOR_DEEP = (150, 118, 52)
 BREAKPOINT_JOB_NAME = "DesignRole156_breakpoint_duelist"
 BREAK_MARK_MAX = 4
 BREAK_MARK_DURATION = 12.0

@@ -29,6 +29,7 @@ VISUAL_SHAPE_MAP = {
     "雪团": "snow_orb",
     "六角冰棺": "frost_coffin_icon",
     "裂纹十字": "crack_cross",
+    "弹匣": "ammo_clip",
     "电弧星环": "arc_coil",
     "锐棱状": "triangle",
     "长弧状": "slim_diamond",
@@ -112,6 +113,7 @@ COLOR_MAP = {
     "霜白": (226, 240, 255),
     "冰蓝": (168, 216, 255),
     "熔金橙": (240, 176, 96),
+    "铜金": (214, 178, 92),
     "电光青": (110, 220, 255),
     "银蓝色": (156, 192, 220),
     "浅灰色": (206, 212, 220),
@@ -362,6 +364,15 @@ ROLE_CONFIG_OVERRIDES = {
         "attack_type": "melee",
         "attack_range": 50.0,
         "shape": "crack_cross",
+    },
+    157: {
+        "skill_token": "ammo_support",
+        "basic_damage_kind": "spell",
+        "mp_mode": "damage_dealt_scaled",
+        "mp_rate": 0.6,
+        "attack_type": "ranged",
+        "attack_range": 300.0,
+        "shape": "ammo_clip",
     },
 }
 

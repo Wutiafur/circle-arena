@@ -5266,6 +5266,10 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "ammo_support":
+        # 157 弹药中继师【弹幕支援】：装填 5 发支援弹并进入装填期（攻速 6 秒、不获得 MP）
+        caster.begin_ammo_support()
+        spawn_attack_impact(game_state, caster.pos, AMMO_COLOR, radius=28, thickness=3, burst_count=16)
     elif token == "break_mark":
         # 156 破军剑客【破绽印记】：给未带【破】的敌人各挂 1 层；若全带则给层数最低者 +1 层
         candidates = [

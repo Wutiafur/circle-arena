@@ -540,6 +540,21 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         # 金色裂心
         pygame.draw.circle(surface, (255, 232, 176), center, max(2, int(radius * 0.24)))
         pygame.draw.circle(surface, deep, center, max(2, int(radius * 0.24)), max(1, int(radius * 0.07)))
+    elif shape == "ammo_clip":
+        # 157 弹药中继师：弹匣（匣体 + 5 格弹丸刻度 + 出膛火光）
+        deep = tuple(max(30, int(channel * 0.55)) for channel in color)
+        body = pygame.Rect(0, 0, radius * 1.36, radius * 1.84)
+        body.center = center
+        pygame.draw.rect(surface, color, body, border_radius=max(2, int(radius * 0.14)))
+        pygame.draw.rect(surface, deep, body, max(1, int(radius * 0.09)), border_radius=max(2, int(radius * 0.14)))
+        bullet_h = max(2, int(radius * 0.22))
+        for index in range(5):
+            y = body.top + int(radius * 0.18) + index * int(radius * 0.32)
+            bullet = pygame.Rect(body.left + int(radius * 0.20), y, int(radius * 0.96), bullet_h)
+            pygame.draw.rect(surface, (252, 236, 186), bullet, border_radius=max(1, int(radius * 0.08)))
+        # 出膛火光
+        muzzle = (center[0] + radius * 0.86, center[1] - radius * 0.72)
+        pygame.draw.circle(surface, (255, 232, 168), (int(muzzle[0]), int(muzzle[1])), max(2, int(radius * 0.18)))
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center
