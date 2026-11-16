@@ -120,6 +120,19 @@ def notify_chase_triggered(source, target):
         return
     _CHASE_NOTIFY_DEPTH += 1
     try:
+        # 「追击」阵营：同队 ≥2 人时，50% 概率再次触发追击，回复 20 HP，并使目标脆弱 2 秒
+        if (
+            getattr(source, "pursuit_faction_count", None) is not None
+            and source.pursuit_faction_count(game_state) >= 2
+            and random.random() < PURSUIT_RETRIGGER_CHANCE
+        ):
+            source.heal(PURSUIT_HEAL)
+            if hasattr(target, "apply_vulnerable"):
+                target.apply_vulnerable(PURSUIT_VULNERABLE_DURATION)
+            if hasattr(source, "break_chase_strike"):
+                source.break_chase_strike(target, source.get_current_basic_damage(), game_state)
+            if game_state is not None:
+                spawn_attack_impact(game_state, target.pos, BREAK_COLOR, radius=18, thickness=3, burst_count=10)
         for relay in relays:
             relay.consume_ammo_bullet(target, game_state)
     finally:
@@ -571,6 +584,8 @@ class Character:
         self.design_ammo_state = False
         self.design_ammo_timer = 0.0
         self.design_ammo_idle = 0.0
+        # 追击阵营【脆弱】标记
+        self.design_vulnerable_timer = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -1753,6 +1768,22 @@ class Character:
         while self.poison_stack_progress >= 1.0:
             self.poison_stack_progress -= 1.0
             self.poison_stacks += 1
+
+    def apply_vulnerable(self, duration=PURSUIT_VULNERABLE_DURATION):
+        """【脆弱】：受到伤害提升（追击阵营施加）。"""
+        self.design_vulnerable_timer = max(self.design_vulnerable_timer, duration)
+
+    def pursuit_faction_count(self, game_state):
+        """统计同队存活的「追击」阵营成员数。"""
+        if game_state is None:
+            return 0
+        return sum(
+            1
+            for unit in game_state.get("characters", [])
+            if getattr(unit, "alive", False)
+            and unit.owner_id == self.owner_id
+            and getattr(unit, "faction_tag", None) == PURSUIT_FACTION
+        )
 
     def apply_disarm(self, duration):
         self.disarm_timer = max(self.disarm_timer, duration)
@@ -3571,6 +3602,10 @@ class Character:
             self.design_break_flash = 0.25
         return total
 
+    def update_vulnerable(self, dt):
+        if self.design_vulnerable_timer > 0:
+            self.design_vulnerable_timer = max(0.0, self.design_vulnerable_timer - dt)
+
     def update_break(self, dt, game_state=None):
         """156 破军剑客：破标记自然衰减（12 秒未刷新则清空）。"""
         if self.design_break_flash > 0:
@@ -4952,6 +4987,9 @@ class Character:
             and random.random() < ARACHNID_STING_CHANCE
         ):
             call_target_method(source_character, "add_poison_progress", 1.0)
+        # 157 弹药中继师：装填期受到伤害 -20%
+        if self.is_ammo_relay() and self.design_ammo_state and not is_true_damage:
+            damage *= max(0.0, 1.0 - AMMO_STANCE_REDUCTION)
         # 153 圣拳战医：圣战姿态期间受到伤害 -25%
         if self.is_battle_medic() and self.design_medic_stance and not is_true_damage:
             damage *= max(0.0, 1.0 - MEDIC_STANCE_REDUCTION)
@@ -4998,7 +5036,10 @@ class Character:
             # 150 电弧织者【电能环】：被环命中的敌人法术抗性 -20%（受伤 ×1.2）
             if self.design_arc_spell_penalty_timer > 0:
                 damage *= 1.0 + ARC_RING_SPELL_PENALTY
-            # 156 破军剑客【见血】：每层【破】使受到该角色的伤害 +4%
+            # 追击阵营【脆弱】：受到伤害 +15%
+        if self.design_vulnerable_timer > 0 and not is_true_damage:
+            damage *= 1.0 + PURSUIT_VULNERABLE_AMP
+        # 156 破军剑客【见血】：每层【破】使受到该角色的伤害 +4%
         if source_character is not None and source_character.is_breakpoint_duelist() and self.design_break_mark > 0 and not is_true_damage:
             damage *= 1.0 + self.design_break_mark * BREAK_EXPOSE_PER_STACK
         # 155 霜棺巫师【寒霜侵蚀】：每层使受到的法术伤害 +3%
@@ -7382,6 +7423,7 @@ class Character:
         self.update_snowball(dt, game_state)
         self.update_frost_coffin(dt, game_state)
         self.update_break(dt, game_state)
+        self.update_vulnerable(dt)
         self.update_ammo(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)

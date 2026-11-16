@@ -3891,9 +3891,17 @@ FACTION_DEFS = {
         "tier1": {"damage": 0.0, "reduction": 0.0, "attack_speed": 0.0, "move_speed": 0.0},
         "tier2": {"damage": 0.0, "reduction": 0.0, "attack_speed": 0.0, "move_speed": 0.0},
     },
+    # 追击：同队 ≥2 人激活，无属性加成；效果在 notify_chase_triggered 中结算
+    "追击": {
+        "tier1": {"damage": 0.0, "reduction": 0.0, "attack_speed": 0.0, "move_speed": 0.0},
+        "tier2": {"damage": 0.0, "reduction": 0.0, "attack_speed": 0.0, "move_speed": 0.0},
+    },
 }
 
 FACTION_TAGS = {
+    # 追击
+    "DesignRole156_breakpoint_duelist": "追击",
+    "DesignRole157_ammo_relay": "追击",
     # 四圣
     "DesignRole99_phoenix": "四圣",
     "DesignRole100_xuanwu": "四圣",
@@ -4292,10 +4300,11 @@ RONIN_SWALLOW_DAMAGE = 95.0
 # 157 弹药中继师（联动追击 / 支援弹 / 空中打击）
 AMMO_JOB_NAME = "DesignRole157_ammo_relay"
 AMMO_BULLETS = 5
-AMMO_DURATION = 30.0
-AMMO_CHASE_DAMAGE = 45.0
-AMMO_IDLE_TRIGGER = 6.0
+AMMO_DURATION = 20.0
+AMMO_CHASE_DAMAGE = 70.0
+AMMO_IDLE_TRIGGER = 3.0
 AMMO_ATTACK_INTERVAL = 6.0
+AMMO_STANCE_REDUCTION = 0.20
 AMMO_COLOR = (214, 178, 92)
 AMMO_COLOR_DEEP = (150, 118, 52)
 BREAKPOINT_JOB_NAME = "DesignRole156_breakpoint_duelist"
@@ -4460,7 +4469,14 @@ ARC_CURRENT_DAMAGE = 24.0
 ARC_COLOR = (110, 220, 255)
 ARC_COLOR_DEEP = (58, 140, 210)
 
-FACTION_ORDER = ["四圣", "雷神", "亡灵", "野兽", "机械", "暗影", "嫉妒", "遮断"]
+# 「追击」阵营（156 破军剑客 / 157 弹药中继师）：同队 ≥2 人激活
+PURSUIT_FACTION = "追击"
+PURSUIT_RETRIGGER_CHANCE = 0.5
+PURSUIT_HEAL = 20.0
+PURSUIT_VULNERABLE_DURATION = 2.0
+PURSUIT_VULNERABLE_AMP = 0.15
+
+FACTION_ORDER = ["四圣", "雷神", "亡灵", "野兽", "机械", "暗影", "嫉妒", "遮断", "追击"]
 
 
 # ===== 每位角色的独立 MP 上限（具体数值制）=====
