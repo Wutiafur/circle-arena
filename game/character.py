@@ -3779,10 +3779,8 @@ class Character:
 
         half = SCATTER_SPREAD_DEG * 0.5
         for index in range(SCATTER_PELLETS):
-            if SCATTER_PELLETS <= 1:
-                offset = 0.0
-            else:
-                offset = -half + (SCATTER_SPREAD_DEG * index / (SCATTER_PELLETS - 1))
+            # 在 30 度散射范围内随机散布（每颗弹丸独立取角）
+            offset = random.uniform(-half, half)
             pellet_dir = direction.rotate(offset)
             spawn_design_projectile(
                 self,
