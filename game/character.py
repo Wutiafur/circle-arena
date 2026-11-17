@@ -4289,10 +4289,12 @@ class Character:
                 self.bomber_fuse_stacks += 1
             if self.bomber_fuse_stacks > 0:
                 self.bomber_fuse_timer = 6.0
-        if self.config["mp_mode"] == "damage_dealt_flat":
-            self.gain_mp(self.config["mp_rate"], "damage_dealt")
-        elif self.config["mp_mode"] == "damage_dealt_scaled":
-            self.gain_mp(damage * self.config["mp_rate"], "damage_dealt_scaled")
+        # 55 榴弹炮手：炮台榴弹命中不提供 MP 充能
+        if "mortar_shell" not in str(damage_type):
+            if self.config["mp_mode"] == "damage_dealt_flat":
+                self.gain_mp(self.config["mp_rate"], "damage_dealt")
+            elif self.config["mp_mode"] == "damage_dealt_scaled":
+                self.gain_mp(damage * self.config["mp_rate"], "damage_dealt_scaled")
         if self.is_sunfire_blademaster():
             self.sunfire_damage_reduction_stacks = min(
                 SUNFIRE_DAMAGE_REDUCTION_STACKS,
