@@ -2013,6 +2013,27 @@ class DesignEffect:
                 lambda target: (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0),
                 lambda target: target.take_damage(self.data.get("dps", 5.0) * dt, source=self.owner, damage_type="design_spell_firetrail", game_state=game_state),
             )
+        elif self.effect_type == "hell_ring":
+            # 炼狱使者【焦土火圈】：原地不跟随，每 0.5 秒对圈内敌人造成 2% 其最大生命法术伤害
+            tick = self.data.get("tick_interval", HELLBRINGER_RING_TICK)
+            percent = self.data.get("hp_percent", HELLBRINGER_RING_HP_PERCENT)
+            self.data["tick_accumulator"] = self.data.get("tick_accumulator", 0.0) + dt
+            while self.data["tick_accumulator"] >= tick:
+                self.data["tick_accumulator"] -= tick
+
+                def ring_burn(target):
+                    target.take_damage(
+                        max(1.0, getattr(target, "max_hp", 0.0) * percent),
+                        source=self.owner,
+                        damage_type="design_spell_hellring",
+                        game_state=game_state,
+                    )
+
+                self.affect_targets(
+                    game_state,
+                    lambda target: (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0),
+                    ring_burn,
+                )
         elif self.effect_type == "construct":
             pass
         elif self.effect_type == "arcane_field":
@@ -2595,7 +2616,7 @@ class DesignEffect:
         elif self.effect_type == "meteor":
             pygame.draw.circle(overlay, (255, 180, 110, 70), (round(self.pos.x), round(self.pos.y)), round(self.radius))
             pygame.draw.circle(overlay, (255, 220, 160, 180), (round(self.pos.x), round(self.pos.y)), round(self.radius), 2)
-        elif self.effect_type in {"swamp", "gravity", "pillar", "fire_trail", "black_hole", "tiger_blood_trail"}:
+        elif self.effect_type in {"swamp", "gravity", "pillar", "fire_trail", "black_hole", "tiger_blood_trail", "hell_ring"}:
             color_map = {
                 "swamp": (112, 90, 64),
                 "gravity": (156, 118, 220),
@@ -2603,6 +2624,7 @@ class DesignEffect:
                 "fire_trail": (220, 88, 42),
                 "black_hole": (74, 64, 122),
                 "tiger_blood_trail": (210, 70, 58),
+                "hell_ring": HELLBRINGER_RING_COLOR,
             }
             color = self.data.get("color", color_map.get(self.effect_type, (180, 180, 180)))
             pygame.draw.circle(overlay, (*color, 72), (round(self.pos.x), round(self.pos.y)), round(self.radius))
@@ -5642,6 +5664,20 @@ def cast_design_skill(caster, game_state, token=None):
         burn_targets.sort(key=lambda item: item[0])
         for _, target in burn_targets[:3]:
             call_target_method(target, "apply_hell_burn", HELLBRINGER_BURN_SKILL_STACKS, HELLBRINGER_BURN_DURATION, caster)
+            # 命中处生成 3 秒固定火圈（不跟随目标移动）
+            add_design_effect(
+                game_state,
+                DesignEffect(
+                    "hell_ring",
+                    caster,
+                    pygame.Vector2(target.pos),
+                    radius=HELLBRINGER_RING_RADIUS,
+                    lifetime=HELLBRINGER_RING_LIFETIME,
+                    tick_interval=HELLBRINGER_RING_TICK,
+                    hp_percent=HELLBRINGER_RING_HP_PERCENT,
+                    color=HELLBRINGER_RING_COLOR,
+                ),
+            )
     elif token == "bullet_storm":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
