@@ -679,10 +679,15 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
                 border = team_color if selected else (60, 70, 84)
                 draw_panel(canvas, rect, fill, border_color=border, radius=8, shadow_offset=(1, 1))
                 draw_shape_icon(canvas, data.get("shape", "circle"), data.get("color", (180, 180, 180)), (rect.left + 20, rect.centery), 10)
-                label = body_font.render(truncate_text(data.get("display_name", name), body_font, rect.width - 90), True, TEXT_COLOR)
+                label = body_font.render(truncate_text(data.get("display_name", name), body_font, rect.width - 130), True, TEXT_COLOR)
                 canvas.blit(label, (rect.left + 40, rect.top + 6))
                 num = subtitle_font.render(f"#{get_role_display_number(name)} · {data.get('display_attack_tag', '')}", True, (150, 164, 180))
                 canvas.blit(num, (rect.left + 40, rect.top + 28))
+                # 定位标签（输出 / 辅助 / 坦克）跟在编号信息右侧
+                category = data.get("category") or "输出"
+                cat_color = POKEDEX_CATEGORY_COLORS.get(category, (196, 208, 224))
+                cat_surface = subtitle_font.render(category, True, cat_color)
+                canvas.blit(cat_surface, (rect.left + 40 + num.get_width() + 14, rect.top + 28))
                 if selected:
                     mark = button_font.render("✔", True, team_color)
                     canvas.blit(mark, mark.get_rect(center=(rect.right - 20, rect.centery)))
