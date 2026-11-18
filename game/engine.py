@@ -2045,8 +2045,17 @@ class DesignEffect:
             if self.timer < self.data.get("delay", 0.0):
                 return
             active_time = self.timer - self.data.get("delay", 0.0)
-            current_radius = self.data.get("start_radius", 10.0) + active_time * self.data.get("expand_speed", 120.0)
+            start_radius = self.data.get("start_radius", 10.0)
+            speed = self.data.get("expand_speed", 120.0)
+            max_radius = self.data.get("max_radius", start_radius + speed)
+            current_radius = min(max_radius, start_radius + active_time * speed)
             self.radius = current_radius
+            # 扩散到最大半径后，短暂停留一帧再消失
+            if current_radius >= max_radius - 0.5:
+                hold = self.data.get("hold_after_max", 0.0) + dt
+                self.data["hold_after_max"] = hold
+                if hold >= 0.05:
+                    self.alive = False
             def ring_hit(target):
                 target_id = id(target)
                 if target_id in self.hit_ids:
@@ -5710,11 +5719,12 @@ def cast_design_skill(caster, game_state, token=None):
                     caster.pos,
                     radius=18.0,
                     start_radius=18.0,
-                    lifetime=ACOUSTIC_WAVE_DURATION + ACOUSTIC_WAVE_DELAY * index,
+                    lifetime=ACOUSTIC_WAVE_DURATION + ACOUSTIC_WAVE_DELAY * index + 0.2,
                     delay=ACOUSTIC_WAVE_DELAY * index,
                     damage=ACOUSTIC_WAVE_DAMAGE,
                     stun=ACOUSTIC_WAVE_STUN,
                     expand_speed=(ACOUSTIC_WAVE_RADIUS - 18.0) / ACOUSTIC_WAVE_DURATION if index < 2 else (ACOUSTIC_WAVE_LAST_RADIUS - 18.0) / ACOUSTIC_WAVE_DURATION,
+                    max_radius=ACOUSTIC_WAVE_RADIUS if index < 2 else ACOUSTIC_WAVE_LAST_RADIUS,
                     thickness=14.0,
                 ),
             )

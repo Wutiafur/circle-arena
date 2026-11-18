@@ -4518,7 +4518,8 @@ class Character:
             if self.bomber_fuse_stacks > 0:
                 self.bomber_fuse_timer = 6.0
         # 55 榴弹炮手：炮台榴弹命中不提供 MP 充能
-        if "mortar_shell" not in str(damage_type):
+        # 89 音波大师：技能音环命中不提供 MP 充能
+        if "mortar_shell" not in str(damage_type) and "design_spell_sound" not in str(damage_type):
             if self.config["mp_mode"] == "damage_dealt_flat":
                 self.gain_mp(self.config["mp_rate"], "damage_dealt")
             elif self.config["mp_mode"] == "damage_dealt_scaled":
