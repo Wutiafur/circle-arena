@@ -4299,6 +4299,26 @@ RONIN_SWALLOW_DAMAGE = 95.0
 # 156 破军剑客（破标记 / 追击 / 见血）
 # 157 弹药中继师（联动追击 / 支援弹 / 空中打击）
 # 158 破片枪手（弹匣霰弹 / 碎甲 / 全弹倾泻）
+# 159 针刺游骑（100 发弹匣 / 闪身 / 针孔 / 溯伤炸弹）
+NEEDLE_JOB_NAME = "DesignRole159_needle_runner"
+NEEDLE_MAGAZINE = 100
+NEEDLE_RELOAD_TIME = 3.0
+NEEDLE_BULLET_DAMAGE = 1.0
+NEEDLE_BULLET_SPEED = 900.0
+NEEDLE_MP_PER_BULLETS = 5
+NEEDLE_DODGE_COOLDOWN = 2.0
+NEEDLE_DODGE_DISTANCE = 130.0
+NEEDLE_DODGE_INVULN = 0.25
+NEEDLE_PINHOLE_HITS = 10
+NEEDLE_PINHOLE_MAX = 5
+NEEDLE_PINHOLE_DURATION = 6.0
+NEEDLE_PINHOLE_AMP = 0.04
+NEEDLE_BOMB_DELAY = 5.0
+NEEDLE_BOMB_RADIUS = 60.0
+NEEDLE_BOMB_BASE = 150.0
+NEEDLE_BOMB_RECORD_RATIO = 0.6
+NEEDLE_COLOR = (206, 240, 244)
+NEEDLE_COLOR_DEEP = (120, 176, 190)
 SCATTER_JOB_NAME = "DesignRole158_scattergunner"
 SCATTER_SHELLS = 8
 SCATTER_PELLETS = 12
@@ -4531,6 +4551,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole131_bastion": 90.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
+    # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
+    "DesignRole159_needle_runner": 20.0,
 }
 
 

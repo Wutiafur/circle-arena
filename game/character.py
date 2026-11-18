@@ -596,6 +596,17 @@ class Character:
         self.design_scatter_blast_left = 0
         self.design_scatter_blast_timer = 0.0
         self.design_scatter_flash = 0.0
+        # 159 针刺游骑：弹匣 / 闪身 / 针孔 / 溯伤炸弹
+        self.design_needle_mag = NEEDLE_MAGAZINE
+        self.design_needle_reload = 0.0
+        self.design_needle_bullet_count = 0
+        self.design_needle_dodge_cd = 0.0
+        self.design_needle_invuln = 0.0
+        self.design_needle_hit_counts = {}
+        self.design_needle_bombs = []
+        self.design_needle_flash = 0.0
+        self.design_needle_pinhole = 0
+        self.design_needle_pinhole_timer = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -3616,6 +3627,12 @@ class Character:
         if self.design_vulnerable_timer > 0:
             self.design_vulnerable_timer = max(0.0, self.design_vulnerable_timer - dt)
 
+    def update_needle_pinhole(self, dt):
+        if self.design_needle_pinhole_timer > 0:
+            self.design_needle_pinhole_timer = max(0.0, self.design_needle_pinhole_timer - dt)
+            if self.design_needle_pinhole_timer == 0:
+                self.design_needle_pinhole = 0
+
     def update_break(self, dt, game_state=None):
         """156 破军剑客：破标记自然衰减（12 秒未刷新则清空）。"""
         if self.design_break_flash > 0:
@@ -3832,6 +3849,122 @@ class Character:
         self.design_scatter_blast_timer = SCATTER_BLAST_INTERVAL
         if self.design_scatter_blast_left <= 0:
             self.scatter_begin_reload(SCATTER_BLAST_RELOAD)
+
+    def is_needle_runner(self):
+        return self.job_name == NEEDLE_JOB_NAME
+
+    def needle_can_fire(self):
+        return self.is_needle_runner() and self.design_needle_reload <= 0 and self.design_needle_mag > 0
+
+    def needle_begin_reload(self):
+        self.design_needle_reload = NEEDLE_RELOAD_TIME
+        self.design_needle_mag = 0
+
+    def needle_register_bullet(self):
+        """每打出 1 发：累加每 5 发 1 点 MP。"""
+        self.design_needle_bullet_count += 1
+        if self.design_needle_bullet_count % NEEDLE_MP_PER_BULLETS == 0:
+            self.gain_mp(1.0, "needle_bullets")
+
+    def needle_register_hit(self, target, game_state=None):
+        """【针孔】：同一目标累计 10 发叠 1 层。"""
+        if target is None or not getattr(target, "alive", False):
+            return
+        if not hasattr(target, "design_needle_pinhole"):
+            return
+        key = id(target)
+        self.design_needle_hit_counts[key] = int(self.design_needle_hit_counts.get(key, 0)) + 1
+        if self.design_needle_hit_counts[key] >= NEEDLE_PINHOLE_HITS:
+            self.design_needle_hit_counts[key] -= NEEDLE_PINHOLE_HITS
+            target.design_needle_pinhole = min(NEEDLE_PINHOLE_MAX, int(target.design_needle_pinhole) + 1)
+            target.design_needle_pinhole_timer = NEEDLE_PINHOLE_DURATION
+            if game_state is not None:
+                spawn_attack_impact(game_state, target.pos, NEEDLE_COLOR, radius=14, thickness=2, burst_count=8)
+
+    def needle_try_dodge(self, source_pos=None):
+        """【闪身】：冷却好了就完全闪避该次伤害并位移。"""
+        if not self.is_needle_runner() or self.design_needle_dodge_cd > 0:
+            return False
+        self.design_needle_dodge_cd = NEEDLE_DODGE_COOLDOWN
+        self.design_needle_invuln = max(self.design_needle_invuln, NEEDLE_DODGE_INVULN)
+        direction = None
+        if source_pos is not None:
+            delta = pygame.Vector2(self.pos) - pygame.Vector2(source_pos)
+            if delta.length_squared() > 1e-6:
+                direction = delta.normalize()
+        if direction is None:
+            direction = random_unit_vector()
+        target_pos = pygame.Vector2(self.pos) + direction * NEEDLE_DODGE_DISTANCE
+        target_pos.x = clamp(target_pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+        target_pos.y = clamp(target_pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+        self.pos = target_pos
+        self.design_needle_flash = 0.25
+        return True
+
+    def needle_place_bomb(self, target):
+        """【溯伤炸弹】：挂在目标身上 5 秒后必爆。"""
+        if target is None or not getattr(target, "alive", False):
+            return False
+        self.design_needle_bombs.append(
+            {
+                "target_id": id(target),
+                "target": target,
+                "timer": NEEDLE_BOMB_DELAY,
+                "recorded": 0.0,
+            }
+        )
+        return True
+
+    def update_needle(self, dt, game_state=None):
+        """159 针刺游骑：装填 / 闪身冷却 / 无敌 / 炸弹计时与爆炸。"""
+        if self.design_needle_flash > 0:
+            self.design_needle_flash = max(0.0, self.design_needle_flash - dt)
+        if self.design_needle_dodge_cd > 0:
+            self.design_needle_dodge_cd = max(0.0, self.design_needle_dodge_cd - dt)
+        if self.design_needle_invuln > 0:
+            self.design_needle_invuln = max(0.0, self.design_needle_invuln - dt)
+        if self.design_needle_reload > 0:
+            self.design_needle_reload = max(0.0, self.design_needle_reload - dt)
+            if self.design_needle_reload == 0:
+                self.design_needle_mag = NEEDLE_MAGAZINE
+        if self.design_needle_bombs:
+            exploded = []
+            for bomb in self.design_needle_bombs:
+                bomb["timer"] -= dt
+                if bomb["timer"] > 0:
+                    continue
+                target = bomb["target"]
+                anchor = None
+                if target is not None and getattr(target, "alive", False):
+                    anchor = pygame.Vector2(target.pos)
+                elif target is not None:
+                    anchor = pygame.Vector2(target.pos)
+                if anchor is None:
+                    exploded.append(bomb)
+                    continue
+                amount = NEEDLE_BOMB_BASE + bomb["recorded"] * NEEDLE_BOMB_RECORD_RATIO
+                if game_state is not None:
+                    spawn_attack_impact(game_state, anchor, NEEDLE_COLOR, radius=NEEDLE_BOMB_RADIUS, thickness=5, burst_count=26)
+                    game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.18)
+                    game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 6.0)
+                    for unit in get_targetables(game_state):
+                        if not unit.alive or unit.owner_id == self.owner_id:
+                            continue
+                        if (unit.pos - anchor).length() > NEEDLE_BOMB_RADIUS + getattr(unit, "radius", 0.0):
+                            continue
+                        unit.take_damage(amount, source=self, damage_type="design_spell_needle_bomb", game_state=game_state)
+                exploded.append(bomb)
+            for bomb in exploded:
+                if bomb in self.design_needle_bombs:
+                    self.design_needle_bombs.remove(bomb)
+
+    def needle_record_damage(self, target, amount):
+        """把目标受到的伤害记入挂在它身上的炸弹。"""
+        if not self.design_needle_bombs or amount <= 0:
+            return
+        for bomb in self.design_needle_bombs:
+            if bomb["target_id"] == id(target):
+                bomb["recorded"] += amount
 
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
@@ -5104,6 +5237,16 @@ class Character:
         # 157 弹药中继师：装填期受到伤害 -20%
         if self.is_ammo_relay() and self.design_ammo_state and not is_true_damage:
             damage *= max(0.0, 1.0 - AMMO_STANCE_REDUCTION)
+        # 159 针刺游骑【闪身】：冷却就绪时完全闪避该次伤害并位移
+        if self.is_needle_runner() and damage > 0:
+            source_pos = source_character.pos if source_character is not None else None
+            if self.needle_try_dodge(source_pos):
+                if game_state is not None:
+                    spawn_attack_impact(game_state, self.pos, NEEDLE_COLOR, radius=16, thickness=2, burst_count=8)
+                return 0.0
+        # 159 针刺游骑：闪身后的短暂无敌
+        if self.design_needle_invuln > 0 and not is_true_damage:
+            return 0.0
         # 153 圣拳战医：圣战姿态期间受到伤害 -25%
         if self.is_battle_medic() and self.design_medic_stance and not is_true_damage:
             damage *= max(0.0, 1.0 - MEDIC_STANCE_REDUCTION)
@@ -5153,6 +5296,9 @@ class Character:
             # 追击阵营【脆弱】：受到伤害 +15%
         if self.design_vulnerable_timer > 0 and not is_true_damage:
             damage *= 1.0 + PURSUIT_VULNERABLE_AMP
+        # 159 针刺游骑【针孔】：每层使受到的所有伤害 +4%
+        if self.design_needle_pinhole > 0 and not is_true_damage:
+            damage *= 1.0 + self.design_needle_pinhole * NEEDLE_PINHOLE_AMP
         # 158 破片枪手【碎甲】：单次霰弹多枚命中后受到伤害提升（上限 +20%）
         if self.design_scatter_break_timer > 0 and self.design_scatter_break_amp > 0 and not is_true_damage:
             damage *= 1.0 + self.design_scatter_break_amp
@@ -5350,6 +5496,11 @@ class Character:
         pre_damage_hp = self.hp
         actual_damage_taken = damage
         self.damageTaken += damage
+        # 159 针刺游骑【溯伤炸弹】：把本次伤害记入挂在该目标身上的炸弹
+        if game_state is not None and damage > 0:
+            for unit in game_state.get("characters", []):
+                if getattr(unit, "alive", False) and getattr(unit, "is_needle_runner", None) is not None and unit.is_needle_runner():
+                    unit.needle_record_damage(self, damage)
         if self.design_corrupted_blood > 0:
             hp_absorb = min(damage, self.hp)
             self.hp -= hp_absorb
@@ -7541,8 +7692,10 @@ class Character:
         self.update_frost_coffin(dt, game_state)
         self.update_break(dt, game_state)
         self.update_vulnerable(dt)
+        self.update_needle_pinhole(dt)
         self.update_ammo(dt, game_state)
         self.update_scattergun(dt, game_state)
+        self.update_needle(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:

@@ -31,6 +31,7 @@ VISUAL_SHAPE_MAP = {
     "裂纹十字": "crack_cross",
     "弹匣": "ammo_clip",
     "广口枪管": "wide_muzzle",
+    "针管": "needle_tube",
     "电弧星环": "arc_coil",
     "锐棱状": "triangle",
     "长弧状": "slim_diamond",
@@ -116,6 +117,7 @@ COLOR_MAP = {
     "熔金橙": (240, 176, 96),
     "铜金": (214, 178, 92),
     "铅灰蓝": (150, 166, 190),
+    "银白青": (206, 240, 244),
     "电光青": (110, 220, 255),
     "银蓝色": (156, 192, 220),
     "浅灰色": (206, 212, 220),
@@ -384,6 +386,15 @@ ROLE_CONFIG_OVERRIDES = {
         "attack_type": "ranged",
         "attack_range": 260.0,
         "shape": "wide_muzzle",
+    },
+    159: {
+        "skill_token": "needle_bomb",
+        "basic_damage_kind": "physical",
+        "mp_mode": "attack_count",
+        "mp_rate": 0.0,
+        "attack_type": "ranged",
+        "attack_range": 240.0,
+        "shape": "needle_tube",
     },
 }
 

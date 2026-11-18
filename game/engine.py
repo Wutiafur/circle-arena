@@ -3711,6 +3711,42 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 159:
+        # 159 针刺游骑【针刺弹】：单发 1 伤害，弹匣 100 发，打空换弹 3 秒
+        if attacker.design_needle_reload > 0:
+            attacker.attack_cooldown = max(0.05, attacker.design_needle_reload)
+            return
+        if attacker.design_needle_mag <= 0:
+            attacker.needle_begin_reload()
+            attacker.attack_cooldown = attacker.design_needle_reload
+            return
+        direction = target.pos - attacker.pos
+        if direction.length_squared() <= 1e-6:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        attacker.design_needle_mag -= 1
+        attacker.needle_register_bullet()
+
+        def _needle_on_hit(projectile, hit_target, dealt, hit_game_state):
+            if dealt > 0 and isinstance(hit_target, Character):
+                attacker.needle_register_hit(hit_target, hit_game_state)
+
+        spawn_design_projectile(
+            attacker,
+            game_state,
+            direction,
+            NEEDLE_BULLET_DAMAGE,
+            "design_physical_needle",
+            NEEDLE_COLOR,
+            speed=NEEDLE_BULLET_SPEED,
+            max_range=attacker.get_current_attack_range(),
+            on_hit=_needle_on_hit,
+        )
+        if attacker.design_needle_mag <= 0:
+            attacker.needle_begin_reload()
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 158:
         # 158 破片枪手【霰弹】：消耗 1 发子弹射出 12 枚扇形弹丸；空匣 / 装填中无法射击
         if attacker.design_scatter_reload > 0:
@@ -5286,6 +5322,14 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "needle_bomb":
+        # 159 针刺游骑【溯伤炸弹】：向最近敌人投置炸弹，5 秒后必爆
+        target = select_nearest_enemy(caster, game_state["characters"])
+        if target is None:
+            return False
+        if not caster.needle_place_bomb(target):
+            return False
+        spawn_attack_impact(game_state, target.pos, NEEDLE_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "scattergunner_blast":
         # 158 破片枪手【全弹倾泻】：打光弹匣剩余子弹，每发弹丸伤害 ×2，之后 8 秒装填
         if caster.design_scatter_reload > 0 or caster.design_scatter_shells <= 0:

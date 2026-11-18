@@ -579,6 +579,31 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         shell = pygame.Rect(0, 0, radius * 0.22, radius * 0.44)
         shell.center = (center[0] - radius * 0.72, center[1] + radius * 0.66)
         pygame.draw.rect(surface, (214, 178, 92), shell, border_radius=1)
+    elif shape == "needle_tube":
+        # 159 针刺游骑：针管（细长针管 + 针孔点阵 + 青色余光）
+        deep = tuple(max(30, int(channel * 0.55)) for channel in color)
+        tube = pygame.Rect(0, 0, radius * 0.62, radius * 1.72)
+        tube.center = (center[0] - int(radius * 0.24), center[1])
+        pygame.draw.rect(surface, color, tube, border_radius=max(1, int(radius * 0.10)))
+        pygame.draw.rect(surface, deep, tube, max(1, int(radius * 0.07)), border_radius=max(1, int(radius * 0.10)))
+        # 针尖
+        pygame.draw.polygon(
+            surface,
+            (244, 252, 255),
+            [
+                (center[0] + radius * 0.08, center[1] - radius * 0.16),
+                (center[0] + radius * 1.10, center[1]),
+                (center[0] + radius * 0.08, center[1] + radius * 0.16),
+            ],
+        )
+        # 针孔点阵
+        for row in range(3):
+            for col in range(2):
+                px = center[0] - radius * 0.40 + col * int(radius * 0.32)
+                py = center[1] - radius * 0.52 + row * int(radius * 0.44)
+                pygame.draw.circle(surface, NEEDLE_COLOR_DEEP, (int(px), int(py)), max(1, int(radius * 0.07)))
+        # 青色余光
+        pygame.draw.circle(surface, NEEDLE_COLOR, center, round(radius * 1.06), 1)
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center
