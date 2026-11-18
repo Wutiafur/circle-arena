@@ -865,6 +865,7 @@ class Projectile:
         visual_shape="circle",
         on_hit=None,
         spell_trail=False,
+        visual_radius=None,
     ):
         self.pos = pygame.Vector2(pos)
         self.vel = pygame.Vector2(vel)
@@ -877,6 +878,7 @@ class Projectile:
         self.slow_amount = slow_amount
         self.slow_duration = slow_duration
         self.radius = radius
+        self.visual_radius = PROJECTILE_RADIUS if visual_radius is None else float(visual_radius)
         self.stun_duration = stun_duration
         self.homing_strength = homing_strength
         self.homing_target_id = homing_target_id
@@ -1037,10 +1039,11 @@ class Projectile:
 
     def draw(self, surface):
         center = (round(self.pos.x), round(self.pos.y))
+        draw_radius = getattr(self, "visual_radius", self.radius)
         trail_alpha = int(200 * clamp(self.lifetime / PROJECTILE_LIFETIME, 0.0, 1.0))
         trail_color = (*shade_color(self.color, 0.5), max(50, trail_alpha // 2))
         body_color = (*self.color, trail_alpha)
-        pad = max(18, self.radius * 5)
+        pad = max(18, draw_radius * 5)
         if self.prev_pos.distance_squared_to(self.pos) > 0:
             min_x = int(min(self.prev_pos.x, self.pos.x) - pad)
             min_y = int(min(self.prev_pos.y, self.pos.y) - pad)
@@ -1056,7 +1059,7 @@ class Projectile:
         if self.prev_pos.distance_squared_to(self.pos) > 0:
             prev_local = (round(self.prev_pos.x - min_x), round(self.prev_pos.y - min_y))
             if self.trail_style == "flame":
-                flame_layers = ((max(2, self.radius * 3), 0.45, 0.10), (max(1, self.radius * 2), 0.72, 0.24), (1, 1.0, 0.5))
+                flame_layers = ((max(2, draw_radius * 3), 0.45, 0.10), (max(1, draw_radius * 2), 0.72, 0.24), (1, 1.0, 0.5))
                 for width, alpha_mul, white_mix in flame_layers:
                     pygame.draw.line(
                         overlay,
@@ -1071,14 +1074,14 @@ class Projectile:
                     (*mix_color(self.color, (255, 255, 255), 0.85), int(trail_alpha * 0.55)),
                     prev_local,
                     center_local,
-                    max(2, self.radius * 2),
+                    max(2, draw_radius * 2),
                 )
                 pygame.draw.line(
                     overlay,
                     (*mix_color(self.color, (255, 255, 255), 0.95), trail_alpha),
                     prev_local,
                     center_local,
-                    max(1, self.radius),
+                    max(1, draw_radius),
                 )
             else:
                 pygame.draw.line(
@@ -1086,18 +1089,18 @@ class Projectile:
                     trail_color,
                     prev_local,
                     center_local,
-                    max(2, self.radius * 2),
+                    max(2, draw_radius * 2),
                 )
                 pygame.draw.line(
                     overlay,
                     (*mix_color(self.color, (255, 255, 255), 0.3), max(72, trail_alpha)),
                     prev_local,
                     center_local,
-                    max(1, self.radius),
+                    max(1, draw_radius),
                 )
-            pygame.draw.circle(overlay, (*mix_color(self.color, (255, 255, 255), 0.45), max(80, trail_alpha)), center_local, self.radius + 3)
+            pygame.draw.circle(overlay, (*mix_color(self.color, (255, 255, 255), 0.45), max(80, trail_alpha)), center_local, draw_radius + 3)
         if self.visual_shape == "crescent":
-            blade_radius = max(6, self.radius + 3)
+            blade_radius = max(6, draw_radius + 3)
             blade_size = blade_radius * 4
             blade_surface = pygame.Surface((blade_size, blade_size), pygame.SRCALPHA)
             blade_center = (blade_size // 2, blade_size // 2)
@@ -1113,9 +1116,9 @@ class Projectile:
             if body_shape == "circle" and self.source_kind in {"basic", "weapon_staff"}:
                 body_shape = "diamond"
             if body_shape == "circle":
-                pygame.draw.circle(overlay, body_color, center_local, self.radius)
+                pygame.draw.circle(overlay, body_color, center_local, draw_radius)
             else:
-                draw_shape_icon(overlay, body_shape, self.color, center_local, max(4, self.radius + 1), outline=False)
+                draw_shape_icon(overlay, body_shape, self.color, center_local, max(4, draw_radius + 1), outline=False)
         surface.blit(overlay, (min_x, min_y))
 
 
@@ -3049,6 +3052,7 @@ def spawn_design_projectile(
     explosion_damage=None,
     explosion_damage_type=None,
     explosion_mp_per_hit=0.0,
+    visual_radius=None,
 ):
     if direction.length_squared() == 0:
         direction = random_unit_vector()
@@ -3073,6 +3077,7 @@ def spawn_design_projectile(
             explosion_damage=explosion_damage,
             explosion_damage_type=explosion_damage_type or damage_type,
             explosion_mp_per_hit=explosion_mp_per_hit,
+            visual_radius=visual_radius,
             spell_trail=damage_type.startswith("design_spell_"),
         )
     )
@@ -3741,6 +3746,7 @@ def fire_design_basic_attack(attacker, target, game_state):
             speed=NEEDLE_BULLET_SPEED,
             max_range=attacker.get_current_attack_range(),
             on_hit=_needle_on_hit,
+            visual_radius=NEEDLE_BULLET_VISUAL_RADIUS,
         )
         if attacker.design_needle_mag <= 0:
             attacker.needle_begin_reload()

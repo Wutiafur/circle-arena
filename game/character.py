@@ -3881,19 +3881,56 @@ class Character:
             if game_state is not None:
                 spawn_attack_impact(game_state, target.pos, NEEDLE_COLOR, radius=14, thickness=2, burst_count=8)
 
-    def needle_try_dodge(self, source_pos=None):
+    def needle_dodge_direction(self, game_state=None, source_pos=None):
+        """闪身方向：默认远离最近敌人；靠墙时改为远离墙体。"""
+        pos = pygame.Vector2(self.pos)
+        enemy_dir = None
+        if game_state is not None:
+            enemies = [
+                unit
+                for unit in game_state.get("characters", [])
+                if getattr(unit, "alive", False) and unit.owner_id != self.owner_id and isinstance(unit, Character)
+            ]
+            if enemies:
+                nearest = min(enemies, key=lambda unit: (unit.pos - pos).length_squared())
+                delta = pos - nearest.pos
+                if delta.length_squared() > 1e-6:
+                    enemy_dir = delta.normalize()
+        if enemy_dir is None and source_pos is not None:
+            delta = pos - pygame.Vector2(source_pos)
+            if delta.length_squared() > 1e-6:
+                enemy_dir = delta.normalize()
+        # 靠墙判定：离最近墙面小于闪避距离 + 体型时，改为远离该墙面
+        margins = {
+            "left": pos.x - ARENA_RECT.left,
+            "right": ARENA_RECT.right - pos.x,
+            "top": pos.y - ARENA_RECT.top,
+            "bottom": ARENA_RECT.bottom - pos.y,
+        }
+        wall = min(margins, key=margins.get)
+        if margins[wall] < NEEDLE_DODGE_DISTANCE + self.radius:
+            wall_dir = {
+                "left": pygame.Vector2(1.0, 0.0),
+                "right": pygame.Vector2(-1.0, 0.0),
+                "top": pygame.Vector2(0.0, 1.0),
+                "bottom": pygame.Vector2(0.0, -1.0),
+            }[wall]
+            if enemy_dir is not None:
+                blended = wall_dir * 0.8 + enemy_dir * 0.2
+                if blended.length_squared() > 1e-6:
+                    return blended.normalize()
+            return wall_dir
+        if enemy_dir is not None:
+            return enemy_dir
+        return random_unit_vector()
+
+    def needle_try_dodge(self, source_pos=None, game_state=None):
         """【闪身】：冷却好了就完全闪避该次伤害并位移。"""
         if not self.is_needle_runner() or self.design_needle_dodge_cd > 0:
             return False
         self.design_needle_dodge_cd = NEEDLE_DODGE_COOLDOWN
         self.design_needle_invuln = max(self.design_needle_invuln, NEEDLE_DODGE_INVULN)
-        direction = None
-        if source_pos is not None:
-            delta = pygame.Vector2(self.pos) - pygame.Vector2(source_pos)
-            if delta.length_squared() > 1e-6:
-                direction = delta.normalize()
-        if direction is None:
-            direction = random_unit_vector()
+        direction = self.needle_dodge_direction(game_state, source_pos)
         target_pos = pygame.Vector2(self.pos) + direction * NEEDLE_DODGE_DISTANCE
         target_pos.x = clamp(target_pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
         target_pos.y = clamp(target_pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
@@ -5240,7 +5277,7 @@ class Character:
         # 159 针刺游骑【闪身】：冷却就绪时完全闪避该次伤害并位移
         if self.is_needle_runner() and damage > 0:
             source_pos = source_character.pos if source_character is not None else None
-            if self.needle_try_dodge(source_pos):
+            if self.needle_try_dodge(source_pos, game_state):
                 if game_state is not None:
                     spawn_attack_impact(game_state, self.pos, NEEDLE_COLOR, radius=16, thickness=2, burst_count=8)
                 return 0.0
