@@ -360,21 +360,24 @@ def draw_pokedex(screen, title_font, subtitle_font, body_font, button_font, sele
         draw_shape_icon(screen, localized["shape"], localized["color"], (item_rect.left + 34, item_rect.centery), 8, True)
         if num is not None:
             num_surface = body_font.render(f"#{num:02d}", True, (140, 152, 168))
-            screen.blit(num_surface, (item_rect.left + 48, item_rect.centery - num_surface.get_height() // 2 + 1))
-        name_text = body_font.render(localized["display_name"], True, TEXT_COLOR)
-        screen.blit(name_text, (item_rect.left + 90, item_rect.centery - name_text.get_height() // 2))
-        tag = get_role_attack_tag(name, localized)
-        tag_color = (196, 208, 224)
-        if tag.endswith("混"):
-            tag_color = (255, 214, 120)
-        elif tag.endswith("法"):
-            tag_color = (255, 150, 220)
-        elif tag.endswith("物"):
-            tag_color = (255, 130, 130)
-        elif tag.endswith("真"):
-            tag_color = (240, 240, 240)
-        tag_surface = body_font.render(tag, True, tag_color)
-        screen.blit(tag_surface, tag_surface.get_rect(right=item_rect.right - 10, centery=item_rect.centery))
+            screen.blit(num_surface, (item_rect.left + 46, item_rect.centery - num_surface.get_height() // 2 + 1))
+        # 定位标签固定最右
+        category = localized.get("category") or "输出"
+        cat_color = POKEDEX_CATEGORY_COLORS.get(category, (196, 208, 224))
+        cat_surface = subtitle_font.render(category, True, cat_color)
+        cat_rect = cat_surface.get_rect(right=item_rect.right - 10, centery=item_rect.centery)
+        screen.blit(cat_surface, cat_rect)
+        # 名字：在「编号之后 ~ 定位标签之前」的宽度内自动截断（超长以省略号收尾）
+        name_left = item_rect.left + (92 if num is not None else 56)
+        name_limit = cat_rect.left - 6
+        avail = max(24, name_limit - name_left)
+        display_name = localized["display_name"]
+        if body_font.size(display_name)[0] > avail:
+            display_name = display_name + "…"
+            while len(display_name) > 1 and body_font.size(display_name)[0] > avail:
+                display_name = display_name[:-2] + "…"
+        name_text = body_font.render(display_name, True, TEXT_COLOR)
+        screen.blit(name_text, (name_left, item_rect.centery - name_text.get_height() // 2))
         y += row_h
 
     screen.set_clip(previous_clip)

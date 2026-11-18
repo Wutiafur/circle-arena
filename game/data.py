@@ -3579,6 +3579,7 @@ def get_pokedex_data(key):
         **data,
         "job_name": key,
         "display_name": localized.get("name", data["name"]),
+        "category": get_pokedex_category(key),
         "display_mp_charge_style": "{}（{}）".format(
             localized.get("mp_charge_style", data["mp_charge_style"]), format_mp_charge_concrete(key)
         ),
@@ -3729,6 +3730,44 @@ def get_role_display_number(job_name):
     return None
 
 
+# ===== 图鉴定位分类 =====
+POKEDEX_CATEGORY_TANK = [
+    "Knight", "Behemoth", "Mech Armor", "Smasher", "Shield Guard", "Gladiator", "Dark Knight",
+    "DesignRole47_role", "DesignRole52_gravekeeper", "DesignRole60_golem", "DesignRole69_ironclad",
+    "DesignRole87_frost_giant", "DesignRole92_soul_arbiter", "DesignRole96_sea_sage",
+    "DesignRole100_xuanwu", "DesignRole102_azure_dragon", "DesignRole124_loyalguard",
+    "DesignRole131_bastion", "DesignRole136_blood_colossus", "DesignRole137_iron_vow",
+    "DesignRole146_oathwarden", "DesignRole152_rampart_breaker", "DesignRole160_leywarden",
+]
+POKEDEX_CATEGORY_SUPPORT = [
+    "Paladin", "Druid", "DesignRole56_oracle", "DesignRole89_acoustician",
+    "DesignRole104_ghost_priest", "DesignRole112_bannerbearer", "DesignRole113_soul_alchemist",
+    "DesignRole114_squad_commander", "DesignRole118_tide_sprite", "DesignRole122_zashiki",
+    "DesignRole123_envy_priest", "DesignRole126_envy_prelate", "DesignRole128_lightweaver",
+    "DesignRole129_hammerman", "DesignRole134_dawn_acolyte", "DesignRole135_ripple_miko",
+    "DesignRole143_undying_rites", "DesignRole147_hymnweaver", "DesignRole149_resonance_chanter",
+    "DesignRole153_battle_medic", "DesignRole157_ammo_relay",
+]
+POKEDEX_CATEGORY_ORDER = ["输出", "辅助", "坦克"]
+POKEDEX_CATEGORY_COLORS = {
+    "输出": (255, 138, 118),
+    "辅助": (126, 222, 186),
+    "坦克": (150, 182, 255),
+}
+POKEDEX_CATEGORY = {}
+for _job in CHARACTER_DATA.keys():
+    if _job in POKEDEX_CATEGORY_TANK:
+        POKEDEX_CATEGORY[_job] = "坦克"
+    elif _job in POKEDEX_CATEGORY_SUPPORT:
+        POKEDEX_CATEGORY[_job] = "辅助"
+    else:
+        POKEDEX_CATEGORY[_job] = "输出"
+
+
+def get_pokedex_category(job_name):
+    return POKEDEX_CATEGORY.get(job_name, "输出")
+
+
 def get_pokedex_ordered_names():
     def sort_key(name):
         num = get_role_display_number(name)
@@ -3798,15 +3837,18 @@ def filter_pokedex_names(ordered_names, query):
 
 
 def pokedex_layout_entries(filtered_names):
+    """按定位（输出 / 辅助 / 坦克）分组，组内保持原有顺序。"""
     entries = []
-    prev_group = None
+    buckets = {category: [] for category in POKEDEX_CATEGORY_ORDER}
     for name in filtered_names:
-        num = get_role_display_number(name)
-        group = "design" if num is not None and num > 40 else "base"
-        if group != prev_group:
-            entries.append(("header", "基础英雄" if group == "base" else "设计角色"))
-            prev_group = group
-        entries.append(("row", name))
+        buckets.setdefault(get_pokedex_category(name), []).append(name)
+    for category in POKEDEX_CATEGORY_ORDER:
+        names = buckets.get(category) or []
+        if not names:
+            continue
+        entries.append(("header", "%s（%d）" % (category, len(names))))
+        for name in names:
+            entries.append(("row", name))
     return entries
 def build_win_rate_rows(body_font, stats):
     rows = []

@@ -78,10 +78,13 @@ def pokedex_loop(screen, clock, title_font, subtitle_font, body_font, button_fon
     stats = load_win_rate_stats()
     search_query = ""
     filtered = filter_pokedex_names(ordered_names, search_query)
+    first_rows = [value for kind, value in pokedex_layout_entries(filtered) if kind == "row"]
     if _POKEDEX_LAST_SELECTED in filtered:
         selected_name = _POKEDEX_LAST_SELECTED
+    elif first_rows:
+        selected_name = first_rows[0]
     else:
-        selected_name = filtered[0] if filtered else ordered_names[0]
+        selected_name = ordered_names[0]
     list_scroll_offset = 0
     detail_scroll_offset = 0
     list_dragging = False

@@ -704,6 +704,7 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
     stats_start_y = 246 + (28 + form_lines_total * desc_spacing if form_block else 0)
 
     details = [
+        ("定位", data.get("category", "输出")),
         (POKEDEX_UI_TEXT["labels"]["max_hp"], str(data["max_hp"])),
         (POKEDEX_UI_TEXT["labels"]["move_speed"], str(int(data["move_speed"]))),
         (POKEDEX_UI_TEXT["labels"]["attack_type"], data["display_attack_type"]),
