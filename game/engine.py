@@ -1039,7 +1039,7 @@ class Projectile:
 
     def draw(self, surface):
         center = (round(self.pos.x), round(self.pos.y))
-        draw_radius = getattr(self, "visual_radius", self.radius)
+        draw_radius = int(max(1, round(getattr(self, "visual_radius", self.radius))))
         trail_alpha = int(200 * clamp(self.lifetime / PROJECTILE_LIFETIME, 0.0, 1.0))
         trail_color = (*shade_color(self.color, 0.5), max(50, trail_alpha // 2))
         body_color = (*self.color, trail_alpha)
