@@ -604,6 +604,42 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
                 pygame.draw.circle(surface, NEEDLE_COLOR_DEEP, (int(px), int(py)), max(1, int(radius * 0.07)))
         # 青色余光
         pygame.draw.circle(surface, NEEDLE_COLOR, center, round(radius * 1.06), 1)
+    elif shape == "stone_stele":
+        # 160 地脉守望：磐岩方碑（方碑 + 环形地裂纹 + 顶部岩晶）
+        deep = tuple(max(30, int(channel * 0.55)) for channel in color)
+        body = pygame.Rect(0, 0, radius * 1.34, radius * 1.86)
+        body.center = center
+        pygame.draw.rect(surface, color, body, border_radius=max(2, int(radius * 0.12)))
+        pygame.draw.rect(surface, deep, body, max(1, int(radius * 0.09)), border_radius=max(2, int(radius * 0.12)))
+        # 环形地裂纹
+        pygame.draw.arc(
+            surface,
+            LEY_COLOR_DEEP,
+            pygame.Rect(0, 0, radius * 2.3, radius * 0.9),
+            0.15,
+            math.pi - 0.15,
+            max(1, int(radius * 0.10)),
+        )
+        # 方碑铭文
+        for row in range(3):
+            y = center[1] - radius * 0.44 + row * int(radius * 0.40)
+            pygame.draw.line(
+                surface,
+                LEY_COLOR_DEEP,
+                (center[0] - radius * 0.34, y),
+                (center[0] + radius * 0.34, y),
+                max(1, int(radius * 0.07)),
+            )
+        # 顶部岩晶
+        pygame.draw.polygon(
+            surface,
+            (232, 208, 168),
+            [
+                (center[0], center[1] - radius * 1.34),
+                (center[0] - radius * 0.30, center[1] - radius * 0.86),
+                (center[0] + radius * 0.30, center[1] - radius * 0.86),
+            ],
+        )
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center

@@ -5328,6 +5328,20 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "earth_sunder":
+        # 160 地脉守望【大地崩裂】：半径 150 造成伤害并眩晕 1 秒，获得 6 秒【地脉引动】
+        for unit in get_targetables(game_state):
+            if not unit.alive or unit.owner_id == caster.owner_id:
+                continue
+            if (unit.pos - caster.pos).length() > LEY_SUNDER_RADIUS + getattr(unit, "radius", 0.0):
+                continue
+            unit.take_damage(LEY_SUNDER_DAMAGE, source=caster, damage_type="design_physical_ley_sunder", game_state=game_state)
+            if hasattr(unit, "apply_stun"):
+                unit.apply_stun(LEY_SUNDER_STUN)
+        caster.design_ley_empower = LEY_EMPOWER_DURATION
+        spawn_attack_impact(game_state, caster.pos, LEY_COLOR, radius=LEY_SUNDER_RADIUS, thickness=6, burst_count=28)
+        game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.2)
+        game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 7.0)
     elif token == "needle_bomb":
         # 159 针刺游骑【溯伤炸弹】：向最近敌人投置炸弹，5 秒后必爆
         target = select_nearest_enemy(caster, game_state["characters"])

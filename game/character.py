@@ -607,6 +607,10 @@ class Character:
         self.design_needle_flash = 0.0
         self.design_needle_pinhole = 0
         self.design_needle_pinhole_timer = 0.0
+        # 160 地脉守望：震荡计时 / 引动
+        self.design_ley_quake_timer = LEY_QUAKE_INTERVAL
+        self.design_ley_empower = 0.0
+        self.design_ley_flash = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -4003,6 +4007,60 @@ class Character:
             if bomb["target_id"] == id(target):
                 bomb["recorded"] += amount
 
+    def is_leywarden(self):
+        return self.job_name == LEY_JOB_NAME
+
+    def ley_shield_cap(self):
+        return self.max_hp * LEY_SHIELD_CAP_RATIO
+
+    def ley_armor_reduction(self):
+        """【岩甲】：每 100 点护盾提供 4% 减伤，最多 20%。"""
+        if not self.is_leywarden() or self.true_shield <= 0:
+            return 0.0
+        return min(LEY_ARMOR_CAP, (self.true_shield / 100.0) * LEY_ARMOR_PER_100)
+
+    def ley_quake(self, game_state):
+        """【地脉震荡】：半径 80 造成伤害，并把 50% 伤害转为护盾。"""
+        if game_state is None or not self.alive:
+            return 0.0
+        radius = LEY_QUAKE_RADIUS
+        damage = LEY_EMPOWER_DAMAGE if self.design_ley_empower > 0 else LEY_QUAKE_DAMAGE
+        gained = 0.0
+        for unit in get_targetables(game_state):
+            if not unit.alive or unit.owner_id == self.owner_id:
+                continue
+            if (unit.pos - self.pos).length() > radius + getattr(unit, "radius", 0.0):
+                continue
+            dealt = unit.take_damage(damage, source=self, damage_type="design_physical_ley_quake", game_state=game_state)
+            if dealt <= 0:
+                continue
+            ratio = LEY_SHIELD_RATIO if isinstance(unit, Character) else LEY_SHIELD_RATIO * LEY_MINION_SHIELD_RATIO
+            gained += dealt * ratio
+        if gained > 0:
+            room = self.ley_shield_cap() - self.true_shield
+            if room > 0:
+                self.true_shield += min(room, gained)
+        spawn_attack_impact(game_state, self.pos, LEY_COLOR, radius=radius, thickness=4, burst_count=18)
+        self.design_ley_flash = 0.3
+        return gained
+
+    def update_ley(self, dt, game_state=None):
+        """160 地脉守望：震荡周期推进与引动计时。"""
+        if self.design_ley_flash > 0:
+            self.design_ley_flash = max(0.0, self.design_ley_flash - dt)
+        if not self.is_leywarden():
+            return
+        if self.design_ley_empower > 0:
+            self.design_ley_empower = max(0.0, self.design_ley_empower - dt)
+        if not self.alive:
+            return
+        self.design_ley_quake_timer -= dt
+        if self.design_ley_quake_timer > 0:
+            return
+        interval = LEY_EMPOWER_INTERVAL if self.design_ley_empower > 0 else LEY_QUAKE_INTERVAL
+        self.design_ley_quake_timer = interval
+        self.ley_quake(game_state)
+
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
         if self.design_arc_spell_penalty_timer > 0:
@@ -5199,6 +5257,11 @@ class Character:
             damage -= absorbed
             if damage <= 0:
                 return 0.0
+        # 160 地脉守望【岩甲】：每 100 点护盾 -4% 伤害（上限 -20%），需在护盾吸收前生效
+        if self.is_leywarden() and not is_true_damage and damage > 0:
+            armor = self.ley_armor_reduction()
+            if armor > 0:
+                damage *= max(0.0, 1.0 - armor)
         if self.true_shield > 0 and not ignore_shields:
             absorbed = min(self.true_shield, damage)
             self.true_shield -= absorbed
@@ -7733,6 +7796,7 @@ class Character:
         self.update_ammo(dt, game_state)
         self.update_scattergun(dt, game_state)
         self.update_needle(dt, game_state)
+        self.update_ley(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -8481,6 +8545,20 @@ class Character:
                 bar = pygame.Rect(center[0] - 16, center[1] + self.radius + 16, 32, 3)
                 pygame.draw.rect(surface, (44, 50, 62), bar)
                 pygame.draw.rect(surface, SCATTER_COLOR, pygame.Rect(bar.left, bar.top, max(1, int(32 * ratio)), 3))
+        # 160 地脉守望：岩壳（护盾越厚壳越亮）+ 引动符文
+        if self.is_leywarden() and self.true_shield > 0:
+            ratio = clamp(self.true_shield / max(1.0, self.ley_shield_cap()), 0.0, 1.0)
+            shell = pygame.Surface((int(self.radius * 3), int(self.radius * 3)), pygame.SRCALPHA)
+            pygame.draw.circle(
+                shell,
+                (*LEY_COLOR, int(60 + 120 * ratio)),
+                (int(self.radius * 1.5), int(self.radius * 1.5)),
+                round(self.radius + 5),
+                max(1, int(2 + 3 * ratio)),
+            )
+            surface.blit(shell, shell.get_rect(center=center))
+        if self.is_leywarden() and self.design_ley_empower > 0:
+            pygame.draw.circle(surface, LEY_COLOR_DEEP, center, round(self.radius + 12), 2)
         # 153 圣拳战医：战伤条（脚下金色细条）+ 姿态光环
         if self.is_battle_medic():
             if self.design_medic_warwound > 0:

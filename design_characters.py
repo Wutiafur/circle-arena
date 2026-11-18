@@ -32,6 +32,7 @@ VISUAL_SHAPE_MAP = {
     "弹匣": "ammo_clip",
     "广口枪管": "wide_muzzle",
     "针管": "needle_tube",
+    "磐岩方碑": "stone_stele",
     "电弧星环": "arc_coil",
     "锐棱状": "triangle",
     "长弧状": "slim_diamond",
@@ -118,6 +119,7 @@ COLOR_MAP = {
     "铜金": (214, 178, 92),
     "铅灰蓝": (150, 166, 190),
     "银白青": (206, 240, 244),
+    "岩褐金": (166, 128, 92),
     "电光青": (110, 220, 255),
     "银蓝色": (156, 192, 220),
     "浅灰色": (206, 212, 220),
@@ -395,6 +397,15 @@ ROLE_CONFIG_OVERRIDES = {
         "attack_type": "ranged",
         "attack_range": 240.0,
         "shape": "needle_tube",
+    },
+    160: {
+        "skill_token": "earth_sunder",
+        "basic_damage_kind": "physical",
+        "mp_mode": "damage_taken_scaled",
+        "mp_rate": 0.6,
+        "attack_type": "melee",
+        "attack_range": 52.0,
+        "shape": "stone_stele",
     },
 }
 
