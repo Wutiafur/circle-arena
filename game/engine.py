@@ -5710,7 +5710,7 @@ def cast_design_skill(caster, game_state, token=None):
         apply_aoe_damage(caster.pos, 120.0, 400.0, caster.owner_id, game_state, source=caster, damage_type="design_physical_powder")
         caster.take_damage(max(1.0, caster.hp * 0.3), source=caster, damage_type="true_design_powder_cost", game_state=game_state)
     elif token == "infrasound":
-        for index in range(3):
+        for index in range(ACOUSTIC_WAVE_RINGS):
             add_design_effect(
                 game_state,
                 DesignEffect(
@@ -5723,8 +5723,8 @@ def cast_design_skill(caster, game_state, token=None):
                     delay=ACOUSTIC_WAVE_DELAY * index,
                     damage=ACOUSTIC_WAVE_DAMAGE,
                     stun=ACOUSTIC_WAVE_STUN,
-                    expand_speed=(ACOUSTIC_WAVE_RADIUS - 18.0) / ACOUSTIC_WAVE_DURATION if index < 2 else (ACOUSTIC_WAVE_LAST_RADIUS - 18.0) / ACOUSTIC_WAVE_DURATION,
-                    max_radius=ACOUSTIC_WAVE_RADIUS if index < 2 else ACOUSTIC_WAVE_LAST_RADIUS,
+                    expand_speed=(ACOUSTIC_WAVE_RADIUS - 18.0) / ACOUSTIC_WAVE_DURATION if index < ACOUSTIC_WAVE_RINGS - 1 else (ACOUSTIC_WAVE_LAST_RADIUS - 18.0) / ACOUSTIC_WAVE_DURATION,
+                    max_radius=ACOUSTIC_WAVE_RADIUS if index < ACOUSTIC_WAVE_RINGS - 1 else ACOUSTIC_WAVE_LAST_RADIUS,
                     thickness=14.0,
                 ),
             )
