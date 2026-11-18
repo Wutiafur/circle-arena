@@ -611,6 +611,10 @@ class Character:
         self.design_ley_quake_timer = LEY_QUAKE_INTERVAL
         self.design_ley_empower = 0.0
         self.design_ley_flash = 0.0
+        # 89 音波大师：共振计数 / 施法护盾
+        self.design_acoustic_ring_hits = {}
+        self.design_acoustic_shield_left = 0.0
+        self.design_acoustic_shield_timer = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -4060,6 +4064,15 @@ class Character:
         interval = LEY_EMPOWER_INTERVAL if self.design_ley_empower > 0 else LEY_QUAKE_INTERVAL
         self.design_ley_quake_timer = interval
         self.ley_quake(game_state)
+
+    def update_acoustic(self, dt):
+        """89 音波大师：施法护盾到期后回收剩余部分。"""
+        if self.design_acoustic_shield_timer <= 0:
+            return
+        self.design_acoustic_shield_timer = max(0.0, self.design_acoustic_shield_timer - dt)
+        if self.design_acoustic_shield_timer == 0 and self.design_acoustic_shield_left > 0:
+            self.true_shield = max(0.0, self.true_shield - min(self.design_acoustic_shield_left, self.true_shield))
+            self.design_acoustic_shield_left = 0.0
 
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
@@ -7798,6 +7811,7 @@ class Character:
         self.update_scattergun(dt, game_state)
         self.update_needle(dt, game_state)
         self.update_ley(dt, game_state)
+        self.update_acoustic(dt)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:

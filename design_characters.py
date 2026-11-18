@@ -246,7 +246,7 @@ ROLE_CONFIG_OVERRIDES = {
     86: {"skill_token": "chain_net", "mp_mode": "passive", "mp_rate": 8.0},
     87: {"skill_token": "glacier_shock", "basic_damage_kind": "spell", "mp_mode": "damage_taken_scaled", "mp_rate": 0.8, "radius_scale": 1.22},
     88: {"skill_token": "powder_blast", "mp_mode": "passive", "mp_rate": 12.0, "radius_scale": 1.16},
-    89: {"skill_token": "infrasound", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 3.34},
+    89: {"skill_token": "infrasound", "basic_damage_kind": "spell", "mp_mode": "damage_dealt_scaled", "mp_rate": 0.15},
     90: {"skill_token": "throw_arsenal", "mp_mode": "weapon_pickup", "mp_rate": 50.0},
     93: {"skill_token": "twin_mirror_pulse", "color": (244, 244, 244), "attack_range": 320.0, "projectile_speed": 430.0},
     99: {"skill_token": "phoenix_wrath", "basic_damage_kind": "spell", "attack_interval": 0.5},

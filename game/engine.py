@@ -2083,7 +2083,16 @@ class DesignEffect:
                     return
                 if abs((target.pos - self.pos).length() - current_radius) <= self.data.get("thickness", 14.0) + getattr(target, "radius", 0):
                     self.hit_ids.add(target_id)
-                    target.take_damage(self.data.get("damage", 40.0), source=self.owner, damage_type="design_spell_sound", game_state=game_state)
+                    hit_damage = self.data.get("damage", 40.0)
+                    caster = self.owner
+                    cast_id = self.data.get("cast_id")
+                    # 共振：同一轮技能内，同一目标被第 n 个音环命中时伤害递增
+                    if caster is not None and cast_id is not None and hasattr(caster, "design_acoustic_ring_hits"):
+                        key = (cast_id, target_id)
+                        count = int(caster.design_acoustic_ring_hits.get(key, 0)) + 1
+                        caster.design_acoustic_ring_hits[key] = count
+                        hit_damage *= 1.0 + ACOUSTIC_RESONANCE_STEP * (count - 1)
+                    target.take_damage(hit_damage, source=self.owner, damage_type="design_spell_sound", game_state=game_state)
                     if hasattr(target, "apply_stun"):
                         target.apply_stun(self.data.get("stun", ACOUSTIC_WAVE_STUN))
 
@@ -5746,6 +5755,14 @@ def cast_design_skill(caster, game_state, token=None):
         apply_aoe_damage(caster.pos, 120.0, 400.0, caster.owner_id, game_state, source=caster, damage_type="design_physical_powder")
         caster.take_damage(max(1.0, caster.hp * 0.3), source=caster, damage_type="true_design_powder_cost", game_state=game_state)
     elif token == "infrasound":
+        # 共振：新一轮技能清空上一轮的命中计数
+        caster.design_acoustic_ring_hits.clear()
+        cast_id = id(caster) ^ random.getrandbits(24)
+        # 施法护盾：25% 最大生命，3 秒后回收
+        shield_grant = caster.max_hp * ACOUSTIC_CAST_SHIELD_RATIO
+        caster.add_true_shield(shield_grant)
+        caster.design_acoustic_shield_left = shield_grant
+        caster.design_acoustic_shield_timer = ACOUSTIC_CAST_SHIELD_DURATION
         for index in range(ACOUSTIC_WAVE_RINGS):
             add_design_effect(
                 game_state,
@@ -5761,6 +5778,7 @@ def cast_design_skill(caster, game_state, token=None):
                     stun=ACOUSTIC_WAVE_STUN,
                     expand_speed=(ACOUSTIC_WAVE_RADIUS - 18.0) / ACOUSTIC_WAVE_DURATION if index < ACOUSTIC_WAVE_RINGS - 1 else (ACOUSTIC_WAVE_LAST_RADIUS - 18.0) / ACOUSTIC_WAVE_DURATION,
                     max_radius=ACOUSTIC_WAVE_RADIUS if index < ACOUSTIC_WAVE_RINGS - 1 else ACOUSTIC_WAVE_LAST_RADIUS,
+                    cast_id=cast_id,
                     thickness=14.0,
                 ),
             )
