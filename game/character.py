@@ -4098,6 +4098,16 @@ class Character:
             return 0.0
         return min(PUPPET_REDUCTION_CAP, n * PUPPET_REDUCTION_PER)
 
+    def spawn_self_puppet(self, game_state=None):
+        """无队友死亡时，召唤一具继承自身 20% 属性的尸偶。"""
+        gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
+        if gs is None:
+            return False
+        gs["design_summons"].append(
+            DesignSummon(self, "puppet", pygame.Vector2(self.pos), source_character=self, ratio=PUPPET_SELF_RATIO)
+        )
+        return True
+
     def puppet_boost_all(self, game_state=None):
         """【群魂强化】：所有存活尸偶永久 +5% 属性（无上限）。"""
         gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
