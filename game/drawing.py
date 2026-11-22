@@ -640,6 +640,32 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
                 (center[0] + radius * 0.30, center[1] - radius * 0.86),
             ],
         )
+    elif shape == "marionette":
+        # 161 傀儡祭司：提线木偶（木偶本体 + 十字木架 + 魂丝）
+        deep = tuple(max(30, int(channel * 0.58)) for channel in color)
+        head = (center[0], center[1] - radius * 0.40)
+        pygame.draw.circle(surface, color, (round(head[0]), round(head[1])), max(2, int(radius * 0.30)))
+        pygame.draw.circle(surface, deep, (round(head[0]), round(head[1])), max(2, int(radius * 0.30)), 1)
+        # 躯干与四肢
+        body_top = (center[0], center[1] - radius * 0.06)
+        body_bottom = (center[0], center[1] + radius * 0.56)
+        pygame.draw.line(surface, color, body_top, body_bottom, max(2, int(radius * 0.30)))
+        for side in (-1, 1):
+            arm = (center[0] + side * radius * 0.66, center[1] + radius * 0.06)
+            pygame.draw.line(surface, deep, (center[0], center[1] + radius * 0.04), arm, max(1, int(radius * 0.14)))
+            leg = (center[0] + side * radius * 0.40, center[1] + radius * 0.94)
+            pygame.draw.line(surface, deep, (center[0], center[1] + radius * 0.54), leg, max(1, int(radius * 0.16)))
+        # 十字木架 + 魂丝
+        cross = pygame.Rect(0, 0, radius * 1.6, radius * 0.16)
+        cross.center = (center[0], center[1] - radius * 1.18)
+        pygame.draw.rect(surface, deep, cross)
+        cross2 = pygame.Rect(0, 0, radius * 0.16, radius * 0.9)
+        cross2.center = (center[0], center[1] - radius * 1.02)
+        pygame.draw.rect(surface, deep, cross2)
+        for side in (-1, 1):
+            thread_top = (center[0] + side * radius * 0.56, center[1] - radius * 1.16)
+            thread_bot = (center[0] + side * radius * 0.30, center[1] - radius * 0.60)
+            pygame.draw.line(surface, PUPPET_COLOR_DEEP, thread_top, thread_bot, 1)
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center

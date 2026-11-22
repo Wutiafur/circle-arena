@@ -4074,6 +4074,50 @@ class Character:
             self.true_shield = max(0.0, self.true_shield - min(self.design_acoustic_shield_left, self.true_shield))
             self.design_acoustic_shield_left = 0.0
 
+    def is_necropuppeteer(self):
+        return self.job_name == PUPPET_JOB_NAME
+
+    def puppet_count(self, game_state=None):
+        gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
+        if gs is None:
+            return 0
+        return sum(
+            1
+            for unit in gs.get("design_summons", [])
+            if getattr(unit, "summon_type", "") == "puppet"
+            and getattr(unit, "alive", False)
+            and getattr(unit, "owner_id", None) == self.owner_id
+        )
+
+    def puppet_reduction(self, game_state=None):
+        """【牵丝】：每具存活尸偶 -6% 受伤（上限 -24%）。"""
+        if not self.is_necropuppeteer():
+            return 0.0
+        n = self.puppet_count(game_state)
+        if n <= 0:
+            return 0.0
+        return min(PUPPET_REDUCTION_CAP, n * PUPPET_REDUCTION_PER)
+
+    def puppet_boost_all(self, game_state=None):
+        """【群魂强化】：所有存活尸偶永久 +5% 属性（无上限）。"""
+        gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
+        if gs is None:
+            return 0
+        boosted = 0
+        for unit in gs.get("design_summons", []):
+            if getattr(unit, "summon_type", "") != "puppet" or not getattr(unit, "alive", False):
+                continue
+            if getattr(unit, "owner_id", None) != self.owner_id:
+                continue
+            boost = getattr(unit, "puppet_boost", 1.0) * (1.0 + PUPPET_BOOST_STEP)
+            unit.puppet_boost = boost
+            unit.damage = max(1.0, unit.damage * (1.0 + PUPPET_BOOST_STEP))
+            unit.max_hp = max(1.0, unit.max_hp * (1.0 + PUPPET_BOOST_STEP))
+            unit.hp = min(unit.max_hp, unit.hp * (1.0 + PUPPET_BOOST_STEP))
+            unit.speed = max(40.0, unit.speed * (1.0 + PUPPET_BOOST_STEP))
+            boosted += 1
+        return boosted
+
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
         if self.design_arc_spell_penalty_timer > 0:
@@ -4536,7 +4580,13 @@ class Character:
             if self.config["mp_mode"] == "damage_dealt_flat":
                 self.gain_mp(self.config["mp_rate"], "damage_dealt")
             elif self.config["mp_mode"] == "damage_dealt_scaled":
-                self.gain_mp(damage * self.config["mp_rate"], "damage_dealt_scaled")
+                base_mp = damage * self.config["mp_rate"]
+                # 161 傀儡祭司：每具存活尸偶使充能速度 +15%
+                if self.is_necropuppeteer():
+                    n = self.puppet_count(runtime._LIVE_GAME_STATE)
+                    if n > 0:
+                        base_mp *= 1.0 + PUPPET_CHARGE_BONUS_PER * n
+                self.gain_mp(base_mp, "damage_dealt_scaled")
         if self.is_sunfire_blademaster():
             self.sunfire_damage_reduction_stacks = min(
                 SUNFIRE_DAMAGE_REDUCTION_STACKS,
@@ -4643,6 +4693,9 @@ class Character:
     def on_character_death(self, fallen, game_state):
         if not self.alive or fallen is self:
             return
+        # 161 傀儡祭司【尸偶】：队友阵亡时原地化作尸偶（继承 60% 属性，战斗到死亡）
+        if self.is_necropuppeteer() and fallen.owner_id == self.owner_id and game_state is not None:
+            game_state["design_summons"].append(DesignSummon(self, "puppet", pygame.Vector2(fallen.pos), source_character=fallen))
         if self.config["mp_mode"] == "death_count":
             self.gain_mp(self.config["mp_rate"], "death_count")
         # 101 白虎【血影追击】：带裂伤敌人阵亡 → +40% 充能
@@ -5271,6 +5324,11 @@ class Character:
             damage -= absorbed
             if damage <= 0:
                 return 0.0
+        # 161 傀儡祭司【牵丝】：每具存活尸偶 -6% 受伤（上限 -24%）
+        if self.is_necropuppeteer() and not is_true_damage and damage > 0:
+            reduce_ratio = self.puppet_reduction(game_state)
+            if reduce_ratio > 0:
+                damage *= max(0.0, 1.0 - reduce_ratio)
         # 160 地脉守望【岩甲】：每 100 点护盾 -4% 伤害（上限 -20%），需在护盾吸收前生效
         if self.is_leywarden() and not is_true_damage and damage > 0:
             armor = self.ley_armor_reduction()

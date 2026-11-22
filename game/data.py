@@ -3756,6 +3756,7 @@ POKEDEX_CATEGORY_SUPPORT = [
     "DesignRole129_hammerman", "DesignRole134_dawn_acolyte", "DesignRole135_ripple_miko",
     "DesignRole143_undying_rites", "DesignRole147_hymnweaver", "DesignRole149_resonance_chanter",
     "DesignRole153_battle_medic", "DesignRole157_ammo_relay",
+    "DesignRole161_necro_puppeteer",
 ]
 POKEDEX_CATEGORY_ORDER = ["输出", "辅助", "坦克"]
 POKEDEX_CATEGORY_COLORS = {
@@ -4351,6 +4352,16 @@ RONIN_SWALLOW_DAMAGE = 95.0
 # 157 弹药中继师（联动追击 / 支援弹 / 空中打击）
 # 158 破片枪手（弹匣霰弹 / 碎甲 / 全弹倾泻）
 # 159 针刺游骑（100 发弹匣 / 闪身 / 针孔 / 溯伤炸弹）
+# 161 傀儡祭司（尸偶 / 牵丝 / 群魂强化）
+PUPPET_JOB_NAME = "DesignRole161_necro_puppeteer"
+PUPPET_STAT_RATIO = 0.60
+PUPPET_BOOST_STEP = 0.05
+PUPPET_REDUCTION_PER = 0.06
+PUPPET_REDUCTION_CAP = 0.24
+PUPPET_CHARGE_BONUS_PER = 0.15
+PUPPET_COLOR = (196, 178, 214)
+PUPPET_COLOR_DEEP = (120, 102, 140)
+
 # 160 地脉守望（地脉震荡 / 岩甲 / 大地崩裂）
 LEY_JOB_NAME = "DesignRole160_leywarden"
 LEY_QUAKE_INTERVAL = 3.0

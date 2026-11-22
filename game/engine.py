@@ -2778,6 +2778,23 @@ class DesignSummon(_TargetableProps):
             self.attack_range = 220.0
             self.attack_interval = 0.9
             self.attack_cooldown = 0.9
+        elif summon_type == "puppet":
+            source = source_character or owner
+            self.shape = getattr(source, "shape", "square")
+            src_color = getattr(source, "color", PUPPET_COLOR)
+            self.color = tuple(clamp(int(channel * 0.70 + 30), 0, 255) for channel in src_color)
+            self.radius = max(8, int(round(getattr(source, "radius", 12) * 0.9)))
+            self.hp = max(12.0, getattr(source, "max_hp", 100.0) * PUPPET_STAT_RATIO)
+            self.max_hp = self.hp
+            self.damage = max(1.0, getattr(source, "base_attack_damage", 10.0) * PUPPET_STAT_RATIO)
+            self.speed = max(60.0, getattr(source, "move_speed", 100.0) * 0.85)
+            self.lifetime = float("inf")
+            self.attack_type = getattr(source, "base_attack_type", "melee")
+            self.projectile_speed = max(140.0, getattr(source, "base_projectile_speed", 260.0) * 0.8)
+            self.attack_range = max(28.0, getattr(source, "base_attack_range", 40.0) * 0.8)
+            self.attack_interval = max(0.25, getattr(source, "base_attack_interval", 0.8))
+            self.attack_damage_kind = get_damage_kind("basic", source)
+            self.puppet_boost = 1.0
         elif summon_type == "spirit":
             source = source_character or owner
             self.shape = getattr(source, "shape", "crescent")
@@ -2910,7 +2927,7 @@ class DesignSummon(_TargetableProps):
         if getattr(self, "spawn_grace_timer", 0.0) > 0:
             self.spawn_grace_timer = max(0.0, self.spawn_grace_timer - dt)
         self.attack_cooldown = max(0.0, self.attack_cooldown - dt)
-        if self.summon_type == "spirit":
+        if self.summon_type in {"spirit", "puppet"}:
             target = select_nearest_targetable(self, game_state)
             if target is None:
                 self.vel *= 0.92
@@ -5368,6 +5385,14 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "puppet_boost":
+        # 161 傀儡祭司【群魂强化】：所有存活尸偶永久 +5% 属性（无上限）；无尸偶则不消耗充能
+        boosted = caster.puppet_boost_all(game_state)
+        if boosted <= 0:
+            return False
+        for unit in game_state.get("design_summons", []):
+            if getattr(unit, "summon_type", "") == "puppet" and getattr(unit, "alive", False) and getattr(unit, "owner_id", None) == caster.owner_id:
+                spawn_attack_impact(game_state, unit.pos, PUPPET_COLOR, radius=16, thickness=2, burst_count=10)
     elif token == "earth_sunder":
         # 160 地脉守望【大地崩裂】：半径 150 造成伤害并眩晕 1 秒，获得 6 秒【地脉引动】
         for unit in get_targetables(game_state):
