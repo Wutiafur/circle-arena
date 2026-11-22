@@ -3778,6 +3778,52 @@ def get_pokedex_category(job_name):
     return POKEDEX_CATEGORY.get(job_name, "输出")
 
 
+FACTION_SPECIAL_TEXT = {
+    "遮断": "同队 ≥2 名遮断角色时激活：攻击在目标身上叠加中断条，中断条超过目标当前生命时将其眩晕 5 秒。",
+    "追击": "同队 ≥2 名追击角色时激活：触发【追击】时有 50% 概率再次触发一次，触发者回复 20 生命，并使目标获得 2 秒【脆弱】（受到伤害 +25%）。",
+}
+
+
+def format_faction_bonus(bonus):
+    """把 tier 加成字典转成可读文本。"""
+    parts = []
+    if bonus.get("damage", 0.0) > 0:
+        parts.append("造成伤害 +%d%%" % round(bonus["damage"] * 100))
+    if bonus.get("reduction", 0.0) > 0:
+        parts.append("受到伤害 -%d%%" % round(bonus["reduction"] * 100))
+    if bonus.get("attack_speed", 0.0) > 0:
+        parts.append("攻击速度 +%d%%" % round(bonus["attack_speed"] * 100))
+    if bonus.get("move_speed", 0.0) > 0:
+        parts.append("移动速度 +%d%%" % round(bonus["move_speed"] * 100))
+    return "、".join(parts) if parts else "无属性加成（效果见下方说明）"
+
+
+def get_factiondex_data():
+    """返回阵营图鉴数据：每个阵营的成员与羁绊效果。"""
+    result = []
+    for faction in FACTION_ORDER:
+        members = [job for job, tag in FACTION_TAGS.items() if tag == faction]
+        names = []
+        for job in members:
+            try:
+                names.append(get_pokedex_data(job)["display_name"])
+            except Exception:
+                names.append(job)
+        names.sort()
+        tier_def = FACTION_DEFS.get(faction, {})
+        result.append(
+            {
+                "faction": faction,
+                "members": members,
+                "member_names": names,
+                "tier1": format_faction_bonus(tier_def.get("tier1", {})),
+                "tier2": format_faction_bonus(tier_def.get("tier2", {})),
+                "special": FACTION_SPECIAL_TEXT.get(faction, ""),
+            }
+        )
+    return result
+
+
 def get_pokedex_ordered_names():
     def sort_key(name):
         num = get_role_display_number(name)

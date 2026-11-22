@@ -49,7 +49,8 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     duel_rect = pygame.Rect(402, 556, 150, 50)
     effects_rect = pygame.Rect(244, 614, 150, 50)
     ban_rect = pygame.Rect(402, 614, 150, 50)
-    win_rate_rect = pygame.Rect(244, 672, 312, 46)
+    faction_rect = pygame.Rect(244, 672, 150, 46)
+    win_rate_rect = pygame.Rect(402, 672, 150, 46)
     settings_rect = pygame.Rect(558, 352, 118, 34)
     weapon_drops_rect = pygame.Rect(244, 356, 300, 28)
     weapon_checkbox_rect = pygame.Rect(244, 356, 20, 20)
@@ -67,6 +68,7 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     duel_color = MENU_BUTTON_HOVER if hover_name == "duel" else MENU_BUTTON
     effects_color = MENU_BUTTON_HOVER if hover_name == "effects" else MENU_BUTTON
     ban_color = MENU_BUTTON_HOVER if hover_name == "ban" else MENU_BUTTON
+    faction_color = MENU_BUTTON_HOVER if hover_name == "faction" else MENU_BUTTON
     win_rate_color = MENU_BUTTON_HOVER if hover_name == "win_rate" else MENU_BUTTON
     settings_color = MENU_BUTTON_HOVER if hover_name == "settings" else MENU_BUTTON
 
@@ -83,6 +85,7 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     draw_panel(screen, settings_rect, settings_color, radius=8, shadow_offset=(1, 1))
     draw_panel(screen, effects_rect, effects_color, radius=12, shadow_offset=(2, 3))
     draw_panel(screen, ban_rect, ban_color, radius=12, shadow_offset=(2, 3))
+    draw_panel(screen, faction_rect, faction_color, radius=12, shadow_offset=(2, 3))
     draw_panel(screen, win_rate_rect, win_rate_color, radius=12, shadow_offset=(2, 3))
 
     # 开始按钮 ▶ 图标 + 文案
@@ -109,6 +112,7 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     duel_text = subtitle_font.render("擂台模式", True, TEXT_COLOR)
     effects_text = subtitle_font.render(EFFECT_UI_TEXT["menu_button"], True, TEXT_COLOR)
     ban_text = subtitle_font.render(f"禁用角色 ({disabled_count}/3)", True, TEXT_COLOR)
+    faction_text = subtitle_font.render("阵营图鉴", True, TEXT_COLOR)
     win_rate_text = subtitle_font.render("胜率", True, TEXT_COLOR)
     screen.blit(minus_text, minus_text.get_rect(center=decrement_rect.center))
     screen.blit(plus_text, plus_text.get_rect(center=increment_rect.center))
@@ -116,6 +120,7 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     screen.blit(duel_text, duel_text.get_rect(center=(duel_rect.centerx + 8, duel_rect.centery)))
     screen.blit(effects_text, effects_text.get_rect(center=(effects_rect.centerx + 8, effects_rect.centery)))
     screen.blit(ban_text, ban_text.get_rect(center=(ban_rect.centerx + 8, ban_rect.centery)))
+    screen.blit(faction_text, faction_text.get_rect(center=(faction_rect.centerx + 8, faction_rect.centery)))
     screen.blit(win_rate_text, win_rate_text.get_rect(center=(win_rate_rect.centerx + 8, win_rate_rect.centery)))
 
     hint = subtitle_font.render(f"最少 {MIN_CHARACTERS} 人，最多 {MAX_CHARACTERS} 人", True, (150, 164, 180))
@@ -168,7 +173,8 @@ def get_menu_button_rects():
         "duel": pygame.Rect(402, 556, 150, 50),
         "effects": pygame.Rect(244, 614, 150, 50),
         "ban": pygame.Rect(402, 614, 150, 50),
-        "win_rate": pygame.Rect(244, 672, 312, 46),
+        "faction": pygame.Rect(244, 672, 150, 46),
+        "win_rate": pygame.Rect(402, 672, 150, 46),
         "settings": pygame.Rect(558, 352, 118, 34),
         "weapon_drops": pygame.Rect(244, 356, 300, 28),
     }
@@ -544,6 +550,89 @@ def draw_win_rate_screen(screen, title_font, subtitle_font, body_font, button_fo
         screen.blit(body_font.render(rate_text, True, rate_color), (columns["rate"], row_rect.top + 8))
 
     return return_rect, max_scroll
+
+
+def draw_factiondex(screen, title_font, subtitle_font, body_font, button_font, factions, selected_index, hover_index=None, hover_name=None):
+    """阵营图鉴：左侧阵营列表，右侧羁绊与成员详情。"""
+    screen.fill(BACKGROUND_COLOR)
+
+    title = title_font.render("阵营图鉴", True, TEXT_COLOR)
+    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
+
+    list_panel = pygame.Rect(36, 104, 240, 620)
+    detail_panel = pygame.Rect(300, 104, 464, 620)
+    return_rect = pygame.Rect(36, 734, 220, 40)
+    draw_panel(screen, list_panel, MENU_PANEL, radius=16)
+    draw_panel(screen, detail_panel, (18, 24, 32), accent_color=(84, 128, 184), radius=16)
+    draw_panel(screen, return_rect, MENU_BUTTON_HOVER if hover_name == "return" else MENU_BUTTON, radius=12, shadow_offset=(2, 2))
+
+    return_text = body_font.render("返回主菜单", True, TEXT_COLOR)
+    screen.blit(return_text, return_text.get_rect(center=return_rect.center))
+
+    row_h = 56
+    previous_clip = screen.get_clip()
+    screen.set_clip(list_panel)
+    for index, item in enumerate(factions):
+        row_rect = pygame.Rect(list_panel.left + 10, list_panel.top + 12 + index * row_h, list_panel.width - 20, row_h - 6)
+        selected = index == selected_index
+        if selected:
+            fill = MENU_ACCENT
+        elif hover_index == index:
+            fill = MENU_BUTTON_HOVER
+        else:
+            fill = MENU_BUTTON
+        draw_panel(screen, row_rect, fill, border_color=(74, 82, 92), radius=10, shadow_offset=(1, 1))
+        name_surface = body_font.render(item["faction"], True, TEXT_COLOR)
+        screen.blit(name_surface, (row_rect.left + 14, row_rect.top + 8))
+        count_surface = subtitle_font.render("%d 名成员" % len(item["members"]), True, (150, 164, 180))
+        screen.blit(count_surface, (row_rect.left + 14, row_rect.top + 27))
+        # 阵营标识色点
+        pygame.draw.circle(screen, (110, 170, 255), (row_rect.right - 18, row_rect.centery), 7, 2)
+    screen.set_clip(previous_clip)
+
+    # 右侧详情
+    item = factions[selected_index]
+    x = detail_panel.left + 24
+    y = detail_panel.top + 24
+    faction_title = subtitle_font.render(item["faction"], True, (255, 214, 120))
+    screen.blit(faction_title, (x, y))
+    y += 40
+
+    condition = "羁绊条件：同队同阵营 ≥2 人激活一阶，≥3 人激活二阶"
+    for line in wrap_text(condition, subtitle_font, detail_panel.width - 48):
+        cond_surface = subtitle_font.render(line, True, (150, 164, 180))
+        screen.blit(cond_surface, (x, y))
+        y += 24
+    y += 10
+
+    for label, key, color in (("一阶（2 人）", "tier1", (150, 220, 180)), ("二阶（3 人）", "tier2", (255, 200, 130))):
+        label_surface = body_font.render(label, True, color)
+        screen.blit(label_surface, (x, y))
+        y += 26
+        for line in wrap_text(item[key], body_font, detail_panel.width - 48):
+            line_surface = body_font.render(line, True, TEXT_COLOR)
+            screen.blit(line_surface, (x + 12, y))
+            y += 24
+        y += 8
+
+    if item.get("special"):
+        special_label = body_font.render("特殊机制", True, (255, 150, 220))
+        screen.blit(special_label, (x, y))
+        y += 26
+        for line in wrap_text(item["special"], body_font, detail_panel.width - 48):
+            line_surface = body_font.render(line, True, TEXT_COLOR)
+            screen.blit(line_surface, (x + 12, y))
+            y += 24
+        y += 8
+
+    members_label = body_font.render("成员（%d）" % len(item["members"]), True, (150, 220, 255))
+    screen.blit(members_label, (x, y))
+    y += 26
+    member_text = "、".join(item["member_names"]) if item["member_names"] else "（暂无成员）"
+    for line in wrap_text(member_text, body_font, detail_panel.width - 48):
+        line_surface = body_font.render(line, True, TEXT_COLOR)
+        screen.blit(line_surface, (x + 12, y))
+        y += 24
 
 
 def get_character_display_name(character):

@@ -53,6 +53,8 @@ def main_menu(screen, clock, title_font, subtitle_font, button_font):
                     return ("ban", None)
                 elif button_rects["effects"].collidepoint(mapped_pos):
                     return ("effects", None)
+                elif button_rects["faction"].collidepoint(mapped_pos):
+                    return ("faction", None)
                 elif button_rects["win_rate"].collidepoint(mapped_pos):
                     return ("win_rate", None)
                 elif button_rects["settings"].collidepoint(mapped_pos):
@@ -942,6 +944,62 @@ def effectdex_loop(screen, clock, title_font, subtitle_font, body_font, button_f
         clock.tick(FPS)
 
 
+def factiondex_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
+    factions = get_factiondex_data()
+    selected_index = 0
+    row_h = 56
+    list_panel = pygame.Rect(36, 104, 240, 620)
+
+    while True:
+        canvas_rect, device_pixel_ratio = get_window_transform(screen)
+        mouse_pos = map_window_pos_to_canvas(pygame.mouse.get_pos(), canvas_rect, device_pixel_ratio)
+        hover_index = None
+        hover_name = None
+        if mouse_pos is not None:
+            if pygame.Rect(36, 734, 220, 40).collidepoint(mouse_pos):
+                hover_name = "return"
+            for index in range(len(factions)):
+                row_rect = pygame.Rect(list_panel.left + 10, list_panel.top + 12 + index * row_h, list_panel.width - 20, row_h - 6)
+                if row_rect.collidepoint(mouse_pos):
+                    hover_index = index
+                    break
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return None
+            if event.type == pygame.VIDEORESIZE:
+                screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                canvas_rect, device_pixel_ratio = get_window_transform(screen)
+                continue
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mapped_pos = map_window_pos_to_canvas(event.pos, canvas_rect, device_pixel_ratio)
+                if mapped_pos is None:
+                    continue
+                if pygame.Rect(36, 734, 220, 40).collidepoint(mapped_pos):
+                    return "menu"
+                for index in range(len(factions)):
+                    row_rect = pygame.Rect(list_panel.left + 10, list_panel.top + 12 + index * row_h, list_panel.width - 20, row_h - 6)
+                    if row_rect.collidepoint(mapped_pos):
+                        selected_index = index
+                        break
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                return "menu"
+
+        draw_factiondex(
+            screen,
+            title_font,
+            subtitle_font,
+            body_font,
+            button_font,
+            factions,
+            selected_index,
+            hover_index=hover_index,
+            hover_name=hover_name,
+        )
+        pygame.display.flip()
+        clock.tick(60)
+
+
 def win_rate_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
     scroll_offset = 0
     stats = load_win_rate_stats()
@@ -1382,6 +1440,11 @@ def main():
             continue
         if action == "effects":
             result = effectdex_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
+            if result is None:
+                break
+            continue
+        if action == "faction":
+            result = factiondex_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
             if result is None:
                 break
             continue
