@@ -11,7 +11,7 @@ import pygame
 from game.data import *
 from game.utils import *
 from game.drawing import *
-from game.character import Character
+from game.character import Character, notify_bullet_used
 
 def get_living_characters(game_state):
     return [character for character in game_state["characters"] if character.alive]
@@ -3773,6 +3773,36 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 162:
+        # 162 协同射手【双管连射】：弹匣 20 发，打空换弹 2 秒；开火会触发同队其他协同射手
+        if attacker.design_cover_reload > 0:
+            attacker.attack_cooldown = max(0.05, attacker.design_cover_reload)
+            return
+        if attacker.design_cover_mag <= 0:
+            attacker.cover_begin_reload()
+            attacker.attack_cooldown = attacker.design_cover_reload
+            return
+        direction = target.pos - attacker.pos
+        if direction.length_squared() <= 1e-6:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        attacker.design_cover_mag -= 1
+        notify_bullet_used(attacker, target, game_state)
+        spawn_design_projectile(
+            attacker,
+            game_state,
+            direction,
+            attacker.get_current_basic_damage(),
+            "design_physical_cover_shot",
+            COVER_COLOR,
+            speed=820.0,
+            max_range=attacker.get_current_attack_range(),
+        )
+        if attacker.design_cover_mag <= 0:
+            attacker.cover_begin_reload()
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 159:
         # 159 针刺游骑【针刺弹】：单发 1 伤害，弹匣 100 发，打空换弹 3 秒
         if attacker.design_needle_reload > 0:
@@ -3788,6 +3818,7 @@ def fire_design_basic_attack(attacker, target, game_state):
         direction = direction.normalize()
         attacker.design_needle_mag -= 1
         attacker.needle_register_bullet()
+        notify_bullet_used(attacker, target, game_state)
 
         def _needle_on_hit(projectile, hit_target, dealt, hit_game_state):
             if dealt > 0 and isinstance(hit_target, Character):
@@ -3824,6 +3855,7 @@ def fire_design_basic_attack(attacker, target, game_state):
             direction = random_unit_vector()
         direction = direction.normalize()
         attacker.design_scatter_shells -= 1
+        notify_bullet_used(attacker, target, game_state)
         attacker.scatter_fire_volley(direction, SCATTER_PELLET_DAMAGE, game_state, attacker.design_scatter_hits)
         if attacker.design_scatter_shells <= 0:
             attacker.scatter_begin_reload()
@@ -5385,6 +5417,13 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "cover_barrage":
+        # 162 协同射手【全弹协同】：立即对场上所有敌人各打出 1 发追击
+        targets = [unit for unit in get_targetables(game_state) if getattr(unit, "alive", False) and unit.owner_id != caster.owner_id]
+        if not targets:
+            return False
+        for unit in targets:
+            caster.cover_chase(unit, game_state)
     elif token == "puppet_boost":
         # 161 傀儡祭司：有存活尸偶 → 全体 +5%；无尸偶 → 召唤一具继承自身 20% 属性的尸偶
         living = caster.puppet_count(game_state)

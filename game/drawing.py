@@ -666,6 +666,29 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
             thread_top = (center[0] + side * radius * 0.56, center[1] - radius * 1.16)
             thread_bot = (center[0] + side * radius * 0.30, center[1] - radius * 0.60)
             pygame.draw.line(surface, PUPPET_COLOR_DEEP, thread_top, thread_bot, 1)
+    elif shape == "twin_barrel":
+        # 162 协同射手：双管枪身（双管 + 弹链 + 砂金枪口）
+        deep = tuple(max(30, int(channel * 0.55)) for channel in color)
+        for offset in (-0.34, 0.34):
+            barrel = pygame.Rect(0, 0, radius * 1.30, radius * 0.44)
+            barrel.center = (center[0] + int(radius * offset * 0.5), center[1] - int(radius * 0.18))
+            pygame.draw.rect(surface, color, barrel, border_radius=max(1, int(radius * 0.10)))
+            pygame.draw.rect(surface, deep, barrel, max(1, int(radius * 0.07)), border_radius=max(1, int(radius * 0.10)))
+        # 枪身
+        body = pygame.Rect(0, 0, radius * 1.02, radius * 0.94)
+        body.center = (center[0] - int(radius * 0.28), center[1] + int(radius * 0.26))
+        pygame.draw.rect(surface, color, body, border_radius=max(1, int(radius * 0.12)))
+        pygame.draw.rect(surface, deep, body, max(1, int(radius * 0.07)), border_radius=max(1, int(radius * 0.12)))
+        # 弹链
+        for index in range(4):
+            bx = center[0] + radius * 0.10 + index * radius * 0.20
+            by = center[1] + radius * 0.62
+            pygame.draw.circle(surface, (214, 178, 92), (int(bx), int(by)), max(1, int(radius * 0.10)))
+        # 砂金枪口
+        for offset in (-0.34, 0.34):
+            mx = center[0] + radius * offset * 0.5 + radius * 0.64
+            my = center[1] - radius * 0.18
+            pygame.draw.circle(surface, (255, 226, 158), (int(mx), int(my)), max(1, int(radius * 0.13)))
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center

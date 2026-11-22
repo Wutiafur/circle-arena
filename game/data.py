@@ -4353,6 +4353,15 @@ RONIN_SWALLOW_DAMAGE = 95.0
 # 158 破片枪手（弹匣霰弹 / 碎甲 / 全弹倾泻）
 # 159 针刺游骑（100 发弹匣 / 闪身 / 针孔 / 溯伤炸弹）
 # 161 傀儡祭司（尸偶 / 牵丝 / 群魂强化）
+# 162 协同射手（协同射击 / 流弹 / 全弹协同）
+COVER_JOB_NAME = "DesignRole162_cover_gunner"
+COVER_CHASE_RATIO = 1.50
+COVER_CHASE_COOLDOWN = 0.35
+COVER_STRAY_CHANCE = 0.05
+COVER_MAGAZINE = 20
+COVER_RELOAD_TIME = 2.0
+COVER_COLOR = (150, 172, 200)
+COVER_COLOR_DEEP = (96, 112, 138)
 PUPPET_JOB_NAME = "DesignRole161_necro_puppeteer"
 PUPPET_STAT_RATIO = 0.80
 PUPPET_SELF_RATIO = 0.50

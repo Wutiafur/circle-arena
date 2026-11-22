@@ -139,6 +139,35 @@ def notify_chase_triggered(source, target):
         _CHASE_NOTIFY_DEPTH -= 1
 
 
+_BULLET_NOTIFY_DEPTH = 0
+
+
+def notify_bullet_used(shooter, target, game_state=None):
+    """通知场上的协同射手：队友消耗了一发子弹。"""
+    global _BULLET_NOTIFY_DEPTH
+    if _BULLET_NOTIFY_DEPTH > 0 or shooter is None:
+        return
+    gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
+    if gs is None:
+        return
+    gunners = [
+        unit
+        for unit in gs.get("characters", [])
+        if getattr(unit, "alive", False)
+        and unit.is_cover_gunner()
+        and unit is not shooter
+        and unit.owner_id == shooter.owner_id
+    ]
+    if not gunners:
+        return
+    _BULLET_NOTIFY_DEPTH += 1
+    try:
+        for gunner in gunners:
+            gunner.on_ally_bullet_used(shooter, target, gs)
+    finally:
+        _BULLET_NOTIFY_DEPTH -= 1
+
+
 class Character:
     # 玄血条视觉开关：玄血武者(132)本场登场过即永久显示全体玄血条（阵亡后保留）
     _blood_visual_seen = False
@@ -615,6 +644,11 @@ class Character:
         self.design_acoustic_ring_hits = {}
         self.design_acoustic_shield_left = 0.0
         self.design_acoustic_shield_timer = 0.0
+        # 162 协同射手：协同冷却 / 弹匣
+        self.design_cover_cd = 0.0
+        self.design_cover_mag = COVER_MAGAZINE
+        self.design_cover_reload = 0.0
+        self.design_cover_flash = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -4127,6 +4161,70 @@ class Character:
             unit.speed = max(40.0, unit.speed * (1.0 + PUPPET_BOOST_STEP))
             boosted += 1
         return boosted
+
+    def is_cover_gunner(self):
+        return self.job_name == COVER_JOB_NAME
+
+    def cover_chase(self, target, game_state=None, multiplier=1.0):
+        """【追击】：对目标打出一次追击伤害（不消耗弹药、不给 MP）。"""
+        if target is None or not getattr(target, "alive", False):
+            return 0.0
+        gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
+        amount = self.get_current_basic_damage() * COVER_CHASE_RATIO * multiplier
+        dealt = target.take_damage(amount, source=self, damage_type="design_physical_cover_chase", game_state=gs)
+        if gs is not None and dealt > 0:
+            gs["beam_events"].append(BeamEvent(self.pos, target.pos, COVER_COLOR))
+            spawn_attack_impact(gs, target.pos, COVER_COLOR_DEEP, radius=10, thickness=2, burst_count=6)
+        return dealt
+
+    def _cover_pick_target(self, target, game_state):
+        if target is not None and getattr(target, "alive", False):
+            return target
+        gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
+        if gs is None:
+            return None
+        enemies = [
+            unit
+            for unit in gs.get("characters", [])
+            if getattr(unit, "alive", False) and unit.owner_id != self.owner_id and isinstance(unit, Character)
+        ]
+        if not enemies:
+            return None
+        return min(enemies, key=lambda unit: (unit.pos - self.pos).length_squared())
+
+    def on_ally_bullet_used(self, shooter, target, game_state=None):
+        """队友开了一发子弹：被动1 按冷却追击；被动2 按 5% 概率无视冷却追加追击。"""
+        if not self.is_cover_gunner() or not self.alive:
+            return
+        aim = self._cover_pick_target(target, game_state)
+        if aim is None:
+            return
+        # 被动1：协同射击（受内置冷却限制）
+        if self.design_cover_cd <= 0:
+            self.design_cover_cd = COVER_CHASE_COOLDOWN
+            self.cover_chase(aim, game_state)
+            self.design_cover_flash = 0.2
+        # 被动2：流弹（每发子弹 5% 概率，无视冷却）
+        if random.random() < COVER_STRAY_CHANCE:
+            self.cover_chase(self._cover_pick_target(target, game_state), game_state)
+            self.design_cover_flash = 0.25
+
+    def cover_begin_reload(self):
+        self.design_cover_reload = COVER_RELOAD_TIME
+        self.design_cover_mag = 0
+
+    def update_cover(self, dt, game_state=None):
+        """162 协同射手：协同冷却与弹匣装填。"""
+        if self.design_cover_flash > 0:
+            self.design_cover_flash = max(0.0, self.design_cover_flash - dt)
+        if self.design_cover_cd > 0:
+            self.design_cover_cd = max(0.0, self.design_cover_cd - dt)
+        if not self.is_cover_gunner():
+            return
+        if self.design_cover_reload > 0:
+            self.design_cover_reload = max(0.0, self.design_cover_reload - dt)
+            if self.design_cover_reload == 0:
+                self.design_cover_mag = COVER_MAGAZINE
 
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
@@ -7880,6 +7978,7 @@ class Character:
         self.update_needle(dt, game_state)
         self.update_ley(dt, game_state)
         self.update_acoustic(dt)
+        self.update_cover(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
@@ -8616,6 +8715,15 @@ class Character:
                 by = center[1] + self.radius + 10
                 pip = AMMO_COLOR if index < self.design_ammo_bullets else (72, 64, 46)
                 pygame.draw.circle(surface, pip, (bx, by), 3)
+        # 162 协同射手：弹匣（20 格极细刻度）
+        if self.is_cover_gunner():
+            for index in range(COVER_MAGAZINE):
+                bx = center[0] - (COVER_MAGAZINE - 1) * 1.2 + index * 2.4
+                by = center[1] + self.radius + 9
+                pip = COVER_COLOR if index < self.design_cover_mag else (58, 66, 78)
+                pygame.draw.rect(surface, pip, pygame.Rect(int(bx) - 1, int(by) - 2, 2, 4))
+            if self.design_cover_reload > 0:
+                pygame.draw.circle(surface, COVER_COLOR_DEEP, center, round(self.radius + 12), 2)
         # 158 破片枪手：弹匣刻度（8 格）+ 装填进度
         if self.is_scattergunner():
             for index in range(SCATTER_SHELLS):
