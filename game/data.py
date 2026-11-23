@@ -1396,7 +1396,7 @@ JOB_DEFS = {
         "use_design_attack_damage": True,
     },
     "Assassin": {
-        "shape": "triangle",
+        "shape": "dagger",
         "color": (20, 24, 28),
         "max_hp": 500,
         "mp_mode": "passive",

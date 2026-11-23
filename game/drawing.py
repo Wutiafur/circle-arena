@@ -25,6 +25,57 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         draw_shape_icon(surface, shape, mix_color(color, (255, 255, 255), 0.28), highlight_center, max(3, int(radius * 0.72)), outline=False)
     if shape == "circle":
         pygame.draw.circle(surface, color, center, round(radius))
+    elif shape == "dagger":
+        # 刺客图标：下垂匕首（刀尖朝下 + 横向护手 + 短柄 + 柄头），与剑圣的斜置太刀区分
+        # 深色角色（如刺客 (20,24,28)）自动提亮为钢银配色，否则在暗背景上几乎不可见
+        dark_body = sum(color) < 170
+        blade_color = mix_color(color, (238, 244, 252), 0.78) if dark_body else color
+        edge_color = mix_color(color, (255, 255, 255), 0.92) if dark_body else mix_color(color, (255, 255, 255), 0.55)
+        guard_color = mix_color(color, (196, 206, 220), 0.55) if dark_body else shade_color(color, 0.45)
+        hilt_color = mix_color(color, (150, 160, 174), 0.45) if dark_body else shade_color(color, 0.35)
+
+        tip = (center[0], center[1] + radius * 0.88)
+        blade_top_y = center[1] - radius * 0.14
+        half_w = max(1.4, radius * 0.19)
+        pygame.draw.polygon(
+            surface,
+            blade_color,
+            [tip, (center[0] + half_w, blade_top_y), (center[0] - half_w, blade_top_y)],
+        )
+        # 刃口高光
+        if radius >= 6:
+            pygame.draw.line(
+                surface,
+                edge_color,
+                (center[0] - half_w * 0.45, blade_top_y + radius * 0.04),
+                (center[0] - half_w * 0.12, center[1] + radius * 0.66),
+                max(1, int(radius * 0.10)),
+            )
+        # 横向护手
+        guard_half = max(1.6, radius * 0.44)
+        pygame.draw.line(
+            surface,
+            guard_color,
+            (center[0] - guard_half, blade_top_y),
+            (center[0] + guard_half, blade_top_y),
+            max(1, int(radius * 0.16)),
+        )
+        # 短柄
+        hilt_y = blade_top_y - radius * 0.52
+        pygame.draw.line(
+            surface,
+            hilt_color,
+            (center[0], blade_top_y),
+            (center[0], hilt_y),
+            max(1, int(radius * 0.18)),
+        )
+        # 柄头
+        pygame.draw.circle(
+            surface,
+            hilt_color,
+            (round(center[0]), round(hilt_y)),
+            max(1, int(radius * 0.13)),
+        )
     elif shape == "katana":
         # 剑圣图标：斜置太刀（刀身 + 护手 + 剑柄），整体收在图标圆框内
         dir_x, dir_y = 0.7071, -0.7071
