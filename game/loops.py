@@ -558,7 +558,8 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
     ordered_names = get_pokedex_ordered_names()
     selection = {"red": set(), "blue": set()}
     scroll = {"red": 0, "blue": 0}
-    list_top, list_h, row_h = 158, 550, 56
+    list_top, list_h, row_h = 158, 496, 56
+    overtime_mode = DUEL_OVERTIME_SHRINK
     TEAM_MAX = 8
     RED_COLOR = (224, 84, 76)
     BLUE_COLOR = (96, 160, 255)
@@ -585,6 +586,10 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
                 row_rects[side][name] = pygame.Rect(left, list_top + index * row_h, 340, row_h - 6)
         start_rect = pygame.Rect(244, 736, 312, 44)
         back_rect = pygame.Rect(244, 790, 312, 40)
+        overtime_rects = {}
+        for mode_index, (mode_key, _mode_name, _mode_desc) in enumerate(DUEL_OVERTIME_MODES):
+            overtime_rects[mode_key] = pygame.Rect(200 + mode_index * 186, 664, 176, 40)
+        desc_rect_center = (SCREEN_WIDTH // 2, 722)
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -599,6 +604,14 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
                     continue
                 if back_rect.collidepoint(mapped_pos):
                     return "menu"
+                picked_mode = None
+                for mode_key, mode_rect in overtime_rects.items():
+                    if mode_rect.collidepoint(mapped_pos):
+                        picked_mode = mode_key
+                        break
+                if picked_mode is not None:
+                    overtime_mode = picked_mode
+                    continue
                 if start_rect.collidepoint(mapped_pos) and selection["red"] and selection["blue"]:
                     prep = setup_loop(
                         screen, clock, title_font, subtitle_font, body_font, button_font,
@@ -613,6 +626,7 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
                         sorted(selection["blue"]),
                         prep["red"],
                         prep["blue"],
+                        overtime_mode=overtime_mode,
                     )
                 # 滑动条交互：拖动滑块 / 点击轨道跳转
                 if max_scroll > 0:
@@ -701,6 +715,26 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
             thumb_color = team_color if dragging_side == side else (110, 130, 150)
             pygame.draw.rect(canvas, thumb_color, thumb_rect, border_radius=4)
 
+        # 超时效果选择器
+        mode_label = subtitle_font.render("超时效果", True, (150, 164, 180))
+        canvas.blit(mode_label, mode_label.get_rect(midleft=(36, 684)))
+        for mode_key, mode_name, mode_desc in DUEL_OVERTIME_MODES:
+            mode_rect = overtime_rects[mode_key]
+            active = mode_key == overtime_mode
+            hovered = mouse_pos is not None and mode_rect.collidepoint(mouse_pos)
+            if active:
+                fill = MENU_ACCENT
+            elif hovered:
+                fill = MENU_BUTTON_HOVER
+            else:
+                fill = MENU_BUTTON
+            draw_panel(canvas, mode_rect, fill, radius=10, shadow_offset=(1, 1))
+            name_surface = subtitle_font.render(mode_name, True, TEXT_COLOR)
+            canvas.blit(name_surface, name_surface.get_rect(center=(mode_rect.centerx, mode_rect.centery)))
+        active_desc = next((desc for key, _name, desc in DUEL_OVERTIME_MODES if key == overtime_mode), "")
+        desc_surface = body_font.render(active_desc, True, (150, 164, 180))
+        canvas.blit(desc_surface, desc_rect_center)
+
         red_count, blue_count = len(selection["red"]), len(selection["blue"])
         ready = red_count >= 1 and blue_count >= 1
         draw_panel(canvas, start_rect, (255, 214, 120) if ready else MENU_BUTTON_DISABLED, radius=10, shadow_offset=(2, 2))
@@ -718,9 +752,12 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
         clock.tick(FPS)
 
 
-def _run_duel(screen, clock, title_font, subtitle_font, body_font, button_font, red_jobs, blue_jobs, red_positions=None, blue_positions=None):
+def _run_duel(screen, clock, title_font, subtitle_font, body_font, button_font, red_jobs, blue_jobs, red_positions=None, blue_positions=None, overtime_mode=None):
     gs = create_game_state(2, timed_weapon_orb_drops_enabled=False)
     gs["timed_weapon_orb_drops_enabled"] = False
+    # 擂台超时效果：缩圈 / 强化 / 蚀血（玩家在选人界面选择）
+    gs["duel_overtime_mode"] = overtime_mode
+    gs["overtime_disable_shrink"] = overtime_mode is not None and overtime_mode != DUEL_OVERTIME_SHRINK
     characters = []
     for index, job in enumerate(red_jobs):
         pos = red_positions[index] if red_positions else pygame.Vector2(ARENA_RECT.left + 110 + index * 54, ARENA_RECT.bottom - 110 - index * 54)

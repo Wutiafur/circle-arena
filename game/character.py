@@ -649,6 +649,9 @@ class Character:
         self.design_cover_mag = COVER_MAGAZINE
         self.design_cover_reload = 0.0
         self.design_cover_flash = 0.0
+        # 擂台超时效果（强化 / 蚀血）施加的修正
+        self.overtime_damage_amp = 0.0
+        self.overtime_heal_mult = 1.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -4936,6 +4939,12 @@ class Character:
     def heal(self, amount):
         if not self.alive or amount <= 0:
             return 0.0
+        # 擂台超时「强化」：受到的治疗降低
+        mult = getattr(self, "overtime_heal_mult", 1.0)
+        if mult < 1.0:
+            amount = amount * mult
+            if amount < 0.5:
+                return 0.0
         # 155 霜棺巫师【冰棺】：冻结期间无法被任何方式治疗
         if self.design_frost_coffin_timer > 0:
             return 0.0
@@ -5229,6 +5238,9 @@ class Character:
             return 0.0
 
         damage = amount
+        # 擂台超时「强化」：攻击方造成伤害提升
+        if source is not None and getattr(source, "overtime_damage_amp", 0.0) > 0:
+            damage *= 1.0 + source.overtime_damage_amp
         is_true_damage = str(damage_type).startswith("true_")
         # --- 玄血机制（主人定稿）：仅当场上存在玄血武者（132）时才激活 ---
         blood_active = False

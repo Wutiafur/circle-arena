@@ -262,7 +262,7 @@ def update_world_lists(game_state, dt):
     # 终局坍缩：开战（按人数提前的）秒数后安全圈收缩，圈外角色持续受到递增的真实伤害
     battle_elapsed = float(game_state.get("elapsed_time", 0.0))
     shrink_start = get_shrink_start_time(game_state)
-    if battle_elapsed >= shrink_start:
+    if not game_state.get("overtime_disable_shrink", False) and battle_elapsed >= shrink_start:
         safe_radius = float(game_state.get("arena_safe_radius", SHRINK_INITIAL_RADIUS))
         safe_radius = max(SHRINK_MIN_RADIUS, safe_radius - SHRINK_SPEED * dt)
         game_state["arena_safe_radius"] = safe_radius
@@ -279,6 +279,29 @@ def update_world_lists(game_state, dt):
                 if (unit.pos - center).length() <= safe_radius + getattr(unit, "radius", 0.0):
                     continue
                 unit.take_damage(tick_damage, source=None, damage_type="true_shrink_collapse", game_state=game_state)
+
+    # 擂台超时效果：强化（伤害提升 + 治疗削减）与蚀血（全体持续流失生命）
+    overtime_mode = game_state.get("duel_overtime_mode")
+    if overtime_mode and battle_elapsed >= DUEL_OVERTIME_START:
+        overtime_elapsed = battle_elapsed - DUEL_OVERTIME_START
+        if overtime_mode == DUEL_OVERTIME_RAGE:
+            amp = min(DUEL_RAGE_DAMAGE_CAP, DUEL_RAGE_DAMAGE_PER_SEC * overtime_elapsed)
+            heal_mult = max(DUEL_RAGE_HEAL_MIN, 1.0 - DUEL_RAGE_HEAL_PER_SEC * overtime_elapsed)
+            for unit in game_state.get("characters", []):
+                if not getattr(unit, "alive", False):
+                    continue
+                unit.overtime_damage_amp = amp
+                unit.overtime_heal_mult = heal_mult
+        elif overtime_mode == DUEL_OVERTIME_BLEED:
+            game_state["overtime_bleed_tick"] = game_state.get("overtime_bleed_tick", DUEL_BLEED_TICK) + dt
+            steps = int(overtime_elapsed // DUEL_BLEED_TICK)
+            bleed_damage = DUEL_BLEED_BASE + DUEL_BLEED_STEP * steps
+            while game_state["overtime_bleed_tick"] >= DUEL_BLEED_TICK:
+                game_state["overtime_bleed_tick"] -= DUEL_BLEED_TICK
+                for unit in game_state.get("characters", []):
+                    if not getattr(unit, "alive", False):
+                        continue
+                    unit.take_damage(bleed_damage, source=None, damage_type="true_overtime_bleed", game_state=game_state)
 
     for damage_text in game_state["damage_texts"]:
         damage_text.update(dt)
