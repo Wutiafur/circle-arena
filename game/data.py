@@ -4000,6 +4000,7 @@ FACTION_TAGS = {
     # 追击
     "DesignRole156_breakpoint_duelist": "追击",
     "DesignRole157_ammo_relay": "追击",
+    "DesignRole162_cover_gunner": "追击",
     # 四圣
     "DesignRole99_phoenix": "四圣",
     "DesignRole100_xuanwu": "四圣",
