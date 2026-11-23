@@ -25,6 +25,57 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         draw_shape_icon(surface, shape, mix_color(color, (255, 255, 255), 0.28), highlight_center, max(3, int(radius * 0.72)), outline=False)
     if shape == "circle":
         pygame.draw.circle(surface, color, center, round(radius))
+    elif shape == "katana":
+        # 剑圣图标：斜置太刀（刀身 + 护手 + 剑柄），整体收在图标圆框内
+        dir_x, dir_y = 0.7071, -0.7071
+        tip = (center[0] + dir_x * radius * 0.92, center[1] + dir_y * radius * 0.92)
+        guard_center = (center[0] - dir_x * radius * 0.18, center[1] - dir_y * radius * 0.18)
+        hilt_end = (center[0] - dir_x * radius * 0.80, center[1] - dir_y * radius * 0.80)
+        half_w = max(1.3, radius * 0.16)
+        nx, ny = -dir_y, dir_x
+        # 刀身（锥形）
+        pygame.draw.polygon(
+            surface,
+            color,
+            [
+                tip,
+                (guard_center[0] + nx * half_w, guard_center[1] + ny * half_w),
+                (guard_center[0] - nx * half_w, guard_center[1] - ny * half_w),
+            ],
+        )
+        # 刃口高光
+        if radius >= 8:
+            pygame.draw.line(
+                surface,
+                mix_color(color, (255, 255, 255), 0.65),
+                (guard_center[0] + nx * half_w * 0.45, guard_center[1] + ny * half_w * 0.45),
+                (tip[0] * 0.94 + guard_center[0] * 0.06, tip[1] * 0.94 + guard_center[1] * 0.06),
+                max(1, int(radius * 0.10)),
+            )
+        # 护手（垂直于刀身）
+        guard_half = max(2.0, radius * 0.42)
+        pygame.draw.line(
+            surface,
+            shade_color(color, 0.50),
+            (guard_center[0] + nx * guard_half, guard_center[1] + ny * guard_half),
+            (guard_center[0] - nx * guard_half, guard_center[1] - ny * guard_half),
+            max(2, int(radius * 0.17)),
+        )
+        # 剑柄
+        pygame.draw.line(
+            surface,
+            shade_color(color, 0.38),
+            guard_center,
+            hilt_end,
+            max(2, int(radius * 0.20)),
+        )
+        # 柄头
+        pygame.draw.circle(
+            surface,
+            shade_color(color, 0.30),
+            (round(hilt_end[0]), round(hilt_end[1])),
+            max(1, int(radius * 0.12)),
+        )
     elif shape == "square":
         rect = pygame.Rect(0, 0, radius * 1.8, radius * 1.8)
         rect.center = center

@@ -1729,7 +1729,7 @@ JOB_DEFS.update(
             "radius_scale": 1.16,
         },
         "Swordmaster": {
-            "shape": "triangle",
+            "shape": "katana",
             "color": (245, 245, 245),
             "max_hp": 750,
             "mp_mode": "attack_count",
