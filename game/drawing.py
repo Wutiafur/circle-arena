@@ -14,6 +14,72 @@ def _shape_arc_points(center, radius, start_deg, end_deg, steps=14):
     return points
 
 
+def draw_status_glyph(surface, kind, color, center, size=9):
+    """状态行图标：9x9 左近的极简字形，保证小尺寸可区分。"""
+    c = (round(center[0]), round(center[1]))
+    half = max(2, int(size * 0.5))
+    dark = shade_color(color, 0.55)
+    if kind == "circle":
+        pygame.draw.circle(surface, color, c, half)
+        pygame.draw.circle(surface, (18, 22, 28), c, max(1, half // 2))
+    elif kind == "dot":
+        pygame.draw.circle(surface, color, c, max(2, half - 1))
+    elif kind == "pinhole":
+        pygame.draw.circle(surface, color, c, half, max(1, int(size * 0.14)))
+        pygame.draw.circle(surface, color, c, max(1, half // 2))
+    elif kind == "hex":
+        pts = [
+            (c[0] + math.cos(math.pi / 3 * i - math.pi / 2) * half, c[1] + math.sin(math.pi / 3 * i - math.pi / 2) * half)
+            for i in range(6)
+        ]
+        pygame.draw.polygon(surface, color, pts)
+        pygame.draw.polygon(surface, dark, pts, 1)
+    elif kind == "square":
+        rect = pygame.Rect(0, 0, half * 2, half * 2)
+        rect.center = c
+        pygame.draw.rect(surface, color, rect, max(1, int(size * 0.16)))
+    elif kind == "cross":
+        w = max(1, int(size * 0.18))
+        pygame.draw.line(surface, color, (c[0] - half, c[1] - half), (c[0] + half, c[1] + half), w + 1)
+        pygame.draw.line(surface, color, (c[0] - half, c[1] + half), (c[0] + half, c[1] - half), w + 1)
+    elif kind == "slash":
+        pygame.draw.line(surface, color, (c[0] - half, c[1] + half), (c[0] + half, c[1] - half), max(2, int(size * 0.22)))
+    elif kind == "triangle":
+        pts = [(c[0], c[1] - half), (c[0] + half, c[1] + half), (c[0] - half, c[1] + half)]
+        pygame.draw.polygon(surface, color, pts)
+    elif kind == "flame":
+        pts = [(c[0], c[1] - half), (c[0] + half, c[1] + half), (c[0], c[1] + max(1, half // 2)), (c[0] - half, c[1] + half)]
+        pygame.draw.polygon(surface, color, pts)
+        pygame.draw.polygon(surface, mix_color(color, (255, 240, 180), 0.55), pts, 1)
+    elif kind == "diamond":
+        pts = [(c[0], c[1] - half), (c[0] + half, c[1]), (c[0], c[1] + half), (c[0] - half, c[1])]
+        pygame.draw.polygon(surface, color, pts)
+        pygame.draw.polygon(surface, dark, pts, 1)
+    elif kind == "crack":
+        pts = [
+            (c[0] - half, c[1] - half + 1),
+            (c[0], c[1] - 1),
+            (c[0] - 2, c[1] + 2),
+            (c[0] + half, c[1] + half),
+        ]
+        pygame.draw.lines(surface, color, False, pts, max(1, int(size * 0.16)))
+    elif kind == "snow":
+        w = max(1, int(size * 0.14))
+        for angle_deg in (0, 60, 120):
+            angle = math.radians(angle_deg)
+            dx = math.cos(angle) * half
+            dy = math.sin(angle) * half
+            pygame.draw.line(surface, color, (c[0] - dx, c[1] - dy), (c[0] + dx, c[1] + dy), w)
+    elif kind == "ring":
+        pygame.draw.circle(surface, color, c, half, max(2, int(size * 0.22)))
+    elif kind == "bar":
+        rect = pygame.Rect(0, 0, max(2, int(size * 0.32)), half * 2)
+        rect.center = c
+        pygame.draw.rect(surface, color, rect, border_radius=1)
+    else:
+        pygame.draw.circle(surface, color, c, half)
+
+
 def draw_shape_icon(surface, shape, color, center, radius, outline=True):
     radius = max(4, radius)
     if outline:

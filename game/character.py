@@ -139,6 +139,20 @@ def notify_chase_triggered(source, target):
         _CHASE_NOTIFY_DEPTH -= 1
 
 
+_STATUS_COUNT_FONT = None
+
+
+def get_status_count_font():
+    """状态行层数用的 10px 小字体（惰性初始化，避免导入期依赖 pygame.font）。"""
+    global _STATUS_COUNT_FONT
+    if _STATUS_COUNT_FONT is None:
+        try:
+            _STATUS_COUNT_FONT = pygame.font.Font(None, 12)
+        except Exception:
+            return None
+    return _STATUS_COUNT_FONT
+
+
 _BULLET_NOTIFY_DEPTH = 0
 
 
@@ -8792,63 +8806,6 @@ class Character:
                 twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
                 pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
                 pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
-        # 154 雪球术士：霜标雪花（3 颗，满层转红）
-        if self.design_snow_mark > 0:
-            snow_color = SNOW_COLOR if self.design_snow_mark < SNOW_MARK_MAX else (240, 120, 140)
-            for index in range(self.design_snow_mark):
-                angle = math.radians(-90 + index * 120 + self.design_snow_flash * 240.0)
-                sx = center[0] + math.cos(angle) * (self.radius + 9)
-                sy = center[1] + math.sin(angle) * (self.radius + 9)
-                pygame.draw.circle(surface, snow_color, (round(sx), round(sy)), 2)
-        # 155 霜棺巫师：寒霜冰晶（5 片）
-        if self.design_frost_chill > 0:
-            for index in range(self.design_frost_chill):
-                fx = center[0] - (FROST_CHILL_MAX - 1) * 3 + index * 6
-                fy = center[1] - self.radius - 14
-                pygame.draw.polygon(
-                    surface,
-                    FROST_COLOR if self.design_frost_chill < FROST_CHILL_MAX else (255, 255, 255),
-                    [(fx, fy - 3), (fx + 2, fy), (fx, fy + 3), (fx - 2, fy)],
-                )
-        if self.design_frost_coffin_timer > 0:
-            coffin_pulse = 0.5 + 0.5 * math.sin(self.design_frost_coffin_timer * 16.0)
-            pygame.draw.circle(surface, (*FROST_COLOR, int(110 + 80 * coffin_pulse)), center, round(self.radius + 10), 2)
-        # 156 破军剑客：破裂纹（每层一道，满层转亮）
-        if self.design_break_mark > 0:
-            crack_color = BREAK_COLOR if self.design_break_mark < BREAK_MARK_MAX else (255, 232, 176)
-            for index in range(self.design_break_mark):
-                angle = math.radians(45 + index * (360.0 / BREAK_MARK_MAX))
-                inner = (center[0] + math.cos(angle) * self.radius * 0.35, center[1] + math.sin(angle) * self.radius * 0.35)
-                outer = (center[0] + math.cos(angle) * self.radius * 1.10, center[1] + math.sin(angle) * self.radius * 1.10)
-                pygame.draw.line(surface, crack_color, inner, outer, 2)
-        # 157 弹药中继师：支援弹（脚下 5 颗铜金弹丸，用掉一颗暗一颗）
-        if self.is_ammo_relay() and self.design_ammo_state:
-            for index in range(AMMO_BULLETS):
-                bx = center[0] - (AMMO_BULLETS - 1) * 4 + index * 8
-                by = center[1] + self.radius + 10
-                pip = AMMO_COLOR if index < self.design_ammo_bullets else (72, 64, 46)
-                pygame.draw.circle(surface, pip, (bx, by), 3)
-        # 162 协同射手：弹匣（20 格极细刻度）
-        if self.is_cover_gunner():
-            for index in range(COVER_MAGAZINE):
-                bx = center[0] - (COVER_MAGAZINE - 1) * 1.2 + index * 2.4
-                by = center[1] + self.radius + 9
-                pip = COVER_COLOR if index < self.design_cover_mag else (58, 66, 78)
-                pygame.draw.rect(surface, pip, pygame.Rect(int(bx) - 1, int(by) - 2, 2, 4))
-            if self.design_cover_reload > 0:
-                pygame.draw.circle(surface, COVER_COLOR_DEEP, center, round(self.radius + 12), 2)
-        # 158 破片枪手：弹匣刻度（8 格）+ 装填进度
-        if self.is_scattergunner():
-            for index in range(SCATTER_SHELLS):
-                bx = center[0] - (SCATTER_SHELLS - 1) * 3 + index * 6
-                by = center[1] + self.radius + 10
-                pip = SCATTER_COLOR if index < self.design_scatter_shells else (64, 70, 82)
-                pygame.draw.rect(surface, pip, pygame.Rect(bx - 2, by - 2, 4, 5))
-            if self.design_scatter_reload > 0:
-                ratio = 1.0 - clamp(self.design_scatter_reload / SCATTER_RELOAD_TIME, 0.0, 1.0)
-                bar = pygame.Rect(center[0] - 16, center[1] + self.radius + 16, 32, 3)
-                pygame.draw.rect(surface, (44, 50, 62), bar)
-                pygame.draw.rect(surface, SCATTER_COLOR, pygame.Rect(bar.left, bar.top, max(1, int(32 * ratio)), 3))
         # 160 地脉守望：岩壳（护盾越厚壳越亮）+ 引动符文
         if self.is_leywarden() and self.true_shield > 0:
             ratio = clamp(self.true_shield / max(1.0, self.ley_shield_cap()), 0.0, 1.0)
@@ -8865,17 +8822,6 @@ class Character:
             pygame.draw.circle(surface, LEY_COLOR_DEEP, center, round(self.radius + 12), 2)
         # 153 圣拳战医：战伤条（脚下金色细条）+ 姿态光环
         if self.is_battle_medic():
-            if self.design_medic_warwound > 0:
-                bar_w = 30
-                ratio = clamp(self.design_medic_warwound / MEDIC_WARWOUND_MAX, 0.0, 1.0)
-                bar_rect = pygame.Rect(round(self.pos.x - bar_w / 2), round(self.pos.y + self.radius + 6), bar_w, 3)
-                pygame.draw.rect(surface, (58, 52, 36), bar_rect, border_radius=1)
-                pygame.draw.rect(
-                    surface,
-                    MEDIC_COLOR_DEEP,
-                    pygame.Rect(bar_rect.left, bar_rect.top, max(1, int(bar_w * ratio)), 3),
-                    border_radius=1,
-                )
             if self.design_medic_stance:
                 pulse = 0.5 + 0.5 * math.sin(self.design_medic_flash * 20.0 + self.pos.x * 0.05)
                 pygame.draw.circle(surface, (*MEDIC_COLOR_DEEP, int(120 + 90 * pulse)), center, round(self.radius + 8), 2)
@@ -9256,12 +9202,109 @@ class Character:
         if self.bloodwraith_rage_active:
             pygame.draw.circle(surface, (120, 18, 24), center, round(self.radius + 11), 2)
 
+    def get_status_entries(self):
+        """收集当前生效的状态：返回 [(状态key, 层数)]，按显示优先级排序。"""
+        entries = []
+        # 控制类
+        if getattr(self, "stun_timer", 0.0) > 0:
+            entries.append(("stun", 1))
+        if getattr(self, "freeze_timer", 0.0) > 0:
+            entries.append(("freeze", 1))
+        if getattr(self, "root_timer", 0.0) > 0:
+            entries.append(("root", 1))
+        if getattr(self, "silence_timer", 0.0) > 0:
+            entries.append(("silence", 1))
+        if getattr(self, "disarm_timer", 0.0) > 0:
+            entries.append(("disarm", 1))
+        if getattr(self, "design_taunt_timer", 0.0) > 0:
+            entries.append(("taunt", 1))
+        # 持续伤害
+        poison = int(getattr(self, "poison_stacks", 0))
+        if poison > 0:
+            entries.append(("poison", poison))
+        burn = len(getattr(self, "hell_burn_timers", []) or [])
+        if burn > 0:
+            entries.append(("burn", burn))
+        cold = int(getattr(self, "design_cold_stacks", 0))
+        if cold > 0:
+            entries.append(("cold", cold))
+        # 标记类
+        brk = int(getattr(self, "design_break_mark", 0))
+        if brk > 0:
+            entries.append(("break", brk))
+        chill = int(getattr(self, "design_frost_chill", 0))
+        if chill > 0:
+            entries.append(("chill", chill))
+        snow = int(getattr(self, "design_snow_mark", 0))
+        if snow > 0:
+            entries.append(("snowmark", snow))
+        hole = int(getattr(self, "design_needle_pinhole", 0))
+        if hole > 0:
+            entries.append(("pinhole", hole))
+        if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
+            entries.append(("coffin", 1))
+        if getattr(self, "design_vulnerable_timer", 0.0) > 0:
+            entries.append(("vulnerable", 1))
+        if getattr(self, "design_scatter_break_timer", 0.0) > 0:
+            entries.append(("scatterbreak", 1))
+        if getattr(self, "design_rampart_imbalance_timer", 0.0) > 0:
+            entries.append(("imbalance", 1))
+        # 自身资源 / 增益
+        warwound = float(getattr(self, "design_medic_warwound", 0.0))
+        if warwound > 0:
+            entries.append(("warwound", int(round(warwound))))
+        if getattr(self, "design_ammo_state", False):
+            entries.append(("ammo", int(getattr(self, "design_ammo_bullets", 0))))
+        if self.is_scattergunner() and (self.design_scatter_shells < SCATTER_SHELLS or self.design_scatter_reload > 0):
+            entries.append(("shells", int(self.design_scatter_shells)))
+        if self.is_cover_gunner() and (self.design_cover_mag < COVER_MAGAZINE or self.design_cover_reload > 0):
+            entries.append(("covermag", int(self.design_cover_mag)))
+        if getattr(self, "design_ley_empower", 0.0) > 0:
+            entries.append(("empower", 1))
+        return entries
+
+    def draw_status_row(self, surface):
+        """头顶统一状态行：图标 + 层数，最多 6 个，溢出显示 +N。"""
+        entries = self.get_status_entries()
+        if not entries:
+            return
+        max_icons = 6
+        shown = entries[:max_icons]
+        overflow = max(0, len(entries) - max_icons)
+        spacing = 16
+        icon_size = 10
+        row_w = len(shown) * spacing + (18 if overflow else 0)
+        start_x = round(self.pos.x - row_w / 2 + spacing / 2)
+        row_y = round(self.pos.y - self.radius - 30)
+        # 深色衬底：保证图标在任意背景上都清晰
+        backing = pygame.Surface((int(row_w) + 10, 17), pygame.SRCALPHA)
+        pygame.draw.rect(backing, (10, 14, 20, 175), backing.get_rect(), border_radius=5)
+        surface.blit(backing, (start_x - spacing // 2 - 5, row_y - 8))
+        for index, (key, count) in enumerate(shown):
+            icon_def = STATUS_ICON_DEFS.get(key)
+            if icon_def is None:
+                continue
+            kind, color = icon_def[0], icon_def[1]
+            x = start_x + index * spacing
+            draw_status_glyph(surface, kind, color, (x, row_y), icon_size)
+            if count >= 2:
+                count_font = get_status_count_font()
+                if count_font is not None:
+                    digit = count_font.render(str(min(count, 99)), True, (226, 234, 244))
+                    surface.blit(digit, (x + 7, row_y - 1))
+        if overflow:
+            count_font = get_status_count_font()
+            if count_font is not None:
+                more = count_font.render("+%d" % overflow, True, (176, 188, 204))
+                surface.blit(more, (start_x + len(shown) * spacing + 1, row_y - 5))
+
     def draw(self, surface, label_font):
         if not self.alive:
             return
         self.draw_spawn_fx(surface)
         self.draw_shape(surface)
         self.draw_bars(surface, label_font)
+        self.draw_status_row(surface)
         self.draw_skill_fx(surface)
         # 充能师过载受益者：头顶悬浮金色「充」字铭文（充能师本人已用充能核表示，不重复）
         if self.job_name != CHARGE_MASTER_JOB_NAME and self.design_overload_timer > 0:
