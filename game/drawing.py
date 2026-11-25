@@ -791,6 +791,50 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
             mx = center[0] + radius * offset * 0.5 + radius * 0.64
             my = center[1] - radius * 0.18
             pygame.draw.circle(surface, (255, 226, 158), (int(mx), int(my)), max(1, int(radius * 0.13)))
+    elif shape == "triad_orb":
+        # 163 三相咒士：三色分瓣球体 + 旋转色环（毒绿 / 炎红 / 冰蓝）
+        triad_colors = (TRIAD_POISON_COLOR, TRIAD_BURN_COLOR, TRIAD_COLD_COLOR)
+        sphere_r = radius * 0.78
+        for index, tri_color in enumerate(triad_colors):
+            start_angle = math.pi / 2 + index * (math.tau / 3)
+            pygame.draw.polygon(
+                surface,
+                tri_color,
+                [center]
+                + [
+                    (
+                        center[0] + math.cos(start_angle + step * (math.tau / 3) / 8) * sphere_r,
+                        center[1] + math.sin(start_angle + step * (math.tau / 3) / 8) * sphere_r,
+                    )
+                    for step in range(9)
+                ],
+            )
+        pygame.draw.circle(surface, (24, 28, 34), center, round(sphere_r), max(1, int(radius * 0.08)))
+        # 旋转色环
+        pygame.draw.arc(
+            surface,
+            TRIAD_POISON_COLOR,
+            pygame.Rect(0, 0, radius * 2.0, radius * 2.0),
+            0.0,
+            math.pi / 2,
+            max(1, int(radius * 0.12)),
+        )
+        pygame.draw.arc(
+            surface,
+            TRIAD_BURN_COLOR,
+            pygame.Rect(0, 0, radius * 2.0, radius * 2.0),
+            math.pi / 2,
+            math.pi,
+            max(1, int(radius * 0.12)),
+        )
+        pygame.draw.arc(
+            surface,
+            TRIAD_COLD_COLOR,
+            pygame.Rect(0, 0, radius * 2.0, radius * 2.0),
+            math.pi,
+            math.pi * 1.5,
+            max(1, int(radius * 0.12)),
+        )
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center

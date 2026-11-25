@@ -3773,6 +3773,31 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 163:
+        # 163 三相咒士【三相咒弹】：命中时随机给目标上 1 层中毒 / 灼烧 / 寒冷
+        direction = target.pos - attacker.pos
+        if direction.length_squared() <= 1e-6:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+
+        def _triad_on_hit(projectile, hit_target, dealt, hit_game_state):
+            if dealt > 0 and isinstance(hit_target, Character):
+                attacker.triad_apply_random(hit_target, hit_game_state)
+
+        spawn_design_projectile(
+            attacker,
+            game_state,
+            direction,
+            attacker.get_current_basic_damage(),
+            attacker.get_design_damage_type("basic"),
+            (TRIAD_BURN_COLOR if random.random() < 0.5 else TRIAD_COLD_COLOR),
+            speed=760.0,
+            max_range=attacker.get_current_attack_range(),
+            on_hit=_triad_on_hit,
+        )
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 162:
         # 162 协同射手【双管连射】：弹匣 20 发，打空换弹 2 秒；开火会触发同队其他协同射手
         if attacker.design_cover_reload > 0:
@@ -5417,6 +5442,12 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "triad_detonate":
+        # 163 三相咒士【三相引爆】：对最近敌人附加各 2 层后引爆
+        target = select_nearest_enemy(caster, game_state["characters"])
+        if target is None:
+            return False
+        caster.triad_detonate(target, game_state)
     elif token == "cover_barrage":
         # 162 协同射手【全弹协同】：立即对场上所有敌人各打出 1 发追击
         targets = [unit for unit in get_targetables(game_state) if getattr(unit, "alive", False) and unit.owner_id != caster.owner_id]

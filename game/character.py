@@ -652,6 +652,9 @@ class Character:
         # 擂台超时效果（强化 / 蚀血）施加的修正
         self.overtime_damage_amp = 0.0
         self.overtime_heal_mult = 1.0
+        # 163 三相咒士：寒冷层数（每层减速 + 受伤提升）
+        self.design_cold_stacks = 0
+        self.design_cold_timer = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -1830,6 +1833,9 @@ class Character:
     def add_poison_progress(self, amount):
         if amount <= 0:
             return
+        # 163 三相咒士【三相免疫】：免疫中毒
+        if self.is_triad_hexer():
+            return
         self.poison_stack_progress += amount
         while self.poison_stack_progress >= 1.0:
             self.poison_stack_progress -= 1.0
@@ -1866,15 +1872,19 @@ class Character:
         for _ in range(stacks):
             self.bleed_decay_timers.append(duration)
 
-    def apply_hell_burn(self, stacks=1, duration=HELLBRINGER_BURN_DURATION, source=None):
+    def apply_hell_burn(self, stacks=1, duration=HELLBRINGER_BURN_DURATION, source=None, max_stacks=None):
         stacks = max(1, int(stacks))
         duration = max(0.0, float(duration))
         if duration <= 0:
             return
+        # 163 三相咒士【三相免疫】：免疫灼烧
+        if self.is_triad_hexer():
+            return
+        stack_cap = HELLBRINGER_BURN_MAX_STACKS if max_stacks is None else int(max_stacks)
         if source is not None:
             self.hell_burn_source = source
         for _ in range(stacks):
-            if len(self.hell_burn_timers) < HELLBRINGER_BURN_MAX_STACKS:
+            if len(self.hell_burn_timers) < stack_cap:
                 self.hell_burn_timers.append(duration)
             else:
                 weakest_index = min(range(len(self.hell_burn_timers)), key=self.hell_burn_timers.__getitem__)
@@ -4229,6 +4239,93 @@ class Character:
             if self.design_cover_reload == 0:
                 self.design_cover_mag = COVER_MAGAZINE
 
+    def is_triad_hexer(self):
+        return self.job_name == TRIAD_JOB_NAME
+
+    def apply_cold(self, stacks=1):
+        """【寒冷】：叠层（上限 5），每层移速 -6%、受伤 +2%，3 秒刷新。"""
+        if self.is_triad_hexer():
+            return
+        if not self.alive:
+            return
+        self.design_cold_stacks = min(TRIAD_COLD_MAX, int(self.design_cold_stacks) + max(1, int(stacks)))
+        self.design_cold_timer = TRIAD_COLD_DURATION
+        self.apply_slow(self.design_cold_stacks * TRIAD_COLD_SLOW_PER, 1.2)
+
+    def triad_cold_reduction(self):
+        if self.design_cold_stacks <= 0:
+            return 0.0
+        return self.design_cold_stacks * TRIAD_COLD_AMP_PER
+
+    def triad_apply_random(self, target, game_state=None):
+        """【三相轮转】：随机给目标上 1 层中毒 / 灼烧 / 寒冷。"""
+        if target is None or not getattr(target, "alive", False):
+            return None
+        roll = random.random()
+        if roll < 1.0 / 3.0:
+            if hasattr(target, "add_poison_progress"):
+                target.add_poison_progress(1.0)
+            return "poison"
+        if roll < 2.0 / 3.0:
+            if hasattr(target, "apply_hell_burn"):
+                target.apply_hell_burn(1, HELLBRINGER_BURN_DURATION, self, max_stacks=999)
+            return "burn"
+        if hasattr(target, "apply_cold"):
+            target.apply_cold(1)
+        return "cold"
+
+    def triad_detonate(self, target, game_state=None):
+        """【三相引爆】：附加各 2 层后引爆全部三种层数，造成真实伤害。"""
+        if target is None or not getattr(target, "alive", False):
+            return 0.0
+        gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
+        # 1) 各附加 2 层
+        for _ in range(TRIAD_DETONATE_STACKS):
+            if hasattr(target, "add_poison_progress"):
+                target.add_poison_progress(1.0)
+            if hasattr(target, "apply_hell_burn"):
+                target.apply_hell_burn(1, HELLBRINGER_BURN_DURATION, self, max_stacks=999)
+            if hasattr(target, "apply_cold"):
+                target.apply_cold(1)
+        # 2) 统计三种层数
+        poison_stacks = int(getattr(target, "poison_stacks", 0))
+        burn_stacks = len(getattr(target, "hell_burn_timers", []) or [])
+        cold_stacks = int(getattr(target, "design_cold_stacks", 0))
+        total = poison_stacks + burn_stacks + cold_stacks
+        if total <= 0:
+            return 0.0
+        damage = (
+            poison_stacks * TRIAD_POISON_PER_STACK
+            + burn_stacks * TRIAD_BURN_PER_STACK
+            + cold_stacks * TRIAD_COLD_PER_STACK
+        )
+        # 3) 三态共鸣
+        if poison_stacks >= 1 and burn_stacks >= 1 and cold_stacks >= 1:
+            damage += total * TRIAD_RESONANCE_PER_STACK
+            if hasattr(target, "apply_root"):
+                target.apply_root(TRIAD_ROOT_TIME)
+        # 4) 清空三种状态
+        target.poison_stacks = 0
+        target.poison_stack_progress = 0.0
+        target.hell_burn_timers = []
+        target.design_cold_stacks = 0
+        target.design_cold_timer = 0.0
+        dealt = target.take_damage(damage, source=self, damage_type="true_triad_detonate", game_state=gs)
+        if gs is not None:
+            for tri_color in (TRIAD_POISON_COLOR, TRIAD_BURN_COLOR, TRIAD_COLD_COLOR):
+                spawn_attack_impact(gs, target.pos, tri_color, radius=26, thickness=3, burst_count=12)
+            gs["shake_timer"] = max(gs.get("shake_timer", 0.0), 0.12)
+            gs["shake_magnitude"] = max(gs.get("shake_magnitude", 0.0), 4.0)
+        return dealt
+
+    def update_triad(self, dt):
+        """163 三相咒士：寒冷衰减。"""
+        if self.design_cold_stacks <= 0:
+            return
+        self.design_cold_timer = max(0.0, self.design_cold_timer - dt)
+        if self.design_cold_timer == 0:
+            self.design_cold_stacks = 0
+
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
         if self.design_arc_spell_penalty_timer > 0:
@@ -5444,6 +5541,9 @@ class Character:
             damage -= absorbed
             if damage <= 0:
                 return 0.0
+        # 163 三相咒士【寒冷】：每层使受到伤害 +2%（最多 5 层 +10%）
+        if self.design_cold_stacks > 0 and not is_true_damage:
+            damage *= 1.0 + self.triad_cold_reduction()
         # 161 傀儡祭司【牵丝】：每具存活尸偶 -6% 受伤（上限 -24%）
         if self.is_necropuppeteer() and not is_true_damage and damage > 0:
             reduce_ratio = self.puppet_reduction(game_state)
@@ -7991,6 +8091,7 @@ class Character:
         self.update_ley(dt, game_state)
         self.update_acoustic(dt)
         self.update_cover(dt, game_state)
+        self.update_triad(dt)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         if self.design_dawn_shelter_timer > 0:
