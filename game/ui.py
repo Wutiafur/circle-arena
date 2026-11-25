@@ -10,6 +10,7 @@ from game.data import *
 from game.utils import *
 from game.drawing import *
 from game.engine import *
+from game import i18n
 from game import runtime
 
 def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hover_name, disable_timed_weapon_drops, disabled_count=0):
@@ -36,8 +37,8 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     for tx in (162, 638):
         pygame.draw.circle(screen, (110, 170, 255), (tx, 104), 12, 2)
         pygame.draw.circle(screen, (110, 170, 255), (tx, 104), 6, 2)
-    title = title_font.render("圆环斗场", True, TEXT_COLOR)
-    subtitle = subtitle_font.render("自动对战竞技场 · 百余名角色混战", True, (180, 192, 208))
+    title = title_font.render(i18n.t("menu.title"), True, TEXT_COLOR)
+    subtitle = subtitle_font.render(i18n.t("menu.subtitle"), True, (180, 192, 208))
     screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 92)))
     screen.blit(subtitle, subtitle.get_rect(center=(SCREEN_WIDTH // 2, 128)))
 
@@ -52,12 +53,13 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     faction_rect = pygame.Rect(244, 672, 150, 46)
     win_rate_rect = pygame.Rect(402, 672, 150, 46)
     settings_rect = pygame.Rect(558, 352, 118, 34)
+    language_rect = pygame.Rect(SCREEN_WIDTH - 116, 24, 96, 34)
     weapon_drops_rect = pygame.Rect(244, 356, 300, 28)
     weapon_checkbox_rect = pygame.Rect(244, 356, 20, 20)
 
     draw_panel(screen, panel_rect, MENU_PANEL, accent_color=(90, 122, 176), radius=18)
 
-    label = button_font.render(f"参赛人数: {player_count}", True, TEXT_COLOR)
+    label = button_font.render(i18n.t("menu.player_count", player_count), True, TEXT_COLOR)
     label_rect = label.get_rect(center=(SCREEN_WIDTH // 2, 238))
     screen.blit(label, label_rect)
 
@@ -85,11 +87,15 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     draw_panel(screen, settings_rect, settings_color, radius=8, shadow_offset=(1, 1))
     draw_panel(screen, effects_rect, effects_color, radius=12, shadow_offset=(2, 3))
     draw_panel(screen, ban_rect, ban_color, radius=12, shadow_offset=(2, 3))
+    language_color = MENU_BUTTON_HOVER if hover_name == "language" else MENU_BUTTON
+    draw_panel(screen, language_rect, language_color, radius=10, shadow_offset=(2, 2))
+    language_text = subtitle_font.render(i18n.t("menu.language"), True, (255, 214, 120))
+    screen.blit(language_text, language_text.get_rect(center=language_rect.center))
     draw_panel(screen, faction_rect, faction_color, radius=12, shadow_offset=(2, 3))
     draw_panel(screen, win_rate_rect, win_rate_color, radius=12, shadow_offset=(2, 3))
 
     # 开始按钮 ▶ 图标 + 文案
-    start_text = button_font.render("死斗战", True, TEXT_COLOR)
+    start_text = button_font.render(i18n.t("menu.start"), True, TEXT_COLOR)
     tri = [(start_rect.left + 24, start_rect.centery - 9), (start_rect.left + 24, start_rect.centery + 9), (start_rect.left + 36, start_rect.centery)]
     pygame.draw.polygon(screen, (255, 214, 120), tri)
     screen.blit(start_text, start_text.get_rect(center=(start_rect.centerx + 6, start_rect.centery)))
@@ -108,12 +114,12 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
 
     minus_text = title_font.render("-", True, TEXT_COLOR)
     plus_text = title_font.render("+", True, TEXT_COLOR)
-    pokedex_text = button_font.render(POKEDEX_UI_TEXT["menu_button"], True, TEXT_COLOR)
-    duel_text = subtitle_font.render("擂台模式", True, TEXT_COLOR)
-    effects_text = subtitle_font.render(EFFECT_UI_TEXT["menu_button"], True, TEXT_COLOR)
-    ban_text = subtitle_font.render(f"禁用角色 ({disabled_count}/3)", True, TEXT_COLOR)
-    faction_text = subtitle_font.render("阵营图鉴", True, TEXT_COLOR)
-    win_rate_text = subtitle_font.render("胜率", True, TEXT_COLOR)
+    pokedex_text = button_font.render(i18n.t("menu.pokedex"), True, TEXT_COLOR)
+    duel_text = subtitle_font.render(i18n.t("menu.duel"), True, TEXT_COLOR)
+    effects_text = subtitle_font.render(i18n.t("menu.effects"), True, TEXT_COLOR)
+    ban_text = subtitle_font.render(i18n.t("menu.ban", disabled_count, 3), True, TEXT_COLOR)
+    faction_text = subtitle_font.render(i18n.t("menu.faction"), True, TEXT_COLOR)
+    win_rate_text = subtitle_font.render(i18n.t("menu.win_rate"), True, TEXT_COLOR)
     screen.blit(minus_text, minus_text.get_rect(center=decrement_rect.center))
     screen.blit(plus_text, plus_text.get_rect(center=increment_rect.center))
     screen.blit(pokedex_text, pokedex_text.get_rect(center=(pokedex_rect.centerx + 8, pokedex_rect.centery)))
@@ -123,11 +129,11 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     screen.blit(faction_text, faction_text.get_rect(center=(faction_rect.centerx + 8, faction_rect.centery)))
     screen.blit(win_rate_text, win_rate_text.get_rect(center=(win_rate_rect.centerx + 8, win_rate_rect.centery)))
 
-    hint = subtitle_font.render(f"最少 {MIN_CHARACTERS} 人，最多 {MAX_CHARACTERS} 人", True, (150, 164, 180))
+    hint = subtitle_font.render(i18n.t("menu.player_range"), True, (150, 164, 180))
     screen.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 430)))
 
     row_color = TEXT_COLOR if hover_name == "weapon_drops" else (180, 192, 208)
-    row_text = subtitle_font.render("关闭定时武器掉落", True, row_color)
+    row_text = subtitle_font.render(i18n.t("menu.weapon_drops"), True, row_color)
     screen.blit(row_text, (weapon_drops_rect.left + 30, weapon_drops_rect.top - 1))
 
     checkbox_fill = MENU_BUTTON_HOVER if hover_name == "weapon_drops" else MENU_BUTTON
@@ -143,11 +149,11 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     settings_color_on = MENU_ACCENT if GAME_SETTINGS.get("fullscreen") else settings_color
     pygame.draw.circle(screen, (120, 160, 210), (settings_rect.left + 20, settings_rect.centery), 6, 2)
     pygame.draw.circle(screen, (120, 160, 210), (settings_rect.left + 20, settings_rect.centery), 2, 1)
-    settings_text = subtitle_font.render("设置", True, TEXT_COLOR)
+    settings_text = subtitle_font.render(i18n.t("menu.settings"), True, TEXT_COLOR)
     screen.blit(settings_text, (settings_rect.left + 34, settings_rect.centery - settings_text.get_height() // 2))
 
     # 底部信息条
-    version_text = subtitle_font.render(f"已收录 {len(JOB_DEFS)} 名角色 · 圆环斗场 v0.9 · Enter 进入死斗战", True, (150, 164, 180))
+    version_text = subtitle_font.render(i18n.t("menu.footer", len(JOB_DEFS)), True, (150, 164, 180))
     screen.blit(version_text, version_text.get_rect(midbottom=(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 10)))
 
     return {
@@ -177,6 +183,7 @@ def get_menu_button_rects():
         "win_rate": pygame.Rect(402, 672, 150, 46),
         "settings": pygame.Rect(558, 352, 118, 34),
         "weapon_drops": pygame.Rect(244, 356, 300, 28),
+        "language": pygame.Rect(SCREEN_WIDTH - 116, 24, 96, 34),
     }
 
 
@@ -302,10 +309,10 @@ def draw_pause_menu(surface, title_font, subtitle_font, button_font, hover_name)
 def draw_pokedex(screen, title_font, subtitle_font, body_font, button_font, selected_name, list_scroll_offset, detail_scroll_offset, hover_name, search_query="", stats=None, ordered_names=None, cached_detail=None, list_thumb_dragging=False):
     screen.fill(BACKGROUND_COLOR)
 
-    title = title_font.render(POKEDEX_UI_TEXT["title"], True, TEXT_COLOR)
+    title = title_font.render(i18n.t("pokedex.title"), True, TEXT_COLOR)
     screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 48)))
 
-    progress_text = subtitle_font.render(f"已收录 {len(CHARACTER_DATA)} / {len(JOB_DEFS)}", True, (150, 164, 180))
+    progress_text = subtitle_font.render(i18n.t("pokedex.collected", len(CHARACTER_DATA), len(JOB_DEFS)), True, (150, 164, 180))
     screen.blit(progress_text, progress_text.get_rect(midtop=(SCREEN_WIDTH // 2, 86)))
 
     ordered = ordered_names if ordered_names is not None else get_pokedex_ordered_names()
@@ -321,12 +328,12 @@ def draw_pokedex(screen, title_font, subtitle_font, body_font, button_font, sele
     draw_panel(screen, detail_panel, (18, 24, 32), accent_color=(84, 128, 184), radius=16)
     draw_panel(screen, return_rect, MENU_BUTTON_HOVER if hover_name == "return" else MENU_BUTTON, radius=12, shadow_offset=(2, 2))
 
-    search_text = search_query if search_query else "搜索角色名…"
+    search_text = search_query if search_query else i18n.t("pokedex.search")
     search_color = TEXT_COLOR if search_query else (110, 124, 140)
     search_surface = body_font.render(search_text, True, search_color)
     screen.blit(search_surface, (search_rect.left + 12, search_rect.centery - search_surface.get_height() // 2))
 
-    return_text = body_font.render(POKEDEX_UI_TEXT["return"], True, TEXT_COLOR)
+    return_text = body_font.render(i18n.t("common.return"), True, TEXT_COLOR)
     screen.blit(return_text, return_text.get_rect(center=return_rect.center))
 
     row_h = 44
@@ -368,7 +375,7 @@ def draw_pokedex(screen, title_font, subtitle_font, body_font, button_font, sele
             num_surface = body_font.render(f"#{num:02d}", True, (140, 152, 168))
             screen.blit(num_surface, (item_rect.left + 46, item_rect.centery - num_surface.get_height() // 2 + 1))
         # 定位标签固定最右
-        category = localized.get("category") or "输出"
+        category = localized.get("display_category_short") or localized.get("category") or i18n.t("category.damage.short")
         cat_color = POKEDEX_CATEGORY_COLORS.get(category, (196, 208, 224))
         cat_surface = subtitle_font.render(category, True, cat_color)
         cat_rect = cat_surface.get_rect(right=item_rect.right - 10, centery=item_rect.centery)
@@ -442,7 +449,7 @@ def draw_effectdex(screen, title_font, subtitle_font, body_font, button_font, se
     draw_panel(screen, detail_panel, (18, 24, 32), accent_color=(84, 128, 184), radius=16)
     draw_panel(screen, return_rect, MENU_BUTTON_HOVER if hover_name == "return" else MENU_BUTTON, radius=12, shadow_offset=(2, 2))
 
-    return_text = body_font.render(EFFECT_UI_TEXT["return"], True, TEXT_COLOR)
+    return_text = body_font.render(i18n.t("common.return"), True, TEXT_COLOR)
     screen.blit(return_text, return_text.get_rect(center=return_rect.center))
 
     item_height = 52

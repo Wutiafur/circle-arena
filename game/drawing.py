@@ -3,6 +3,7 @@
 import pygame
 
 from game.data import *
+from game import i18n
 from game.utils import *
 
 def _shape_arc_points(center, radius, start_deg, end_deg, steps=14):
@@ -937,7 +938,7 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
     detail_viewport = pygame.Rect(detail_panel.left + 12, detail_panel.top + 12, detail_panel.width - 24, detail_panel.height - 24)
     content_width = detail_viewport.width
     text_x = 16
-    value_x = text_x + 122
+    value_x = text_x + (170 if i18n.is_english() else 122)
     stat_spacing = 42
     desc_spacing = 28
     desc_width = content_width - 32
@@ -965,31 +966,31 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
     stats_start_y = 246 + (28 + form_lines_total * desc_spacing if form_block else 0)
 
     details = [
-        ("定位", data.get("category", "输出")),
-        (POKEDEX_UI_TEXT["labels"]["max_hp"], str(data["max_hp"])),
-        (POKEDEX_UI_TEXT["labels"]["move_speed"], str(int(data["move_speed"]))),
-        (POKEDEX_UI_TEXT["labels"]["attack_type"], data["display_attack_type"]),
-        (POKEDEX_UI_TEXT["labels"]["attack_damage"], f"{data['attack_damage']:g}"),
-        (POKEDEX_UI_TEXT["labels"]["attack_interval"], f"{data['attack_interval']:.2f} 秒/次"),
-        (POKEDEX_UI_TEXT["labels"]["attack_tag"], data["display_attack_tag"]),
-        (POKEDEX_UI_TEXT["labels"]["attack_repeat"], f"x{data['attack_repeat']}" if data["attack_repeat"] > 1 else "单次"),
-        (POKEDEX_UI_TEXT["labels"]["attack_range"], str(int(data["attack_range"]))),
-        (POKEDEX_UI_TEXT["labels"]["physical_resistance"], f"{data['physical_resistance'] * 100:.0f}%"),
-        (POKEDEX_UI_TEXT["labels"]["spell_resistance"], f"{data['spell_resistance'] * 100:.0f}%"),
-        (POKEDEX_UI_TEXT["labels"]["hp_regen"], f"{data['hp_regen']:g} 点/秒"),
-        (POKEDEX_UI_TEXT["labels"]["mp_charge"], data["display_mp_charge_style"]),
-        (POKEDEX_UI_TEXT["labels"]["skill"], data["display_skill_name"]),
+        ("Role", data.get("display_category", data.get("category", ""))) if i18n.is_english() else ("定位", data.get("category", "输出")),
+        (i18n.t("pokedex.stat.max_hp"), str(data["max_hp"])),
+        (i18n.t("pokedex.stat.move_speed"), str(int(data["move_speed"]))),
+        (i18n.t("pokedex.stat.attack_type"), data["display_attack_type"]),
+        (i18n.t("pokedex.stat.attack_damage"), f"{data['attack_damage']:g}"),
+        (i18n.t("pokedex.stat.attack_interval"), f"{data['attack_interval']:.2f} " + i18n.t("unit.sec_per_hit")),
+        (i18n.t("pokedex.stat.attack_tag"), data["display_attack_tag"]),
+        (i18n.t("pokedex.stat.attack_repeat"), f"x{data['attack_repeat']}" if data["attack_repeat"] > 1 else i18n.t("pokedex.single_hit")),
+        (i18n.t("pokedex.stat.attack_range"), str(int(data["attack_range"]))),
+        (i18n.t("pokedex.stat.physical_resistance"), f"{data['physical_resistance'] * 100:.0f}%"),
+        (i18n.t("pokedex.stat.spell_resistance"), f"{data['spell_resistance'] * 100:.0f}%"),
+        (i18n.t("pokedex.stat.hp_regen"), f"{data['hp_regen']:g} " + i18n.t("unit.hp_per_sec")),
+        (i18n.t("pokedex.stat.mp_charge"), data["display_mp_charge_style"]),
+        (i18n.t("pokedex.skill"), data["display_skill_name"]),
     ]
     # 绝影枪客【追风之触】：普攻伤害 = 基础 + (移速/100 - 1)×60，图鉴标注当前移速下的实际普攻
     if job_name == PHANTOM_LANCER_JOB_NAME:
         speed_ratio = float(data["move_speed"]) / 100.0
         wind_bonus = max(0.0, speed_ratio - 1.0) * 60.0
         details[3] = (
-            POKEDEX_UI_TEXT["labels"]["attack_damage"],
+            i18n.t("pokedex.stat.attack_damage"),
             f"{data['attack_damage']:g}（追风+{wind_bonus:.0f}={data['attack_damage'] + wind_bonus:.0f}）",
         )
     if passive_name:
-        details.append((POKEDEX_UI_TEXT["labels"]["passive"], passive_name))
+        details.append((i18n.t("pokedex.passive"), passive_name))
     win_rows = []
     if stats is not None:
         entry = stats.get(job_name, {})

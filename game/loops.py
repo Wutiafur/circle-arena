@@ -12,6 +12,7 @@ from game.engine import *
 from game.ui import *
 from game.world import *
 from game import runtime
+from game import i18n
 
 
 
@@ -57,6 +58,11 @@ def main_menu(screen, clock, title_font, subtitle_font, button_font):
                     return ("faction", None)
                 elif button_rects["win_rate"].collidepoint(mapped_pos):
                     return ("win_rate", None)
+                elif button_rects["language"].collidepoint(mapped_pos):
+                    new_language = i18n.toggle_language()
+                    GAME_SETTINGS["language"] = new_language
+                    save_settings(GAME_SETTINGS)
+                    continue
                 elif button_rects["settings"].collidepoint(mapped_pos):
                     return ("settings", None)
 

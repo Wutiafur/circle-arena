@@ -18,6 +18,7 @@ import pygame
 from design_characters import load_design_roles
 
 from game.paths import PROJECT_ROOT
+from game import i18n
 from game import runtime
 
 SCREEN_WIDTH = 880
@@ -229,6 +230,7 @@ def load_settings():
         "skip_entrance": False,
         "fullscreen": False,
         "disable_timed_weapon_drops": True,  # 关闭定时武器掉落：默认常驻开启
+        "language": "zh",
     }
     try:
         with open(_settings_path(), "r", encoding="utf-8") as handle:
@@ -249,6 +251,7 @@ def save_settings(settings):
 
 
 GAME_SETTINGS = load_settings()
+i18n.set_language(GAME_SETTINGS.get("language", "zh"))
 
 PROJECTILE_RADIUS = 4
 PROJECTILE_LIFETIME = 3.0
@@ -3584,19 +3587,43 @@ def get_pokedex_data(key):
     data = CHARACTER_DATA[key]
     localized = POKEDEX_LOCALIZATION.get(key, {})
     job_def = JOB_DEFS.get(key, {})
+    english = i18n.is_english()
+    if english:
+        # 英文模式：使用角色自带英文名与英文技能文本（设计角色若缺英文则回退中文并标注）
+        en_name = data["name"]
+        en_skill_name = data["skill_name"]
+        en_skill_desc = data["skill_description"]
+        en_passive_name = data.get("passive_name", "")
+        en_passive_desc = data.get("passive_description", "")
+        has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in str(en_skill_desc))
+        if has_cjk:
+            en_skill_desc = "[ZH] " + str(en_skill_desc)
+        has_cjk_p = any("\u4e00" <= ch <= "\u9fff" for ch in str(en_passive_desc))
+        if has_cjk_p:
+            en_passive_desc = "[ZH] " + str(en_passive_desc)
+    else:
+        en_name = localized.get("name", data["name"])
+        en_skill_name = localized.get("skill_name", data["skill_name"])
+        en_skill_desc = localized.get("skill_description", data["skill_description"])
+        en_passive_name = localized.get("passive_name", data.get("passive_name", ""))
+        en_passive_desc = localized.get("passive_description", data.get("passive_description", ""))
     return {
         **data,
         "job_name": key,
-        "display_name": localized.get("name", data["name"]),
+        "display_name": en_name,
         "category": get_pokedex_category(key),
+        "display_category": get_pokedex_category_display(key),
+        "display_category_short": get_pokedex_category_short(key),
         "display_mp_charge_style": "{}（{}）".format(
             localized.get("mp_charge_style", data["mp_charge_style"]), format_mp_charge_concrete(key)
         ),
-        "display_skill_name": localized.get("skill_name", data["skill_name"]),
-        "display_skill_description": localized.get("skill_description", data["skill_description"]),
-        "display_passive_name": localized.get("passive_name", data.get("passive_name", "")),
-        "display_passive_description": localized.get("passive_description", data.get("passive_description", "")),
-        "display_attack_type": ATTACK_TYPE_LOCALIZATION.get(data["attack_type"], data["attack_type"]),
+        "display_skill_name": en_skill_name,
+        "display_skill_description": en_skill_desc,
+        "display_passive_name": en_passive_name,
+        "display_passive_description": en_passive_desc,
+        "display_attack_type": (
+            i18n.t("pokedex.melee") if data["attack_type"] == "melee" else i18n.t("pokedex.ranged")
+        ),
         "display_attack_tag": get_role_attack_tag(key, data),
         "attack_damage": float(job_def.get("attack_damage", 10.0)),
         "attack_interval": float(job_def.get("attack_interval", 1.0)),
@@ -3817,6 +3844,20 @@ for _job in CHARACTER_DATA.keys():
         POKEDEX_CATEGORY[_job] = "输出"
 
 
+def get_pokedex_category_short(job_name):
+    """定位的短标签（列表行用，英文更省空间）。"""
+    category = get_pokedex_category(job_name)
+    mapping = {"输出": "category.damage.short", "辅助": "category.support.short", "坦克": "category.tank.short"}
+    return i18n.t(mapping.get(category, "category.damage.short"))
+
+
+def get_pokedex_category_display(job_name):
+    """定位的中文名 → 按当前语言显示。"""
+    category = get_pokedex_category(job_name)
+    mapping = {"输出": "category.damage", "辅助": "category.support", "坦克": "category.tank"}
+    return i18n.t(mapping.get(category, "category.damage"))
+
+
 def get_pokedex_category(job_name):
     return POKEDEX_CATEGORY.get(job_name, "输出")
 
@@ -3879,6 +3920,18 @@ def get_pokedex_ordered_names():
 
 def get_role_attack_tag(job_name, data):
     melee = data.get("attack_type") == "melee"
+    if i18n.is_english():
+        prefix = "melee" if melee else "ranged"
+        kind = DESIGN_ROLE_METADATA.get(job_name, {}).get("basic_damage_kind")
+        if job_name == DRAGON_JOB_NAME:
+            return i18n.t("pokedex.tag.%s_mix" % prefix)
+        if kind == "spell":
+            return i18n.t("pokedex.tag.%s_spell" % prefix)
+        if kind == "true":
+            return i18n.t("pokedex.tag.%s_true" % prefix)
+        if job_name.startswith("DesignRole"):
+            return i18n.t("pokedex.tag.%s_phys" % prefix)
+        return i18n.t("pokedex.tag.%s" % prefix)
     prefix = "近" if melee else "远"
     if job_name == DRAGON_JOB_NAME:
         return prefix + "混"
@@ -3890,7 +3943,6 @@ def get_role_attack_tag(job_name, data):
     if job_name.startswith("DesignRole"):
         return prefix + "物"
     return prefix
-
 
 def filter_pokedex_names(ordered_names, query):
     if not query:
@@ -3941,11 +3993,13 @@ def pokedex_layout_entries(filtered_names):
     buckets = {category: [] for category in POKEDEX_CATEGORY_ORDER}
     for name in filtered_names:
         buckets.setdefault(get_pokedex_category(name), []).append(name)
+    category_keys = {"输出": "category.damage", "辅助": "category.support", "坦克": "category.tank"}
     for category in POKEDEX_CATEGORY_ORDER:
         names = buckets.get(category) or []
         if not names:
             continue
-        entries.append(("header", "%s（%d）" % (category, len(names))))
+        label = i18n.t(category_keys.get(category, "category.damage"))
+        entries.append(("header", "%s (%d)" % (label, len(names))))
         for name in names:
             entries.append(("row", name))
     return entries
