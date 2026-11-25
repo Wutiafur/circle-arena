@@ -4768,6 +4768,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
     "DesignRole159_needle_runner": 20.0,
+    # 163 三相咒士：普攻命中 +10 点，上限 100（10 次命中充满）
+    "DesignRole163_triad_hexer": 100.0,
 }
 
 

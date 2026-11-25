@@ -3783,6 +3783,8 @@ def fire_design_basic_attack(attacker, target, game_state):
         def _triad_on_hit(projectile, hit_target, dealt, hit_game_state):
             if dealt > 0 and isinstance(hit_target, Character):
                 attacker.triad_apply_random(hit_target, hit_game_state)
+                # 163 充能：普攻命中敌人 +10 点 MP
+                attacker.gain_mp(10.0, "triad_basic_hit")
 
         spawn_design_projectile(
             attacker,

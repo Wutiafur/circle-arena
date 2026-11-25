@@ -434,8 +434,8 @@ ROLE_CONFIG_OVERRIDES = {
     163: {
         "skill_token": "triad_detonate",
         "basic_damage_kind": "spell",
-        "mp_mode": "damage_dealt_scaled",
-        "mp_rate": 0.5,
+        "mp_mode": "attack_count",
+        "mp_rate": 0.0,
         "attack_type": "ranged",
         "attack_range": 250.0,
         "shape": "triad_orb",
