@@ -19,8 +19,9 @@ from game.data import JOB_DEFS, PROJECT_ROOT
 CAMPAIGN_STAGES = 10
 CAMPAIGN_TEAM_MAX = 3
 CAMPAIGN_BUFF_STACK_CAP = 3
-CAMPAIGN_STAGE_HEAL = 0.25           # 每关胜利后全队回复 25% 最大生命
+CAMPAIGN_STAGE_HEAL = 0.35           # 每关胜利后全队回复 35% 最大生命
 CAMPAIGN_REVIVE_HP_RATIO = 0.30      # 阵亡角色下关以 30% 生命复活
+CAMPAIGN_RETRY_BONUS = 0.08          # 每次重试：全队攻击与生命 +8%（绝境成长）
 
 # 敌方随机池（按强度分层）
 CAMPAIGN_POOL_WEAK = [
@@ -40,7 +41,7 @@ CAMPAIGN_POOL_STRONG = [
 ]
 # 每 5 关的精英 / BOSS 固定阵容
 CAMPAIGN_ELITE_STAGES = {
-    5: ["DesignRole133_crimson_blade", "DesignRole131_bastion", "DesignRole138_volley_ranger"],
+    5: ["DesignRole131_bastion", "DesignRole89_acoustician", "DesignRole131_bastion"],
     10: ["Behemoth", "DesignRole122_zashiki", "DesignRole151_star_piercer", "DesignRole160_leywarden"],
 }
 
@@ -102,7 +103,9 @@ def stage_enemy_count(stage_index):
         return 1
     if stage_index <= 4:
         return stage_index
-    return min(4, stage_index - 1)
+    if stage_index >= CAMPAIGN_STAGES:
+        return 4
+    return 3
 
 
 def build_stage_enemies(stage_index, rng=None):
@@ -114,9 +117,9 @@ def build_stage_enemies(stage_index, rng=None):
     if stage_index <= 4:
         pool = CAMPAIGN_POOL_WEAK + CAMPAIGN_POOL_MID[:3]
     elif stage_index <= 8:
-        pool = CAMPAIGN_POOL_MID + CAMPAIGN_POOL_STRONG[:5]
+        pool = CAMPAIGN_POOL_MID + CAMPAIGN_POOL_STRONG[:4]
     else:
-        pool = CAMPAIGN_POOL_STRONG + CAMPAIGN_POOL_MID
+        pool = CAMPAIGN_POOL_STRONG[:6] + CAMPAIGN_POOL_MID[:6]
     picks = []
     while len(picks) < count:
         candidate = rng.choice(pool)
@@ -149,8 +152,12 @@ def roll_buff_choices(buffs, rng=None, count=3):
     return rng.sample(pool, min(count, len(pool)))
 
 
-def apply_buffs(character, buffs):
-    """把已选增益应用到角色身上（重建角色后调用）。"""
+def apply_buffs(character, buffs, retry_bonus=0):
+    """把已选增益应用到角色身上（重建角色后调用）。retry_bonus 为绝境成长层数。"""
+    if retry_bonus:
+        character.base_attack_damage = float(character.base_attack_damage) * (1.0 + CAMPAIGN_RETRY_BONUS * retry_bonus)
+        character.max_hp = float(character.max_hp) * (1.0 + CAMPAIGN_RETRY_BONUS * retry_bonus)
+        character.hp = character.max_hp
     stacks = buff_stacks(buffs)
     attack_n = stacks.get("attack", 0)
     hp_n = stacks.get("hp", 0)
@@ -190,6 +197,7 @@ def new_campaign_state(jobs, seed=None):
         "max_hp": [0.0] * len(jobs),
         "dead": [False] * len(jobs),
         "seed": random.randrange(1 << 30) if seed is None else seed,
+        "retry_bonus": 0,
         "elapsed": 0.0,
     }
 
@@ -226,7 +234,8 @@ def apply_stage_clear(state, characters):
 
 
 def reset_party_for_retry(state):
-    """失败重试本关：满血满蓝、清空阵亡标记，保留已选增益。"""
+    """失败重试本关：满血满蓝、清空阵亡标记，保留已选增益，并累加绝境成长。"""
+    state["retry_bonus"] = int(state.get("retry_bonus", 0)) + 1
     for index in range(len(state["jobs"])):
         state["hp"][index] = None
         state["mp"][index] = 0.0

@@ -890,7 +890,7 @@ def _build_campaign_party(state, revived_indices):
         pos = pygame.Vector2(ARENA_RECT.left + 110 + slot * 54, ARENA_RECT.bottom - 110 - slot * 54)
         character = Character(job, slot + 1, pos, owner_id=1)
         character.campaign_slot = index
-        campaign_mod.apply_buffs(character, state["buffs"])
+        campaign_mod.apply_buffs(character, state["buffs"], int(state.get("retry_bonus", 0)))
         saved_hp = state["hp"][index]
         if index in revived_indices:
             character.hp = character.max_hp * campaign_mod.CAMPAIGN_REVIVE_HP_RATIO
