@@ -50,6 +50,7 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     duel_rect = pygame.Rect(402, 556, 150, 50)
     effects_rect = pygame.Rect(244, 614, 150, 50)
     ban_rect = pygame.Rect(402, 614, 150, 50)
+    campaign_rect = pygame.Rect(244, 726, 312, 46)
     faction_rect = pygame.Rect(244, 672, 150, 46)
     win_rate_rect = pygame.Rect(402, 672, 150, 46)
     settings_rect = pygame.Rect(558, 352, 118, 34)
@@ -71,6 +72,7 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     effects_color = MENU_BUTTON_HOVER if hover_name == "effects" else MENU_BUTTON
     ban_color = MENU_BUTTON_HOVER if hover_name == "ban" else MENU_BUTTON
     faction_color = MENU_BUTTON_HOVER if hover_name == "faction" else MENU_BUTTON
+    campaign_color = MENU_BUTTON_HOVER if hover_name == "campaign" else MENU_BUTTON
     win_rate_color = MENU_BUTTON_HOVER if hover_name == "win_rate" else MENU_BUTTON
     settings_color = MENU_BUTTON_HOVER if hover_name == "settings" else MENU_BUTTON
 
@@ -91,6 +93,9 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     draw_panel(screen, language_rect, language_color, radius=10, shadow_offset=(2, 2))
     language_text = subtitle_font.render(i18n.t("menu.language"), True, (255, 214, 120))
     screen.blit(language_text, language_text.get_rect(center=language_rect.center))
+    draw_panel(screen, campaign_rect, campaign_color, radius=12, shadow_offset=(2, 3))
+    campaign_text = subtitle_font.render("闯关模式", True, (255, 214, 120))
+    screen.blit(campaign_text, campaign_text.get_rect(center=(campaign_rect.centerx + 8, campaign_rect.centery)))
     draw_panel(screen, faction_rect, faction_color, radius=12, shadow_offset=(2, 3))
     draw_panel(screen, win_rate_rect, win_rate_color, radius=12, shadow_offset=(2, 3))
 
@@ -184,6 +189,7 @@ def get_menu_button_rects():
         "settings": pygame.Rect(558, 352, 118, 34),
         "weapon_drops": pygame.Rect(244, 356, 300, 28),
         "language": pygame.Rect(SCREEN_WIDTH - 116, 24, 96, 34),
+        "campaign": pygame.Rect(244, 726, 312, 46),
     }
 
 
@@ -557,6 +563,118 @@ def draw_win_rate_screen(screen, title_font, subtitle_font, body_font, button_fo
         screen.blit(body_font.render(rate_text, True, rate_color), (columns["rate"], row_rect.top + 8))
 
     return return_rect, max_scroll
+
+
+def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll):
+    """闯关模式队伍选择：单列可滚动列表，点击切换，最多 3 人。"""
+    from game import campaign as campaign_mod
+
+    screen.fill(BACKGROUND_COLOR)
+    title = title_font.render("闯关模式 · 选择队伍", True, TEXT_COLOR)
+    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
+
+    hint = subtitle_font.render(
+        "点击角色加入或移出队伍（最多 %d 人） · 已选 %d 人" % (campaign_mod.CAMPAIGN_TEAM_MAX, len(selected)),
+        True,
+        (150, 164, 180),
+    )
+    screen.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 84)))
+
+    panel = pygame.Rect(36, 110, 600, 560)
+    draw_panel(screen, panel, MENU_PANEL, radius=16)
+    row_h = 44
+    visible = panel.height // row_h
+    previous_clip = screen.get_clip()
+    screen.set_clip(panel)
+    for index in range(visible):
+        item_index = scroll + index
+        if item_index >= len(ordered_names):
+            break
+        name = ordered_names[item_index]
+        row_rect = pygame.Rect(panel.left + 8, panel.top + 8 + index * row_h, panel.width - 16, row_h - 4)
+        chosen = name in selected
+        draw_panel(screen, row_rect, (54, 84, 66) if chosen else MENU_BUTTON, border_color=(94, 128, 100), radius=8, shadow_offset=(1, 1))
+        data = get_pokedex_data(name)
+        draw_shape_icon(screen, data.get("shape", "circle"), data.get("color", (180, 180, 180)), (row_rect.left + 20, row_rect.centery), 9)
+        label = body_font.render(data.get("display_name", name), True, TEXT_COLOR)
+        screen.blit(label, (row_rect.left + 40, row_rect.centery - label.get_height() // 2))
+        if chosen:
+            mark = body_font.render("已选", True, (150, 230, 170))
+            screen.blit(mark, (row_rect.right - 52, row_rect.centery - mark.get_height() // 2))
+    screen.set_clip(previous_clip)
+
+    # 已选队伍
+    team_panel = pygame.Rect(652, 110, 192, 340)
+    draw_panel(screen, team_panel, (18, 24, 32), accent_color=(120, 214, 150), radius=14)
+    team_title = body_font.render("我方队伍", True, (150, 230, 170))
+    screen.blit(team_title, (team_panel.left + 14, team_panel.top + 12))
+    y = team_panel.top + 44
+    for name in list(selected):
+        data = get_pokedex_data(name)
+        draw_shape_icon(screen, data.get("shape", "circle"), data.get("color", (180, 180, 180)), (team_panel.left + 24, y + 8), 8)
+        line = subtitle_font.render(data.get("display_name", name), True, TEXT_COLOR)
+        screen.blit(line, (team_panel.left + 40, y))
+        y += 26
+    if not selected:
+        empty = subtitle_font.render("（尚未选择）", True, (140, 150, 164))
+        screen.blit(empty, (team_panel.left + 14, y))
+
+    progress = campaign_mod.load_campaign_progress()
+    info = subtitle_font.render(
+        "历史最高：第 %d 关   通关次数：%d" % (int(progress.get("best_stage", 0)), int(progress.get("clears", 0))),
+        True,
+        (150, 164, 180),
+    )
+    screen.blit(info, info.get_rect(center=(SCREEN_WIDTH // 2, 690)))
+
+    start_rect = pygame.Rect(244, 736, 312, 44)
+    back_rect = pygame.Rect(244, 790, 312, 40)
+    ready = len(selected) > 0
+    draw_panel(screen, start_rect, (255, 214, 120) if ready else MENU_BUTTON_DISABLED, radius=10, shadow_offset=(2, 2))
+    start_text = button_font.render("开始闯关", True, TEXT_COLOR) if ready else subtitle_font.render("请先选择至少 1 名角色", True, (150, 164, 180))
+    screen.blit(start_text, start_text.get_rect(center=start_rect.center))
+    draw_panel(screen, back_rect, MENU_BUTTON, radius=10, shadow_offset=(2, 2))
+    back_text = subtitle_font.render("返回主菜单", True, TEXT_COLOR)
+    screen.blit(back_text, back_text.get_rect(center=back_rect.center))
+
+
+def draw_campaign_buff(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, buffs):
+    """通关后三选一增益卡片。"""
+    from game import campaign as campaign_mod
+
+    screen.fill(BACKGROUND_COLOR)
+    title = title_font.render("第 %d 关通过！选择一项增益" % stage_index, True, (255, 214, 120))
+    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 72)))
+
+    card_w, card_h = 240, 300
+    gap = 30
+    total = len(choices) * card_w + max(0, len(choices) - 1) * gap
+    left = (SCREEN_WIDTH - total) // 2
+    for index, key in enumerate(choices):
+        name, desc, _kind = campaign_mod.BUFF_DEFS[key]
+        rect = pygame.Rect(left + index * (card_w + gap), 160, card_w, card_h)
+        draw_panel(screen, rect, MENU_BUTTON, accent_color=(150, 214, 170), radius=16, shadow_offset=(3, 4))
+        name_surface = button_font.render(name, True, (255, 214, 120))
+        screen.blit(name_surface, name_surface.get_rect(center=(rect.centerx, rect.top + 48)))
+        y = rect.top + 100
+        for line in wrap_text(desc, body_font, card_w - 40):
+            line_surface = body_font.render(line, True, TEXT_COLOR)
+            screen.blit(line_surface, line_surface.get_rect(center=(rect.centerx, y)))
+            y += 26
+        # 叠加次数
+        count = sum(1 for item in buffs if item == key)
+        if count:
+            owned = subtitle_font.render("已持有 %d 层" % count, True, (150, 214, 170))
+            screen.blit(owned, owned.get_rect(center=(rect.centerx, rect.bottom - 34)))
+
+    owned_line = subtitle_font.render(
+        "当前增益：%s" % ("、".join(campaign_mod.BUFF_DEFS[k][0] for k in buffs) if buffs else "无"),
+        True,
+        (150, 164, 180),
+    )
+    screen.blit(owned_line, owned_line.get_rect(center=(SCREEN_WIDTH // 2, 520)))
+    tip = subtitle_font.render("同类增益最多叠加 3 次", True, (130, 142, 158))
+    screen.blit(tip, tip.get_rect(center=(SCREEN_WIDTH // 2, 552)))
 
 
 def draw_factiondex(screen, title_font, subtitle_font, body_font, button_font, factions, selected_index, hover_index=None, hover_name=None):

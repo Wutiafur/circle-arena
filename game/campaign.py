@@ -187,6 +187,7 @@ def new_campaign_state(jobs, seed=None):
         "buffs": [],
         "hp": [None] * len(jobs),
         "mp": [0.0] * len(jobs),
+        "max_hp": [0.0] * len(jobs),
         "dead": [False] * len(jobs),
         "seed": random.randrange(1 << 30) if seed is None else seed,
         "elapsed": 0.0,
@@ -194,18 +195,42 @@ def new_campaign_state(jobs, seed=None):
 
 
 def snapshot_party(state, characters):
-    """战斗结束后记录队伍状态（血量/MP/阵亡）。"""
-    for index, character in enumerate(characters):
-        if index >= len(state["jobs"]):
-            break
-        if not getattr(character, "alive", False):
-            state["dead"][index] = True
-            state["hp"][index] = 0.0
-            state["mp"][index] = 0.0
-        else:
-            state["dead"][index] = False
-            state["hp"][index] = float(character.hp)
-            state["mp"][index] = float(character.mp)
+    """战斗结束后按槽位记录队伍状态（血量 / MP / 阵亡 / 最大生命）。"""
+    found = set()
+    for character in characters:
+        slot = getattr(character, "campaign_slot", None)
+        if slot is None or slot >= len(state["jobs"]):
+            continue
+        found.add(slot)
+        state["hp"][slot] = float(character.hp)
+        state["mp"][slot] = float(character.mp)
+        state["max_hp"][slot] = float(character.max_hp)
+        state["dead"][slot] = False
+    for slot in range(len(state["jobs"])):
+        if slot not in found:
+            state["dead"][slot] = True
+            state["hp"][slot] = 0.0
+            state["mp"][slot] = 0.0
+    return state
+
+
+def apply_stage_clear(state, characters):
+    """通关结算：先按关卡治疗比例回血，再快照。"""
+    ratio = stage_heal_ratio(state["buffs"])
+    for character in characters:
+        slot = getattr(character, "campaign_slot", None)
+        if slot is None:
+            continue
+        character.hp = min(character.max_hp, character.hp + character.max_hp * ratio)
+    return snapshot_party(state, characters)
+
+
+def reset_party_for_retry(state):
+    """失败重试本关：满血满蓝、清空阵亡标记，保留已选增益。"""
+    for index in range(len(state["jobs"])):
+        state["hp"][index] = None
+        state["mp"][index] = 0.0
+        state["dead"][index] = False
     return state
 
 

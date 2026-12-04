@@ -46,6 +46,8 @@ def main_menu(screen, clock, title_font, subtitle_font, button_font):
                     save_settings(GAME_SETTINGS)
                 elif button_rects["start"].collidepoint(mapped_pos):
                     return ("battle", player_count, disable_timed_weapon_drops)
+                elif button_rects["campaign"].collidepoint(mapped_pos):
+                    return ("campaign", None)
                 elif button_rects["pokedex"].collidepoint(mapped_pos):
                     return ("pokedex", None)
                 elif button_rects["duel"].collidepoint(mapped_pos):
@@ -560,6 +562,126 @@ def setup_loop(screen, clock, title_font, subtitle_font, body_font, button_font,
         clock.tick(FPS)
 
 
+def campaign_select_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
+    """闯关模式队伍选择循环，返回已选角色列表或 None。"""
+    ordered_names = get_pokedex_ordered_names()
+    selected = []
+    scroll = 0
+    row_h = 44
+    panel = pygame.Rect(36, 110, 600, 560)
+    visible = panel.height // row_h
+    max_scroll = max(0, len(ordered_names) - visible)
+
+    while True:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return None
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                return None
+            if event.type == pygame.VIDEORESIZE:
+                screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                continue
+            if event.type == pygame.MOUSEWHEEL:
+                scroll = max(0, min(max_scroll, scroll - event.y))
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mapped_pos = event.pos
+                if pygame.Rect(244, 790, 312, 40).collidepoint(mapped_pos):
+                    return None
+                if pygame.Rect(244, 736, 312, 44).collidepoint(mapped_pos) and selected:
+                    return selected
+                for index in range(visible):
+                    item_index = scroll + index
+                    if item_index >= len(ordered_names):
+                        break
+                    row_rect = pygame.Rect(panel.left + 8, panel.top + 8 + index * row_h, panel.width - 16, row_h - 4)
+                    if row_rect.collidepoint(mapped_pos):
+                        name = ordered_names[item_index]
+                        if name in selected:
+                            selected.remove(name)
+                        elif len(selected) < campaign.CAMPAIGN_TEAM_MAX:
+                            selected.append(name)
+                        break
+
+        draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll)
+        pygame.display.flip()
+        clock.tick(FPS)
+
+
+def campaign_buff_loop(screen, clock, title_font, subtitle_font, body_font, button_font, stage_index, choices, buffs):
+    """三选一增益：返回选中的 key 或 None。"""
+    while True:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return None
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                return None
+            if event.type == pygame.VIDEORESIZE:
+                screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                continue
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                card_w, card_h, gap = 240, 300, 30
+                total = len(choices) * card_w + max(0, len(choices) - 1) * gap
+                left = (SCREEN_WIDTH - total) // 2
+                for index, key in enumerate(choices):
+                    rect = pygame.Rect(left + index * (card_w + gap), 160, card_w, card_h)
+                    if rect.collidepoint(event.pos):
+                        return key
+
+        draw_campaign_buff(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, buffs)
+        pygame.display.flip()
+        clock.tick(FPS)
+
+
+def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
+    """闯关模式主循环：选队 → 逐关战斗 → 增益 → 通关/失败。"""
+    jobs = campaign_select_loop(screen, clock, title_font, subtitle_font, body_font, button_font)
+    if not jobs:
+        return "menu"
+
+    state = campaign.new_campaign_state(list(jobs))
+    progress = campaign.load_campaign_progress()
+    progress["runs"] = int(progress.get("runs", 0)) + 1
+    campaign.save_campaign_progress(progress)
+    rng = random.Random(state["seed"])
+
+    while state["stage"] <= campaign.CAMPAIGN_STAGES:
+        enemies = campaign.build_stage_enemies(state["stage"], rng)
+        outcome, gs = _run_campaign_battle(
+            screen, clock, title_font, subtitle_font, body_font, button_font,
+            state, state["stage"], enemies,
+        )
+        if outcome is None or outcome == "menu":
+            return "menu"
+
+        if outcome == "lose":
+            # 8A：重试本关，满血满蓝，保留增益
+            campaign.reset_party_for_retry(state)
+            continue
+
+        # 胜利：治疗 + 快照 + 记录进度
+        my_characters = [c for c in gs["characters"] if c.owner_id == 1]
+        campaign.apply_stage_clear(state, my_characters)
+        campaign.record_stage_clear(state["stage"])
+
+        if state["stage"] >= campaign.CAMPAIGN_STAGES:
+            break
+
+        choices = campaign.roll_buff_choices(state["buffs"], rng)
+        if choices:
+            picked = campaign_buff_loop(
+                screen, clock, title_font, subtitle_font, body_font, button_font,
+                state["stage"], choices, state["buffs"],
+            )
+            if picked is None:
+                return "menu"
+            state["buffs"].append(picked)
+        state["stage"] += 1
+
+    # 通关
+    progress = campaign.load_campaign_progress()
+    return ("campaign_clear", progress)
+
+
 def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
     ordered_names = get_pokedex_ordered_names()
     selection = {"red": set(), "blue": set()}
@@ -767,6 +889,7 @@ def _build_campaign_party(state, revived_indices):
         job = state["jobs"][index]
         pos = pygame.Vector2(ARENA_RECT.left + 110 + slot * 54, ARENA_RECT.bottom - 110 - slot * 54)
         character = Character(job, slot + 1, pos, owner_id=1)
+        character.campaign_slot = index
         campaign_mod.apply_buffs(character, state["buffs"])
         saved_hp = state["hp"][index]
         if index in revived_indices:
@@ -1641,6 +1764,11 @@ def main():
         if menu_result is None:
             break
         action = menu_result[0]
+        if action == "campaign":
+            result = campaign_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
+            if result is None:
+                break
+            continue
         if action == "pokedex":
             result = pokedex_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
             if result is None:
