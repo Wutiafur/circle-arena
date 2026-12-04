@@ -157,6 +157,49 @@ def add_hero_to_party(state, job):
     return True
 
 
+def roll_hero_offers(state, rng=None, count=3):
+    """抽取 count 个不重复的可加入英雄；队伍满员时返回空列表。"""
+    rng = rng or random
+    if len(state["jobs"]) >= CAMPAIGN_TEAM_MAX:
+        return []
+    pool = [
+        job for job in JOB_DEFS
+        if job not in state["jobs"] and not JOB_DEFS.get(job, {}).get("hidden")
+    ]
+    if not pool:
+        return []
+    picks = rng.sample(pool, min(count, len(pool)))
+    return [(HERO_OFFER_KEY, job) for job in picks]
+
+
+def roll_reward_groups(state, mode, rng=None):
+    """返回若干奖励分组，每组玩家各选 1 项。
+
+    肉鸽：藏品 3 选 1 + 英雄 3 选 1 + 增益 2 选 1
+    普通：增益 2 选 1 + 英雄 3 选 1
+    """
+    rng = rng or random
+    groups = []
+    if mode == CAMPAIGN_MODE_ROGUELIKE:
+        relics = roll_relic_choices(state, rng, 3)
+        if relics:
+            groups.append(("藏品 · 3 选 1", relics))
+        heroes = roll_hero_offers(state, rng, 3)
+        if heroes:
+            groups.append(("随机英雄 · 3 选 1", heroes))
+        buffs = roll_buff_choices(state["buffs"], rng, 2)
+        if buffs:
+            groups.append(("增益 · 2 选 1", buffs))
+    else:
+        buffs = roll_buff_choices(state["buffs"], rng, 2)
+        if buffs:
+            groups.append(("增益 · 2 选 1", buffs))
+        heroes = roll_hero_offers(state, rng, 3)
+        if heroes:
+            groups.append(("随机英雄 · 3 选 1", heroes))
+    return groups
+
+
 def roll_reward_choices(state, mode, rng=None, count=3):
     """每关奖励：藏品（肉鸽）/ 增益（普通）+ 一个「随机英雄」选项。"""
     rng = rng or random

@@ -605,12 +605,12 @@ def draw_campaign_mode(screen, title_font, subtitle_font, body_font, button_font
     screen.blit(back_text, back_text.get_rect(center=back_rect.center))
 
 
-def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics):
+def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label=""):
     """肉鸽关卡间的藏品取舍：显示增益与减益。"""
     from game import campaign as campaign_mod
 
     screen.fill(BACKGROUND_COLOR)
-    title = title_font.render("第 %d 关通过 · 选择奖励" % stage_index, True, (200, 150, 240))
+    title = title_font.render("第 %d 关通过 · %s" % (stage_index, group_label or "选择奖励"), True, (200, 150, 240))
     screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 68)))
 
     card_w, card_h = 250, 300
@@ -625,9 +625,13 @@ def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_fon
             gain = hero_data.get("display_name", hero_job)
             cost = "加入队伍（%d/%d）" % (len(relics), campaign_mod.CAMPAIGN_TEAM_MAX)
             key = entry[0]
-        else:
+        elif entry in campaign_mod.RELIC_DEFS:
             key = entry
             name, gain, cost, _effects = campaign_mod.RELIC_DEFS[key]
+        else:
+            key = entry
+            buff_name, buff_desc, _kind = campaign_mod.BUFF_DEFS[key]
+            name, gain, cost = buff_name, buff_desc, "纯正面增益"
         rect = pygame.Rect(left + index * (card_w + gap), 150, card_w, card_h)
         draw_panel(screen, rect, MENU_BUTTON, accent_color=(200, 150, 240), radius=16, shadow_offset=(3, 4))
         name_surface = button_font.render(name, True, (255, 214, 120))

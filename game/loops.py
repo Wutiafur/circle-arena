@@ -656,7 +656,7 @@ def campaign_mode_loop(screen, clock, title_font, subtitle_font, body_font, butt
         clock.tick(FPS)
 
 
-def campaign_relic_loop(screen, clock, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics):
+def campaign_relic_loop(screen, clock, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label=""):
     """藏品取舍：返回选中的 key 或 None（放弃）。"""
     while True:
         for event in pygame.event.get():
@@ -677,7 +677,7 @@ def campaign_relic_loop(screen, clock, title_font, subtitle_font, body_font, but
                     rect = pygame.Rect(left + index * (card_w + gap), 150, card_w, card_h)
                     if rect.collidepoint(event.pos):
                         return entry
-        draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics)
+        draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label)
         pygame.display.flip()
         clock.tick(FPS)
 
@@ -740,19 +740,19 @@ def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
         if state["stage"] >= total_stages:
             break
 
-        rewards = campaign.roll_reward_choices(state, mode, rng)
-        if rewards:
-            picked_reward = campaign_relic_loop(
+        reward_groups = campaign.roll_reward_groups(state, mode, rng)
+        for group_label, group_options in reward_groups:
+            picked = campaign_relic_loop(
                 screen, clock, title_font, subtitle_font, body_font, button_font,
-                state["stage"], rewards, state["relics"],
+                state["stage"], group_options, state["relics"], group_label,
             )
-            if isinstance(picked_reward, tuple):
-                campaign.add_hero_to_party(state, picked_reward[1])
-            elif picked_reward:
-                if mode == campaign.CAMPAIGN_MODE_ROGUELIKE:
-                    state["relics"].append(picked_reward)
+            if isinstance(picked, tuple):
+                campaign.add_hero_to_party(state, picked[1])
+            elif picked:
+                if picked in campaign.RELIC_DEFS:
+                    state["relics"].append(picked)
                 else:
-                    state["buffs"].append(picked_reward)
+                    state["buffs"].append(picked)
         state["stage"] += 1
 
     # 结算
