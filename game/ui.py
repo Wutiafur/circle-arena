@@ -610,15 +610,24 @@ def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_fon
     from game import campaign as campaign_mod
 
     screen.fill(BACKGROUND_COLOR)
-    title = title_font.render("第 %d 关通过 · 选择一件藏品" % stage_index, True, (200, 150, 240))
+    title = title_font.render("第 %d 关通过 · 选择奖励" % stage_index, True, (200, 150, 240))
     screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 68)))
 
     card_w, card_h = 250, 300
     gap = 26
     total = len(choices) * card_w + max(0, len(choices) - 1) * gap
     left = (SCREEN_WIDTH - total) // 2
-    for index, key in enumerate(choices):
-        name, gain, cost, _effects = campaign_mod.RELIC_DEFS[key]
+    for index, entry in enumerate(choices):
+        if isinstance(entry, tuple):
+            hero_job = entry[1]
+            hero_data = get_pokedex_data(hero_job)
+            name = "随机英雄"
+            gain = hero_data.get("display_name", hero_job)
+            cost = "加入队伍（%d/%d）" % (len(relics), campaign_mod.CAMPAIGN_TEAM_MAX)
+            key = entry[0]
+        else:
+            key = entry
+            name, gain, cost, _effects = campaign_mod.RELIC_DEFS[key]
         rect = pygame.Rect(left + index * (card_w + gap), 150, card_w, card_h)
         draw_panel(screen, rect, MENU_BUTTON, accent_color=(200, 150, 240), radius=16, shadow_offset=(3, 4))
         name_surface = button_font.render(name, True, (255, 214, 120))
@@ -681,7 +690,7 @@ def draw_campaign_result(screen, title_font, subtitle_font, body_font, button_fo
     screen.blit(back_text, back_text.get_rect(center=back_rect.center))
 
 
-def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll):
+def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll, team_limit=2):
     """闯关模式队伍选择：单列可滚动列表，点击切换，最多 3 人。"""
     from game import campaign as campaign_mod
 
@@ -690,7 +699,7 @@ def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_fo
     screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
 
     hint = subtitle_font.render(
-        "点击角色加入或移出队伍（最多 %d 人） · 已选 %d 人" % (campaign_mod.CAMPAIGN_TEAM_MAX, len(selected)),
+        "点击角色加入或移出队伍（最多 %d 人） · 已选 %d 人" % (team_limit, len(selected)),
         True,
         (150, 164, 180),
     )

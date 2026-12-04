@@ -598,11 +598,11 @@ def campaign_select_loop(screen, clock, title_font, subtitle_font, body_font, bu
                         name = ordered_names[item_index]
                         if name in selected:
                             selected.remove(name)
-                        elif len(selected) < campaign.CAMPAIGN_TEAM_MAX:
+                        elif len(selected) < campaign.CAMPAIGN_TEAM_START:
                             selected.append(name)
                         break
 
-        draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll)
+        draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll, campaign.CAMPAIGN_TEAM_START)
         pygame.display.flip()
         clock.tick(FPS)
 
@@ -673,10 +673,10 @@ def campaign_relic_loop(screen, clock, title_font, subtitle_font, body_font, but
                 card_w, card_h, gap = 250, 300, 26
                 total = len(choices) * card_w + max(0, len(choices) - 1) * gap
                 left = (SCREEN_WIDTH - total) // 2
-                for index, key in enumerate(choices):
+                for index, entry in enumerate(choices):
                     rect = pygame.Rect(left + index * (card_w + gap), 150, card_w, card_h)
                     if rect.collidepoint(event.pos):
-                        return key
+                        return entry
         draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics)
         pygame.display.flip()
         clock.tick(FPS)
@@ -740,25 +740,19 @@ def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
         if state["stage"] >= total_stages:
             break
 
-        if mode == campaign.CAMPAIGN_MODE_ROGUELIKE:
-            relic_choices = campaign.roll_relic_choices(state, rng)
-            if relic_choices:
-                picked_relic = campaign_relic_loop(
-                    screen, clock, title_font, subtitle_font, body_font, button_font,
-                    state["stage"], relic_choices, state["relics"],
-                )
-                if picked_relic:
-                    state["relics"].append(picked_relic)
-        else:
-            choices = campaign.roll_buff_choices(state["buffs"], rng)
-            if choices:
-                picked = campaign_buff_loop(
-                    screen, clock, title_font, subtitle_font, body_font, button_font,
-                    state["stage"], choices, state["buffs"],
-                )
-                if picked is None:
-                    return "menu"
-                state["buffs"].append(picked)
+        rewards = campaign.roll_reward_choices(state, mode, rng)
+        if rewards:
+            picked_reward = campaign_relic_loop(
+                screen, clock, title_font, subtitle_font, body_font, button_font,
+                state["stage"], rewards, state["relics"],
+            )
+            if isinstance(picked_reward, tuple):
+                campaign.add_hero_to_party(state, picked_reward[1])
+            elif picked_reward:
+                if mode == campaign.CAMPAIGN_MODE_ROGUELIKE:
+                    state["relics"].append(picked_reward)
+                else:
+                    state["buffs"].append(picked_reward)
         state["stage"] += 1
 
     # 结算

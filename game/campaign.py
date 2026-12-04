@@ -17,7 +17,9 @@ import random
 from game.data import JOB_DEFS, PROJECT_ROOT
 
 CAMPAIGN_STAGES = 10
-CAMPAIGN_TEAM_MAX = 3
+CAMPAIGN_TEAM_MAX = 5
+CAMPAIGN_TEAM_START = 2            # 初始只能选 2 名角色
+HERO_OFFER_KEY = "__hero__"        # 奖励中的「随机英雄」选项
 CAMPAIGN_BUFF_STACK_CAP = 3
 CAMPAIGN_STAGE_HEAL = 0.35           # 每关胜利后全队回复 35% 最大生命
 CAMPAIGN_REVIVE_HP_RATIO = 0.30      # 阵亡角色下关以 30% 生命复活
@@ -129,6 +131,46 @@ def relic_totals(relics):
     return totals
 
 
+def roll_hero_offer(state, rng=None):
+    """随机一个可加入队伍的英雄（不重复、排除隐藏单位）。"""
+    rng = rng or random
+    if len(state["jobs"]) >= CAMPAIGN_TEAM_MAX:
+        return None
+    pool = [
+        job for job in JOB_DEFS
+        if job not in state["jobs"] and not JOB_DEFS.get(job, {}).get("hidden")
+    ]
+    if not pool:
+        return None
+    return rng.choice(pool)
+
+
+def add_hero_to_party(state, job):
+    """把新英雄加入队伍（满血、无 MP、未阵亡）。"""
+    if job is None or len(state["jobs"]) >= CAMPAIGN_TEAM_MAX:
+        return False
+    state["jobs"].append(job)
+    state["hp"].append(None)
+    state["mp"].append(0.0)
+    state["max_hp"].append(0.0)
+    state["dead"].append(False)
+    return True
+
+
+def roll_reward_choices(state, mode, rng=None, count=3):
+    """每关奖励：藏品（肉鸽）/ 增益（普通）+ 一个「随机英雄」选项。"""
+    rng = rng or random
+    if mode == CAMPAIGN_MODE_ROGUELIKE:
+        pool = roll_relic_choices(state, rng, count - 1)
+    else:
+        pool = roll_buff_choices(state["buffs"], rng, count - 1)
+    hero = roll_hero_offer(state, rng)
+    rewards = list(pool)
+    if hero is not None:
+        rewards.append((HERO_OFFER_KEY, hero))
+    return rewards
+
+
 def roll_relic_choices(state, rng=None, count=CAMPAIGN_RELIC_CHOICES):
     rng = rng or random
     owned = set(state.get("relics", []))
@@ -187,44 +229,50 @@ def record_stage_clear(stage_index):
 
 
 # ===================== 关卡生成 =====================
-def stage_enemy_count(stage_index):
-    """每关敌人数量：小兵关较多，BOSS 关为 BOSS + 护卫。"""
-    if stage_index in BOSS_STAGES:
-        return 2 if stage_index < 10 else 3
-    if stage_index <= 1:
+def stage_hero_count(stage_index):
+    """敌方英雄数量：前 4 关为 0，之后逐步增加。"""
+    if stage_index <= 4:
+        return 0
+    if stage_index <= 7:
+        return 1
+    if stage_index <= 11:
         return 2
-    if stage_index <= 2:
-        return 2
-    if stage_index <= 5:
+    if stage_index <= 15:
         return 3
-    if stage_index <= 9:
-        return 4
-    return 5
+    return 4
 
 
-def stage_power_scale(stage_index):
-    """敌人强度系数：随关卡线性提升。"""
-    return 1.0 + CAMPAIGN_STAGE_POWER * max(0, stage_index - 1)
+def stage_enemy_count(stage_index):
+    """每关敌人总数：小兵 + 敌方英雄。"""
+    heroes = stage_hero_count(stage_index)
+    if heroes == 0:
+        return 2 if stage_index <= 2 else 3
+    return heroes + (2 if stage_index < 12 else 3)
 
 
 def build_stage_enemies(stage_index, rng=None):
-    """生成某一关（1 基）的敌方阵容：小兵为主，第 5/10/15/20 关带 BOSS。"""
+    """前 4 关纯小兵；第 5 关起混入敌方英雄并逐步增多。"""
     rng = rng or random
-    count = stage_enemy_count(stage_index)
+    heroes = stage_hero_count(stage_index)
     picks = []
-    # BOSS 关：先放 BOSS
-    if stage_index in BOSS_STAGES:
-        picks.append(BOSS_POOL[BOSS_STAGES[stage_index]])
-    # 补足小兵（越后期小兵越多越硬）
+    if heroes > 0:
+        pool = CAMPAIGN_POOL_WEAK if stage_index <= 7 else (
+            CAMPAIGN_POOL_MID if stage_index <= 12 else CAMPAIGN_POOL_STRONG
+        )
+        pool = [job for job in pool if job in JOB_DEFS]
+        while len(picks) < heroes and pool:
+            candidate = rng.choice(pool)
+            if candidate not in picks or len(picks) >= len(pool):
+                picks.append(candidate)
     if stage_index <= 2:
-        pool = MINION_POOL[:3]
+        minion_pool = MINION_POOL[:3]
     elif stage_index <= 8:
-        pool = MINION_POOL
+        minion_pool = MINION_POOL
     else:
-        pool = MINION_POOL[2:] + MINION_POOL[:2]
-    while len(picks) < count:
-        picks.append(rng.choice(pool))
-    return picks[:count]
+        minion_pool = MINION_POOL[2:] + MINION_POOL[:2]
+    while len(picks) < stage_enemy_count(stage_index):
+        picks.append(rng.choice(minion_pool))
+    return picks
 
 
 def buff_stacks(buffs):
