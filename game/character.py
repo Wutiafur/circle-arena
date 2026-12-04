@@ -5157,6 +5157,9 @@ class Character:
     def heal(self, amount):
         if not self.alive or amount <= 0:
             return 0.0
+        # 闯关藏品【献祭面具】：无法被治疗
+        if getattr(self, "campaign_no_heal", False):
+            return 0.0
         # 擂台超时「强化」：受到的治疗降低
         mult = getattr(self, "overtime_heal_mult", 1.0)
         if mult < 1.0:

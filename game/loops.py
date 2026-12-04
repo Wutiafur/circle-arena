@@ -632,19 +632,93 @@ def campaign_buff_loop(screen, clock, title_font, subtitle_font, body_font, butt
         clock.tick(FPS)
 
 
-def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
-    """闯关模式主循环：选队 → 逐关战斗 → 增益 → 通关/失败。"""
+def campaign_mode_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
+    """选择普通闯关 / 肉鸽闯关，返回模式 key 或 None。"""
+    progress = campaign.load_campaign_progress()
+    while True:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return None
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                return None
+            if event.type == pygame.VIDEORESIZE:
+                screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                continue
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if pygame.Rect(244, 610, 312, 40).collidepoint(event.pos):
+                    return None
+                if pygame.Rect(70, 190, 330, 320).collidepoint(event.pos):
+                    return campaign.CAMPAIGN_MODE_NORMAL
+                if pygame.Rect(440, 190, 330, 320).collidepoint(event.pos):
+                    return campaign.CAMPAIGN_MODE_ROGUELIKE
+        draw_campaign_mode(screen, title_font, subtitle_font, body_font, button_font, progress)
+        pygame.display.flip()
+        clock.tick(FPS)
+
+
+def campaign_relic_loop(screen, clock, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics):
+    """藏品取舍：返回选中的 key 或 None（放弃）。"""
+    while True:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return None
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                return None
+            if event.type == pygame.VIDEORESIZE:
+                screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                continue
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if pygame.Rect(300, 548, 200, 44).collidepoint(event.pos):
+                    return None
+                card_w, card_h, gap = 250, 300, 26
+                total = len(choices) * card_w + max(0, len(choices) - 1) * gap
+                left = (SCREEN_WIDTH - total) // 2
+                for index, key in enumerate(choices):
+                    rect = pygame.Rect(left + index * (card_w + gap), 150, card_w, card_h)
+                    if rect.collidepoint(event.pos):
+                        return key
+        draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics)
+        pygame.display.flip()
+        clock.tick(FPS)
+
+
+def campaign_result_loop(screen, clock, title_font, subtitle_font, body_font, button_font, cleared, stage_reached, total_stages, buffs, relics):
+    while True:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return None
+            if event.type == pygame.KEYDOWN and (event.key == pygame.K_RETURN or event.key == pygame.K_ESCAPE):
+                return "menu"
+            if event.type == pygame.VIDEORESIZE:
+                screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                continue
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if pygame.Rect(244, 590, 312, 46).collidepoint(event.pos):
+                    return "menu"
+        draw_campaign_result(screen, title_font, subtitle_font, body_font, button_font, cleared, stage_reached, total_stages, buffs, relics)
+        pygame.display.flip()
+        clock.tick(FPS)
+
+
+def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_font, mode=None):
+    """闯关模式主循环：选模式 → 选队 → 逐关战斗 → 增益/藏品 → 通关/失败。"""
+    if mode is None:
+        mode = campaign_mode_loop(screen, clock, title_font, subtitle_font, body_font, button_font)
+        if mode is None:
+            return "menu"
     jobs = campaign_select_loop(screen, clock, title_font, subtitle_font, body_font, button_font)
     if not jobs:
         return "menu"
 
+    total_stages = campaign.mode_stages(mode)
     state = campaign.new_campaign_state(list(jobs))
+    state["mode"] = mode
     progress = campaign.load_campaign_progress()
     progress["runs"] = int(progress.get("runs", 0)) + 1
     campaign.save_campaign_progress(progress)
     rng = random.Random(state["seed"])
 
-    while state["stage"] <= campaign.CAMPAIGN_STAGES:
+    while state["stage"] <= total_stages:
         enemies = campaign.build_stage_enemies(state["stage"], rng)
         outcome, gs = _run_campaign_battle(
             screen, clock, title_font, subtitle_font, body_font, button_font,
@@ -661,25 +735,37 @@ def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
         # 胜利：治疗 + 快照 + 记录进度
         my_characters = [c for c in gs["characters"] if c.owner_id == 1]
         campaign.apply_stage_clear(state, my_characters)
-        campaign.record_stage_clear(state["stage"])
+        campaign.record_stage_clear(state["stage"] if mode == campaign.CAMPAIGN_MODE_NORMAL else 0)
 
-        if state["stage"] >= campaign.CAMPAIGN_STAGES:
+        if state["stage"] >= total_stages:
             break
 
-        choices = campaign.roll_buff_choices(state["buffs"], rng)
-        if choices:
-            picked = campaign_buff_loop(
-                screen, clock, title_font, subtitle_font, body_font, button_font,
-                state["stage"], choices, state["buffs"],
-            )
-            if picked is None:
-                return "menu"
-            state["buffs"].append(picked)
+        if mode == campaign.CAMPAIGN_MODE_ROGUELIKE:
+            relic_choices = campaign.roll_relic_choices(state, rng)
+            if relic_choices:
+                picked_relic = campaign_relic_loop(
+                    screen, clock, title_font, subtitle_font, body_font, button_font,
+                    state["stage"], relic_choices, state["relics"],
+                )
+                if picked_relic:
+                    state["relics"].append(picked_relic)
+        else:
+            choices = campaign.roll_buff_choices(state["buffs"], rng)
+            if choices:
+                picked = campaign_buff_loop(
+                    screen, clock, title_font, subtitle_font, body_font, button_font,
+                    state["stage"], choices, state["buffs"],
+                )
+                if picked is None:
+                    return "menu"
+                state["buffs"].append(picked)
         state["stage"] += 1
 
-    # 通关
-    progress = campaign.load_campaign_progress()
-    return ("campaign_clear", progress)
+    # 结算
+    return campaign_result_loop(
+        screen, clock, title_font, subtitle_font, body_font, button_font,
+        True, total_stages, total_stages, state["buffs"], state["relics"],
+    )
 
 
 def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
@@ -890,7 +976,7 @@ def _build_campaign_party(state, revived_indices):
         pos = pygame.Vector2(ARENA_RECT.left + 110 + slot * 54, ARENA_RECT.bottom - 110 - slot * 54)
         character = Character(job, slot + 1, pos, owner_id=1)
         character.campaign_slot = index
-        campaign_mod.apply_buffs(character, state["buffs"], int(state.get("retry_bonus", 0)))
+        campaign_mod.apply_buffs(character, state["buffs"], int(state.get("retry_bonus", 0)), state.get("relics"))
         saved_hp = state["hp"][index]
         if index in revived_indices:
             character.hp = character.max_hp * campaign_mod.CAMPAIGN_REVIVE_HP_RATIO

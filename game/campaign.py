@@ -59,6 +59,84 @@ BUFF_DEFS = {
 BUFF_ORDER = ["attack", "hp", "speed", "armor", "regen", "start_mp", "extra_heal", "revive"]
 
 
+# ===== 双模式 =====
+CAMPAIGN_MODE_NORMAL = "normal"
+CAMPAIGN_MODE_ROGUELIKE = "roguelike"
+CAMPAIGN_MODES = {
+    CAMPAIGN_MODE_NORMAL: ("普通闯关", 10, "10 关标准流程，每关后三选一增益"),
+    CAMPAIGN_MODE_ROGUELIKE: ("肉鸽闯关", 20, "20 关长线挑战，每关后可从藏品中取舍（有增益也有减益）"),
+}
+CAMPAIGN_RELIC_CHOICES = 3
+
+# ===== 藏品：有增益也有减益 =====
+# key -> (名称, 增益说明, 减益说明, 效果字典)
+# 效果键：attack / hp / taken / interval / move / heal / no_heal / stage_hp_cost
+RELIC_DEFS = {
+    "blood_dagger": ("嗜血匕首", "攻击力 +30%", "最大生命 -15%",
+                     {"attack": 0.30, "hp": -0.15}),
+    "glass_cannon": ("玻璃大炮", "攻击力 +50%", "受到伤害 +25%",
+                     {"attack": 0.50, "taken": 0.25}),
+    "thorn_armor": ("荆棘甲", "受到伤害 -18%", "攻击速度 -12%",
+                    {"taken": -0.18, "interval": 0.12}),
+    "wind_boots": ("疾风靴", "移动速度 +25%", "最大生命 -10%",
+                   {"move": 0.25, "hp": -0.10}),
+    "greedy_cup": ("贪婪之杯", "关卡治疗 +25%", "受到伤害 +12%",
+                   {"heal": 0.25, "taken": 0.12}),
+    "blood_rite": ("血祭石", "攻击力 +35%", "每关开始失去 15% 当前生命",
+                   {"attack": 0.35, "stage_hp_cost": 0.15}),
+    "sacrifice_mask": ("献祭面具", "攻击力 +60%", "无法被治疗",
+                       {"attack": 0.60, "no_heal": 1}),
+    "iron_will": ("钢铁意志", "受到伤害 -25%", "攻击速度 -18%",
+                  {"taken": -0.25, "interval": 0.18}),
+    "swift_blade": ("迅捷之刃", "攻击速度 +25%", "攻击力 -12%",
+                    {"interval": -0.25, "attack": -0.12}),
+    "giant_heart": ("巨人之心", "最大生命 +35%", "移动速度 -15%",
+                    {"hp": 0.35, "move": -0.15}),
+    "vampire_fang": ("吸血獠牙", "关卡治疗 +40%", "攻击力 -10%",
+                     {"heal": 0.40, "attack": -0.10}),
+    "chaos_orb": ("混沌宝珠", "攻击力 +25%、最大生命 +20%", "每关开始失去 10% 当前生命",
+                  {"attack": 0.25, "hp": 0.20, "stage_hp_cost": 0.10}),
+}
+RELIC_ORDER = [
+    "blood_dagger", "glass_cannon", "thorn_armor", "wind_boots", "greedy_cup",
+    "blood_rite", "sacrifice_mask", "iron_will", "swift_blade", "giant_heart",
+    "vampire_fang", "chaos_orb",
+]
+
+
+def mode_stages(mode):
+    return CAMPAIGN_MODES.get(mode, CAMPAIGN_MODES[CAMPAIGN_MODE_NORMAL])[1]
+
+
+def relic_totals(relics):
+    """把已持有藏品汇总成乘区。"""
+    totals = {"attack": 1.0, "hp": 1.0, "taken": 1.0, "interval": 1.0,
+              "move": 1.0, "heal": 0.0, "no_heal": 0, "stage_hp_cost": 0.0}
+    for key in relics:
+        definition = RELIC_DEFS.get(key)
+        if definition is None:
+            continue
+        effects = definition[3]
+        totals["attack"] *= (1.0 + effects.get("attack", 0.0))
+        totals["hp"] *= (1.0 + effects.get("hp", 0.0))
+        totals["taken"] *= (1.0 + effects.get("taken", 0.0))
+        totals["interval"] *= (1.0 + effects.get("interval", 0.0))
+        totals["move"] *= (1.0 + effects.get("move", 0.0))
+        totals["heal"] += effects.get("heal", 0.0)
+        totals["no_heal"] = max(totals["no_heal"], effects.get("no_heal", 0))
+        totals["stage_hp_cost"] += effects.get("stage_hp_cost", 0.0)
+    return totals
+
+
+def roll_relic_choices(state, rng=None, count=CAMPAIGN_RELIC_CHOICES):
+    rng = rng or random
+    owned = set(state.get("relics", []))
+    pool = [key for key in RELIC_ORDER if key not in owned]
+    if not pool:
+        return []
+    return rng.sample(pool, min(count, len(pool)))
+
+
 # ===================== 存档 =====================
 def _campaign_path():
     return str(PROJECT_ROOT / "campaign.json")
@@ -152,7 +230,7 @@ def roll_buff_choices(buffs, rng=None, count=3):
     return rng.sample(pool, min(count, len(pool)))
 
 
-def apply_buffs(character, buffs, retry_bonus=0):
+def apply_buffs(character, buffs, retry_bonus=0, relics=None):
     """把已选增益应用到角色身上（重建角色后调用）。retry_bonus 为绝境成长层数。"""
     if retry_bonus:
         character.base_attack_damage = float(character.base_attack_damage) * (1.0 + CAMPAIGN_RETRY_BONUS * retry_bonus)
@@ -176,14 +254,33 @@ def apply_buffs(character, buffs, retry_bonus=0):
         character.base_attack_interval = max(
             0.15, float(character.base_attack_interval) / ((1.15) ** speed_n)
         )
-    character.campaign_armor = min(0.60, 0.10 * armor_n)
+    # 藏品乘区（增益与减益同时生效）
+    totals = relic_totals(relics or [])
+    if totals["attack"] != 1.0:
+        character.base_attack_damage = float(character.base_attack_damage) * totals["attack"]
+    if totals["hp"] != 1.0:
+        base_max = float(character.max_hp)
+        ratio = (character.hp / base_max) if base_max > 0 else 1.0
+        character.max_hp = max(1.0, base_max * totals["hp"])
+        character.hp = max(1.0, character.max_hp * ratio)
+    if totals["interval"] != 1.0:
+        character.base_attack_interval = max(0.12, float(character.base_attack_interval) * totals["interval"])
+    if totals["move"] != 1.0:
+        character.base_move_speed = getattr(character, "base_move_speed", None) or getattr(character, "move_speed", 0.0)
+        try:
+            character.move_speed = float(getattr(character, "move_speed", 0.0)) * totals["move"]
+        except (TypeError, ValueError):
+            pass
+    character.campaign_armor = min(0.75, 0.10 * armor_n + max(0.0, 1.0 - totals["taken"]) if totals["taken"] < 1.0 else 0.10 * armor_n)
     character.campaign_regen = 0.012 * regen_n
+    character.campaign_no_heal = bool(totals["no_heal"])
     return character
 
 
-def stage_heal_ratio(buffs):
+def stage_heal_ratio(buffs, relics=None):
     stacks = buff_stacks(buffs)
-    return CAMPAIGN_STAGE_HEAL + stacks.get("extra_heal", 0) * 0.40
+    base = CAMPAIGN_STAGE_HEAL + stacks.get("extra_heal", 0) * 0.40
+    return base + relic_totals(relics or [])["heal"]
 
 
 # ===================== 队伍状态 =====================
@@ -198,6 +295,8 @@ def new_campaign_state(jobs, seed=None):
         "dead": [False] * len(jobs),
         "seed": random.randrange(1 << 30) if seed is None else seed,
         "retry_bonus": 0,
+        "mode": CAMPAIGN_MODE_NORMAL,
+        "relics": [],
         "elapsed": 0.0,
     }
 
@@ -224,7 +323,7 @@ def snapshot_party(state, characters):
 
 def apply_stage_clear(state, characters):
     """通关结算：先按关卡治疗比例回血，再快照。"""
-    ratio = stage_heal_ratio(state["buffs"])
+    ratio = stage_heal_ratio(state["buffs"], state.get("relics"))
     for character in characters:
         slot = getattr(character, "campaign_slot", None)
         if slot is None:

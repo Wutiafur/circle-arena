@@ -565,6 +565,122 @@ def draw_win_rate_screen(screen, title_font, subtitle_font, body_font, button_fo
     return return_rect, max_scroll
 
 
+def draw_campaign_mode(screen, title_font, subtitle_font, body_font, button_font, progress):
+    """闯关模式选择：普通 / 肉鸽。"""
+    from game import campaign as campaign_mod
+
+    screen.fill(BACKGROUND_COLOR)
+    title = title_font.render("闯关模式", True, TEXT_COLOR)
+    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 90)))
+
+    cards = [
+        (campaign_mod.CAMPAIGN_MODE_NORMAL, pygame.Rect(70, 190, 330, 320)),
+        (campaign_mod.CAMPAIGN_MODE_ROGUELIKE, pygame.Rect(440, 190, 330, 320)),
+    ]
+    for mode, rect in cards:
+        name, stages, desc = campaign_mod.CAMPAIGN_MODES[mode]
+        accent = (150, 214, 170) if mode == campaign_mod.CAMPAIGN_MODE_NORMAL else (200, 150, 240)
+        draw_panel(screen, rect, MENU_BUTTON, accent_color=accent, radius=16, shadow_offset=(3, 4))
+        name_surface = button_font.render(name, True, accent)
+        screen.blit(name_surface, name_surface.get_rect(center=(rect.centerx, rect.top + 46)))
+        stage_surface = subtitle_font.render("共 %d 关" % stages, True, (240, 226, 180))
+        screen.blit(stage_surface, stage_surface.get_rect(center=(rect.centerx, rect.top + 86)))
+        y = rect.top + 126
+        for line in wrap_text(desc, body_font, rect.width - 44):
+            line_surface = body_font.render(line, True, TEXT_COLOR)
+            screen.blit(line_surface, line_surface.get_rect(center=(rect.centerx, y)))
+            y += 26
+
+    info = subtitle_font.render(
+        "历史最高：第 %d 关   通关次数：%d   挑战次数：%d"
+        % (int(progress.get("best_stage", 0)), int(progress.get("clears", 0)), int(progress.get("runs", 0))),
+        True,
+        (150, 164, 180),
+    )
+    screen.blit(info, info.get_rect(center=(SCREEN_WIDTH // 2, 556)))
+
+    back_rect = pygame.Rect(244, 610, 312, 40)
+    draw_panel(screen, back_rect, MENU_BUTTON, radius=10, shadow_offset=(2, 2))
+    back_text = subtitle_font.render("返回主菜单", True, TEXT_COLOR)
+    screen.blit(back_text, back_text.get_rect(center=back_rect.center))
+
+
+def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics):
+    """肉鸽关卡间的藏品取舍：显示增益与减益。"""
+    from game import campaign as campaign_mod
+
+    screen.fill(BACKGROUND_COLOR)
+    title = title_font.render("第 %d 关通过 · 选择一件藏品" % stage_index, True, (200, 150, 240))
+    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 68)))
+
+    card_w, card_h = 250, 300
+    gap = 26
+    total = len(choices) * card_w + max(0, len(choices) - 1) * gap
+    left = (SCREEN_WIDTH - total) // 2
+    for index, key in enumerate(choices):
+        name, gain, cost, _effects = campaign_mod.RELIC_DEFS[key]
+        rect = pygame.Rect(left + index * (card_w + gap), 150, card_w, card_h)
+        draw_panel(screen, rect, MENU_BUTTON, accent_color=(200, 150, 240), radius=16, shadow_offset=(3, 4))
+        name_surface = button_font.render(name, True, (255, 214, 120))
+        screen.blit(name_surface, name_surface.get_rect(center=(rect.centerx, rect.top + 44)))
+        y = rect.top + 92
+        gain_surface = subtitle_font.render("增益", True, (150, 230, 170))
+        screen.blit(gain_surface, (rect.left + 22, y))
+        y += 24
+        for line in wrap_text(gain, body_font, card_w - 44):
+            line_surface = body_font.render(line, True, (170, 232, 190))
+            screen.blit(line_surface, (rect.left + 22, y))
+            y += 24
+        y += 12
+        cost_surface = subtitle_font.render("减益", True, (230, 140, 140))
+        screen.blit(cost_surface, (rect.left + 22, y))
+        y += 24
+        for line in wrap_text(cost, body_font, card_w - 44):
+            line_surface = body_font.render(line, True, (232, 160, 160))
+            screen.blit(line_surface, (rect.left + 22, y))
+            y += 24
+
+    owned = subtitle_font.render(
+        "已持有藏品：%s" % ("、".join(campaign_mod.RELIC_DEFS[k][0] for k in relics) if relics else "无"),
+        True,
+        (150, 164, 180),
+    )
+    screen.blit(owned, owned.get_rect(center=(SCREEN_WIDTH // 2, 500)))
+    skip_rect = pygame.Rect(300, 548, 200, 44)
+    draw_panel(screen, skip_rect, MENU_BUTTON, radius=10, shadow_offset=(2, 2))
+    skip_text = subtitle_font.render("放弃选择（直接前往下一关）", True, TEXT_COLOR)
+    screen.blit(skip_text, skip_text.get_rect(center=(SCREEN_WIDTH // 2, 596)))
+
+
+def draw_campaign_result(screen, title_font, subtitle_font, body_font, button_font, cleared, stage_reached, total_stages, buffs, relics):
+    """通关结算面板。"""
+    from game import campaign as campaign_mod
+
+    screen.fill(BACKGROUND_COLOR)
+    accent = (255, 214, 120) if cleared else (224, 120, 120)
+    title = title_font.render("恭喜通关！" if cleared else "闯关失败", True, accent)
+    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 110)))
+
+    panel = pygame.Rect(140, 170, 600, 380)
+    draw_panel(screen, panel, MENU_PANEL, accent_color=accent, radius=16, shadow_offset=(3, 4))
+    lines = [
+        "到达关卡：第 %d / %d 关" % (stage_reached, total_stages),
+        "已选增益：%s" % ("、".join(campaign_mod.BUFF_DEFS[k][0] for k in buffs) if buffs else "无"),
+        "持有藏品：%s" % ("、".join(campaign_mod.RELIC_DEFS[k][0] for k in relics) if relics else "无"),
+    ]
+    y = panel.top + 44
+    for line in lines:
+        for wrapped in wrap_text(line, subtitle_font, panel.width - 60):
+            surface = subtitle_font.render(wrapped, True, (206, 216, 230))
+            screen.blit(surface, (panel.left + 30, y))
+            y += 32
+
+    back_rect = pygame.Rect(244, 590, 312, 46)
+    draw_panel(screen, back_rect, MENU_ACCENT, radius=12, shadow_offset=(2, 3))
+    back_text = subtitle_font.render("返回主菜单", True, TEXT_COLOR)
+    screen.blit(back_text, back_text.get_rect(center=back_rect.center))
+
+
 def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll):
     """闯关模式队伍选择：单列可滚动列表，点击切换，最多 3 人。"""
     from game import campaign as campaign_mod
