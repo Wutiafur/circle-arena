@@ -674,6 +674,9 @@ class Character:
         self.design_hex_last_frenzy = False
         self.design_hex_paralyze_timer = 0.0
         self.design_hex_stain = 0
+        # 闯关模式增益（armor 减伤 / regen 每秒回血）
+        self.campaign_armor = 0.0
+        self.campaign_regen = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -4351,6 +4354,11 @@ class Character:
         if self.design_cold_timer == 0:
             self.design_cold_stacks = 0
 
+    def update_campaign_effects(self, dt, game_state=None):
+        """闯关模式【再生】增益：每秒回复最大生命的固定比例。"""
+        if self.campaign_regen > 0 and self.alive and self.hp < self.max_hp:
+            self.hp = min(self.max_hp, self.hp + self.max_hp * self.campaign_regen * dt)
+
     def is_hex_warlock(self):
         return self.job_name == HEX_JOB_NAME
 
@@ -5657,6 +5665,9 @@ class Character:
         # 163 三相咒士【寒冷】：每层使受到伤害 +2%（最多 5 层 +10%）
         if self.design_cold_stacks > 0 and not is_true_damage:
             damage *= 1.0 + self.triad_cold_reduction()
+        # 闯关模式【铁壁】增益：受到伤害降低
+        if self.campaign_armor > 0 and not is_true_damage:
+            damage *= (1.0 - self.campaign_armor)
         # 164 罪业术士【癫狂】：双抗 +100%（受到伤害减半）
         if self.is_hex_warlock() and self.hex_frenzied() and not is_true_damage:
             damage *= HEX_FRENZY_TAKEN_RATIO
@@ -8219,6 +8230,7 @@ class Character:
         self.update_acoustic(dt)
         self.update_cover(dt, game_state)
         self.update_hex_warlock(dt, game_state)
+        self.update_campaign_effects(dt, game_state)
         self.update_triad(dt)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
