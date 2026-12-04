@@ -22,6 +22,7 @@ CAMPAIGN_BUFF_STACK_CAP = 3
 CAMPAIGN_STAGE_HEAL = 0.35           # 每关胜利后全队回复 35% 最大生命
 CAMPAIGN_REVIVE_HP_RATIO = 0.30      # 阵亡角色下关以 30% 生命复活
 CAMPAIGN_RETRY_BONUS = 0.08          # 每次重试：全队攻击与生命 +8%（绝境成长）
+CAMPAIGN_STAGE_POWER = 0.05          # 每关敌人生命与攻击额外 +9%（随关卡线性成长）
 
 # 敌方随机池（按强度分层）
 CAMPAIGN_POOL_WEAK = [
@@ -192,11 +193,18 @@ def stage_enemy_count(stage_index):
         return 2 if stage_index < 10 else 3
     if stage_index <= 1:
         return 2
-    if stage_index <= 4:
+    if stage_index <= 2:
+        return 2
+    if stage_index <= 5:
         return 3
-    if stage_index <= 8:
+    if stage_index <= 9:
         return 4
     return 5
+
+
+def stage_power_scale(stage_index):
+    """敌人强度系数：随关卡线性提升。"""
+    return 1.0 + CAMPAIGN_STAGE_POWER * max(0, stage_index - 1)
 
 
 def build_stage_enemies(stage_index, rng=None):

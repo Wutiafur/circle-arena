@@ -1003,9 +1003,15 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
     gs = create_game_state(2, timed_weapon_orb_drops_enabled=False)
     gs["timed_weapon_orb_drops_enabled"] = False
     characters = _build_campaign_party(state, revived_indices)
+    power_scale = campaign_mod.stage_power_scale(stage_index)
     for index, job in enumerate(enemy_jobs):
         pos = pygame.Vector2(ARENA_RECT.right - 110 - index * 54, ARENA_RECT.top + 110 + index * 54)
-        characters.append(Character(job, 100 + index + 1, pos, owner_id=2))
+        enemy = Character(job, 100 + index + 1, pos, owner_id=2)
+        if power_scale != 1.0:
+            enemy.max_hp = enemy.max_hp * power_scale
+            enemy.hp = enemy.max_hp
+            enemy.base_attack_damage = float(enemy.base_attack_damage) * power_scale
+        characters.append(enemy)
     gs["characters"] = characters
     gs["battle_participants"] = list(characters)
     for char in characters:
