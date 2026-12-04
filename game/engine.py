@@ -3773,6 +3773,26 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 164:
+        # 164 罪业术士【罪业弹】：伤害吃【罪业】加成；最后癫狂期间普攻伤害翻倍
+        direction = target.pos - attacker.pos
+        if direction.length_squared() <= 1e-6:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        hex_damage = attacker.get_current_basic_damage() * attacker.hex_basic_damage_mult() * (1.0 + attacker.hex_stain_bonus())
+        spawn_design_projectile(
+            attacker,
+            game_state,
+            direction,
+            hex_damage,
+            attacker.get_design_damage_type("basic"),
+            HEX_COLOR,
+            speed=760.0,
+            max_range=attacker.get_current_attack_range(),
+        )
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 163:
         # 163 三相咒士【三相咒弹】：命中时随机给目标上 1 层中毒 / 灼烧 / 寒冷
         direction = target.pos - attacker.pos
@@ -5444,6 +5464,11 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+    elif token == "hex_blast":
+        # 164 罪业术士【混沌轰击】：10% 概率误伤队友，误伤致死则进入癫狂
+        dealt = caster.hex_blast(game_state)
+        if dealt <= 0 and not caster.design_hex_stain:
+            return False
     elif token == "triad_detonate":
         # 163 三相咒士【三相引爆】：对最近敌人附加各 2 层后引爆
         target = select_nearest_enemy(caster, game_state["characters"])

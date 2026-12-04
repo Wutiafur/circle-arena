@@ -36,6 +36,7 @@ VISUAL_SHAPE_MAP = {
     "提线木偶": "marionette",
     "双管枪身": "twin_barrel",
     "三相球": "triad_orb",
+    "混沌法球": "chaos_orb",
     "电弧星环": "arc_coil",
     "锐棱状": "triangle",
     "长弧状": "slim_diamond",
@@ -126,6 +127,7 @@ COLOR_MAP = {
     "骨白紫": (196, 178, 214),
     "砂岩灰蓝": (150, 172, 200),
     "三色轮转": (132, 226, 108),
+    "罪业紫黑": (186, 108, 232),
     "电光青": (110, 220, 255),
     "银蓝色": (156, 192, 220),
     "浅灰色": (206, 212, 220),
@@ -439,6 +441,15 @@ ROLE_CONFIG_OVERRIDES = {
         "attack_type": "ranged",
         "attack_range": 250.0,
         "shape": "triad_orb",
+    },
+    164: {
+        "skill_token": "hex_blast",
+        "basic_damage_kind": "spell",
+        "mp_mode": "damage_dealt_scaled",
+        "mp_rate": 0.6,
+        "attack_type": "ranged",
+        "attack_range": 280.0,
+        "shape": "chaos_orb",
     },
 }
 

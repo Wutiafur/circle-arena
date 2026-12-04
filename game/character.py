@@ -669,6 +669,11 @@ class Character:
         # 163 三相咒士：寒冷层数（每层减速 + 受伤提升）
         self.design_cold_stacks = 0
         self.design_cold_timer = 0.0
+        # 164 罪业术士：癫狂 / 最后癫狂 / 罪业
+        self.design_hex_frenzy_timer = 0.0
+        self.design_hex_last_frenzy = False
+        self.design_hex_paralyze_timer = 0.0
+        self.design_hex_stain = 0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -1804,6 +1809,12 @@ class Character:
         return max(0.05, multiplier)
 
     def get_basic_attack_cooldown(self):
+        # 164 罪业术士：癫狂攻速 +100%，最后癫狂 +150%
+        if self.is_hex_warlock() and self.hex_frenzied():
+            base = self.base_attack_interval * self.get_attack_interval_multiplier()
+            if self.design_hex_last_frenzy:
+                return max(0.12, base * HEX_LAST_ATTACK_MULT)
+            return max(0.12, base * HEX_FRENZY_ATTACK_MULT)
         if self.is_ammo_relay() and self.design_ammo_state:
             return AMMO_ATTACK_INTERVAL
         if self.is_soul_moth() and self.design_soul_moth_form:
@@ -4340,6 +4351,90 @@ class Character:
         if self.design_cold_timer == 0:
             self.design_cold_stacks = 0
 
+    def is_hex_warlock(self):
+        return self.job_name == HEX_JOB_NAME
+
+    def hex_frenzied(self):
+        """是否处于任一癫狂状态。"""
+        return self.is_hex_warlock() and (self.design_hex_frenzy_timer > 0 or self.design_hex_last_frenzy)
+
+    def hex_stain_bonus(self):
+        """【罪业】：每层 +6% 法术伤害。"""
+        if not self.is_hex_warlock():
+            return 0.0
+        return min(HEX_STAIN_MAX, int(self.design_hex_stain)) * HEX_STAIN_DAMAGE_PER
+
+    def hex_basic_damage_mult(self):
+        """最后癫狂：普攻伤害 +100%。"""
+        if self.is_hex_warlock() and self.design_hex_last_frenzy:
+            return HEX_LAST_DAMAGE_MULT
+        return 1.0
+
+    def hex_blast(self, game_state):
+        """【混沌轰击】：打最近敌人；10% 概率打偏到随机队友，误伤致死则进入癫狂。"""
+        if game_state is None:
+            return 0.0
+        enemies = [
+            unit for unit in get_targetables(game_state)
+            if getattr(unit, "alive", False) and unit.owner_id != self.owner_id
+        ]
+        allies = [
+            unit for unit in game_state.get("characters", [])
+            if getattr(unit, "alive", False) and unit.owner_id == self.owner_id and unit is not self
+        ]
+        misfire = bool(allies) and random.random() < HEX_MISFIRE_CHANCE
+        if misfire:
+            target = random.choice(allies)
+        else:
+            if not enemies:
+                return 0.0
+            target = min(enemies, key=lambda unit: (unit.pos - self.pos).length_squared())
+        damage = HEX_BLAST_DAMAGE * (1.0 + self.hex_stain_bonus())
+        dealt = target.take_damage(damage, source=self, damage_type="design_spell_hex_blast", game_state=game_state)
+        if game_state is not None:
+            beam_color = (255, 96, 96) if misfire else HEX_COLOR
+            game_state["beam_events"].append(BeamEvent(self.pos, target.pos, beam_color))
+            spawn_attack_impact(game_state, target.pos, beam_color, radius=20, thickness=3, burst_count=14)
+        if misfire:
+            # 误伤叠罪业
+            self.design_hex_stain = min(HEX_STAIN_MAX, int(self.design_hex_stain) + 1)
+            if not getattr(target, "alive", False):
+                # 误伤致死 → 癫狂
+                self.design_hex_frenzy_timer = HEX_FRENZY_DURATION
+                if game_state is not None:
+                    spawn_attack_impact(game_state, self.pos, HEX_COLOR_DEEP, radius=34, thickness=4, burst_count=20)
+        return dealt
+
+    def update_hex_warlock(self, dt, game_state=None):
+        """164 罪业术士：癫狂计时与自伤 / 瘫痪 / 最后癫狂触发。"""
+        if not self.is_hex_warlock() or not self.alive:
+            return
+        # 普通癫狂计时与流血
+        if self.design_hex_frenzy_timer > 0 and not self.design_hex_last_frenzy:
+            self.design_hex_frenzy_timer = max(0.0, self.design_hex_frenzy_timer - dt)
+            self.take_damage(self.max_hp * HEX_FRENZY_BLEED * dt, source=None, damage_type="true_hex_bleed", game_state=game_state)
+        # 最后癫狂流血（常驻，直到结束）
+        if self.design_hex_last_frenzy:
+            self.take_damage(self.max_hp * HEX_LAST_BLEED * dt, source=None, damage_type="true_hex_bleed", game_state=game_state)
+        # 瘫痪计时
+        if self.design_hex_paralyze_timer > 0:
+            self.design_hex_paralyze_timer = max(0.0, self.design_hex_paralyze_timer - dt)
+            # 瘫痪期间强制无法行动（复用眩晕早退，但不会免疫伤害）
+            self.stun_timer = max(self.stun_timer, self.design_hex_paralyze_timer + 0.05)
+            if self.design_hex_paralyze_timer == 0:
+                self.design_hex_last_frenzy = True
+                self.design_hex_frenzy_timer = 0.0
+            return
+        # 触发检查：己方只剩自己 → 瘫痪 5 秒并回满血
+        if not self.design_hex_last_frenzy and game_state is not None:
+            teammates = [
+                unit for unit in game_state.get("characters", [])
+                if getattr(unit, "alive", False) and unit.owner_id == self.owner_id and unit is not self
+            ]
+            if not teammates:
+                self.design_hex_paralyze_timer = HEX_PARALYZE_TIME
+                self.hp = self.max_hp
+
     def update_arc_current(self, dt, game_state):
         """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
         if self.design_arc_spell_penalty_timer > 0:
@@ -4915,6 +5010,10 @@ class Character:
     def on_character_death(self, fallen, game_state):
         if not self.alive or fallen is self:
             return
+        # 164 罪业术士【献祭回响】：队友阵亡 → 回复 15% 最大生命 + 1 层罪业
+        if self.is_hex_warlock() and fallen.owner_id == self.owner_id and fallen is not self:
+            self.heal(self.max_hp * HEX_SACRIFICE_HEAL)
+            self.design_hex_stain = min(HEX_STAIN_MAX, int(self.design_hex_stain) + 1)
         # 161 傀儡祭司【尸偶】：队友阵亡时原地化作尸偶（继承 60% 属性，战斗到死亡）
         if self.is_necropuppeteer() and fallen.owner_id == self.owner_id and game_state is not None:
             game_state["design_summons"].append(DesignSummon(self, "puppet", pygame.Vector2(fallen.pos), source_character=fallen))
@@ -5558,6 +5657,9 @@ class Character:
         # 163 三相咒士【寒冷】：每层使受到伤害 +2%（最多 5 层 +10%）
         if self.design_cold_stacks > 0 and not is_true_damage:
             damage *= 1.0 + self.triad_cold_reduction()
+        # 164 罪业术士【癫狂】：双抗 +100%（受到伤害减半）
+        if self.is_hex_warlock() and self.hex_frenzied() and not is_true_damage:
+            damage *= HEX_FRENZY_TAKEN_RATIO
         # 161 傀儡祭司【牵丝】：每具存活尸偶 -6% 受伤（上限 -24%）
         if self.is_necropuppeteer() and not is_true_damage and damage > 0:
             reduce_ratio = self.puppet_reduction(game_state)
@@ -6393,6 +6495,14 @@ class Character:
         return modifier
 
     def get_target(self, game_state):
+        # 164 罪业术士：癫狂期间自动攻击最近的任意单位（含队友）
+        if self.is_hex_warlock() and self.hex_frenzied():
+            hex_candidates = [
+                unit for unit in get_targetables(game_state)
+                if getattr(unit, "alive", False) and unit is not self
+            ]
+            if hex_candidates:
+                return min(hex_candidates, key=lambda unit: (unit.pos - self.pos).length_squared())
         # 135 涟泉巫女【涟泉普照】：普攻优先治疗「血量比例最低且未满血」的友方（含自身）；
         # 全员满血（无人需要治疗）时回落为敌方目标，避免纯奶角色完全无法推进战局
         if self.job_name == RIPPLE_JOB_NAME:
@@ -6504,6 +6614,9 @@ class Character:
         return min(available_orbs, key=lambda orb: (orb.pos - self.pos).length_squared())
 
     def get_current_attack_range(self):
+        # 164 罪业术士：癫狂 / 最后癫狂期间暂时变为近战
+        if self.is_hex_warlock() and self.hex_frenzied():
+            return HEX_FRENZY_MELEE_RANGE
         if self.held_weapon is None:
             if self.druid_form_timer > 0:
                 return 52.0
@@ -8105,6 +8218,7 @@ class Character:
         self.update_ley(dt, game_state)
         self.update_acoustic(dt)
         self.update_cover(dt, game_state)
+        self.update_hex_warlock(dt, game_state)
         self.update_triad(dt)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)

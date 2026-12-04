@@ -902,6 +902,35 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
             math.pi * 1.5,
             max(1, int(radius * 0.12)),
         )
+    elif shape == "chaos_orb":
+        # 164 罪业术士：混沌法球（裂开球体 + 罪业核心 + 外溢紫黑雾）
+        deep = tuple(max(24, int(channel * 0.48)) for channel in color)
+        body = pygame.Rect(0, 0, radius * 1.76, radius * 1.76)
+        body.center = center
+        pygame.draw.ellipse(surface, color, body)
+        pygame.draw.ellipse(surface, deep, body, max(1, int(radius * 0.10)))
+        # 裂口（左上到右下的裂纹）
+        pygame.draw.lines(
+            surface,
+            (16, 12, 20),
+            False,
+            [
+                (center[0] - radius * 0.74, center[1] - radius * 0.30),
+                (center[0] - radius * 0.18, center[1] - radius * 0.08),
+                (center[0] + radius * 0.16, center[1] + radius * 0.22),
+                (center[0] + radius * 0.72, center[1] + radius * 0.34),
+            ],
+            max(1, int(radius * 0.14)),
+        )
+        # 罪业核心
+        pygame.draw.circle(surface, (255, 214, 120), center, max(2, int(radius * 0.26)))
+        pygame.draw.circle(surface, (150, 60, 210), center, max(2, int(radius * 0.26)), max(1, int(radius * 0.08)))
+        # 外溢紫黑雾（三个偏移小圆）
+        for angle_deg in (30, 150, 270):
+            angle = math.radians(angle_deg)
+            px = center[0] + math.cos(angle) * radius * 0.92
+            py = center[1] + math.sin(angle) * radius * 0.92
+            pygame.draw.circle(surface, HEX_COLOR_DEEP, (round(px), round(py)), max(1, int(radius * 0.16)))
     elif shape == "zashiki_lantern":        # 灯笼形：圆灯笼壳 + 上下灯帽 + 顶挂绳钮 + 底部流苏点
         shell = pygame.Rect(0, 0, radius * 1.7, radius * 1.7)
         shell.center = center
