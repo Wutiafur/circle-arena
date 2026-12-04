@@ -13,6 +13,7 @@ from game.ui import *
 from game.world import *
 from game import runtime
 from game import i18n
+from game import campaign
 
 
 

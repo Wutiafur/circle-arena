@@ -107,8 +107,46 @@ def run_render_smoke():
     print("[render] 单帧渲染 OK")
 
 
+def check_campaign_smoke():
+    """闯关模式冒烟：模块级符号绑定 + 全界面渲染（防止 NameError 类崩溃漏检）。"""
+    import random as _random
+
+    import game.loops as loops_mod
+    import game.ui as ui_mod
+
+    for name in ("campaign", "i18n", "runtime"):
+        assert hasattr(loops_mod, name), f"loops 缺少模块级绑定: {name}"
+    for fn_name in (
+        "campaign_loop", "campaign_mode_loop", "campaign_select_loop",
+        "campaign_buff_loop", "campaign_relic_loop", "campaign_result_loop",
+        "_run_campaign_battle", "_build_campaign_party",
+    ):
+        assert hasattr(loops_mod, fn_name), f"缺少闯关函数: {fn_name}"
+
+    campaign_mod = loops_mod.campaign
+    state = campaign_mod.new_campaign_state(["Knight", "Swordmaster"])
+    groups = campaign_mod.roll_reward_groups(state, campaign_mod.CAMPAIGN_MODE_ROGUELIKE, _random.Random(1))
+    assert groups, "闯关奖励分组为空"
+
+    surface = pygame.Surface((game.SCREEN_WIDTH, game.SCREEN_HEIGHT))
+    title = game.create_ui_font(24, bold=True)
+    subtitle = game.create_ui_font(18)
+    body = game.create_ui_font(16)
+    button = game.create_ui_font(28, bold=True)
+    ui_mod.draw_campaign_mode(surface, title, subtitle, body, button, campaign_mod.load_campaign_progress())
+    ui_mod.draw_campaign_select(
+        surface, title, subtitle, body, button,
+        game.get_pokedex_ordered_names(), ["Knight"], 0, campaign_mod.CAMPAIGN_TEAM_START,
+    )
+    for label, options in groups:
+        ui_mod.draw_campaign_relic(surface, title, subtitle, body, button, 3, options, [], label)
+    ui_mod.draw_campaign_result(surface, title, subtitle, body, button, True, 10, 10, ["attack"], [])
+    print("[campaign] 闯关模式冒烟 OK")
+
+
 if __name__ == "__main__":
     check_data()
     run_simulation()
     run_render_smoke()
+    check_campaign_smoke()
     print("ALL PASS")
