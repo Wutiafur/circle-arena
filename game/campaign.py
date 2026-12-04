@@ -210,12 +210,18 @@ def snapshot_party(state, characters):
 
 
 def prepare_party(state):
-    """进入下一关前：处理阵亡复活（6C：以 30% 生命复活），并返回可上场的角色索引。"""
+    """进入下一关前：处理阵亡复活（6C：以 30% 生命复活）。
+
+    返回 (可上场索引列表, 本关被复苏复活的索引列表)。
+    """
+    revived = []
     if "revive" in state["buffs"]:
         for index, is_dead in enumerate(state["dead"]):
             if is_dead:
                 state["dead"][index] = False
-                state["hp"][index] = None  # None 表示"由 30% 规则决定"
+                state["hp"][index] = None  # 由 30% 规则在重建角色时决定
                 state["buffs"].remove("revive")
+                revived.append(index)
                 break
-    return [index for index, is_dead in enumerate(state["dead"]) if not is_dead]
+    alive = [index for index, is_dead in enumerate(state["dead"]) if not is_dead]
+    return alive, revived

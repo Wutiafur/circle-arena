@@ -758,6 +758,171 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
         clock.tick(FPS)
 
 
+def _build_campaign_party(state, revived_indices):
+    """按闯关存档重建我方角色：应用增益、回填血量与 MP。"""
+    from game import campaign as campaign_mod
+
+    characters = []
+    for slot, index in enumerate([i for i, dead in enumerate(state["dead"]) if not dead]):
+        job = state["jobs"][index]
+        pos = pygame.Vector2(ARENA_RECT.left + 110 + slot * 54, ARENA_RECT.bottom - 110 - slot * 54)
+        character = Character(job, slot + 1, pos, owner_id=1)
+        campaign_mod.apply_buffs(character, state["buffs"])
+        saved_hp = state["hp"][index]
+        if index in revived_indices:
+            character.hp = character.max_hp * campaign_mod.CAMPAIGN_REVIVE_HP_RATIO
+        elif saved_hp is None:
+            character.hp = character.max_hp
+        else:
+            character.hp = max(1.0, min(character.max_hp, float(saved_hp)))
+        saved_mp = state["mp"][index] or 0.0
+        character.mp = min(character.max_mp, float(saved_mp))
+        if "start_mp" in state["buffs"]:
+            character.mp = character.max_mp
+        characters.append(character)
+    return characters
+
+
+def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, button_font, state, stage_index, enemy_jobs):
+    """闯关模式单场战斗。返回 ("win"/"lose"/"menu"/None, snapshot 或 None)。"""
+    from game import campaign as campaign_mod
+
+    alive_indices, revived_indices = campaign_mod.prepare_party(state)
+    if not alive_indices:
+        return ("lose", None)
+
+    gs = create_game_state(2, timed_weapon_orb_drops_enabled=False)
+    gs["timed_weapon_orb_drops_enabled"] = False
+    characters = _build_campaign_party(state, revived_indices)
+    for index, job in enumerate(enemy_jobs):
+        pos = pygame.Vector2(ARENA_RECT.right - 110 - index * 54, ARENA_RECT.top + 110 + index * 54)
+        characters.append(Character(job, 100 + index + 1, pos, owner_id=2))
+    gs["characters"] = characters
+    gs["battle_participants"] = list(characters)
+    for char in characters:
+        char.spawn_fx_timer = 0.0
+        if char.is_soul_casket():
+            char.design_immobile = True
+            char.spawn_soul_blade(gs)
+
+    scene_surface = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+    battle_font = create_ui_font(22, bold=True)
+    my_color = (120, 214, 150)
+    foe_color = (224, 96, 96)
+    outcome = None
+    result_text = ""
+    result_color = (255, 214, 120)
+    speed_mult = 1.0
+
+    def team_alive(owner_id):
+        return [c for c in gs["characters"] if c.alive and c.owner_id == owner_id]
+
+    while True:
+        dt = clock.tick(FPS) / 1000.0
+        mouse_pos = pygame.mouse.get_pos()
+        continue_rect = pygame.Rect(180, 684, 200, 44)
+        back_rect = pygame.Rect(420, 684, 200, 44)
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return (None, None)
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                return ("menu", None)
+            if result_text and event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
+                return (outcome, gs)
+            if result_text and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if continue_rect.collidepoint(event.pos):
+                    return (outcome, gs)
+                if back_rect.collidepoint(event.pos):
+                    return ("menu", None)
+
+        if result_text == "":
+            mine = team_alive(1)
+            foes = team_alive(2)
+            if not mine and not foes:
+                outcome = "lose"
+                result_text = "同归于尽…… 闯关失败"
+                result_color = (200, 208, 220)
+            elif not mine:
+                outcome = "lose"
+                result_text = "我方全灭 —— 闯关失败"
+                result_color = foe_color
+            elif not foes:
+                outcome = "win"
+                result_text = "本关通过！"
+                result_color = my_color
+            else:
+                living = len(mine) + len(foes)
+                speed_mult = 3.0 if living <= 2 else 1.0
+                steps = max(1, int(speed_mult))
+                sim_dt = dt * speed_mult / steps
+                for _ in range(steps):
+                    gs["elapsed_time"] += sim_dt
+                    for character in gs["characters"]:
+                        character.update(sim_dt, gs)
+                    for index, character in enumerate(gs["characters"]):
+                        for other in gs["characters"][index + 1:]:
+                            character.resolve_overlap(other)
+                    apply_interrupt_ticks(gs, sim_dt)
+                    update_world_lists(gs, sim_dt)
+                gs["characters"] = [c for c in gs["characters"] if c.alive]
+                runtime._LIVE_SPEED_MULTIPLIER = speed_mult
+
+        draw_grid(scene_surface)
+        draw_ui(scene_surface, title_font, body_font, gs)
+        pygame.draw.rect(scene_surface, BORDER_COLOR, ARENA_RECT, 3)
+        draw_world(scene_surface, gs, body_font)
+        for char in gs["characters"]:
+            ring = my_color if char.owner_id == 1 else foe_color
+            pygame.draw.circle(scene_surface, ring, (round(char.pos.x), round(char.pos.y)), char.radius + 5, 2)
+
+        # 关卡信息 + 双方人数
+        stage_rect = pygame.Rect(ARENA_RECT.centerx - 90, 72, 180, 26)
+        draw_panel(scene_surface, stage_rect, (26, 34, 30), border_color=my_color, radius=8, shadow_offset=(1, 1))
+        stage_label = body_font.render(
+            "闯关 %d/%d" % (stage_index, campaign_mod.CAMPAIGN_STAGES), True, (196, 232, 204)
+        )
+        scene_surface.blit(stage_label, stage_label.get_rect(center=stage_rect.center))
+        for owner, color, offset in ((1, my_color, ARENA_RECT.left + 8), (2, foe_color, ARENA_RECT.right - 118)):
+            badge = pygame.Rect(offset, 72, 110, 26)
+            draw_panel(scene_surface, badge, (24, 32, 28), border_color=color, radius=8, shadow_offset=(1, 1))
+            label = body_font.render(
+                ("我方 %d" if owner == 1 else "敌方 %d") % len(team_alive(owner)), True, color
+            )
+            scene_surface.blit(label, label.get_rect(center=badge.center))
+
+        if result_text:
+            end_panel = pygame.Rect(110, 150, 580, 520)
+            draw_panel(scene_surface, end_panel, MENU_PANEL, accent_color=(255, 214, 120), radius=16, shadow_offset=(3, 4))
+            result_surface = battle_font.render(result_text, True, result_color)
+            scene_surface.blit(result_surface, result_surface.get_rect(center=(end_panel.centerx, end_panel.top + 26)))
+            y = end_panel.top + 60
+            for char in gs["characters"]:
+                if y >= end_panel.bottom - 70:
+                    break
+                stat_line = body_font.render(
+                    "%s：%d 伤 / %d 承%s"
+                    % (
+                        get_character_display_name(char),
+                        int(char.damageDealt),
+                        int(char.damageTaken),
+                        "  存活" if char.alive else "  战败",
+                    ),
+                    True,
+                    (196, 208, 224),
+                )
+                scene_surface.blit(stat_line, (end_panel.left + 40, y))
+                y += 22
+            continue_hover = continue_rect.collidepoint(mouse_pos)
+            back_hover = back_rect.collidepoint(mouse_pos)
+            draw_panel(scene_surface, continue_rect, MENU_BUTTON_HOVER if continue_hover else MENU_ACCENT, radius=10, shadow_offset=(2, 2))
+            draw_panel(scene_surface, back_rect, MENU_BUTTON_HOVER if back_hover else MENU_BUTTON, radius=10, shadow_offset=(2, 2))
+            scene_surface.blit(body_font.render("继续", True, TEXT_COLOR), body_font.render("继续", True, TEXT_COLOR).get_rect(center=continue_rect.center))
+            scene_surface.blit(body_font.render("返回", True, TEXT_COLOR), body_font.render("返回", True, TEXT_COLOR).get_rect(center=back_rect.center))
+
+        screen.blit(scene_surface, (0, 0))
+        pygame.display.flip()
+
+
 def _run_duel(screen, clock, title_font, subtitle_font, body_font, button_font, red_jobs, blue_jobs, red_positions=None, blue_positions=None, overtime_mode=None):
     gs = create_game_state(2, timed_weapon_orb_drops_enabled=False)
     gs["timed_weapon_orb_drops_enabled"] = False
