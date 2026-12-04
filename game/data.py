@@ -1731,6 +1731,63 @@ JOB_DEFS.update(
             "skill_id": "energy_bulwark",
             "radius_scale": 1.16,
         },
+        # ===== 闯关模式专属单位（hidden：不进图鉴、不进随机对局）=====
+        "CampaignMinion_Assassin": {
+            "shape": "dagger", "color": (150, 92, 120), "max_hp": 380,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
+            "attack_damage": 14, "attack_range": 40, "attack_interval": 0.7,
+            "use_design_attack_speed": True, "projectile_speed": 320.0,
+            "move_speed": 165.0, "skill_id": "none", "hidden": True,
+        },
+        "CampaignMinion_Warrior": {
+            "shape": "square", "color": (168, 120, 84), "max_hp": 620,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
+            "attack_damage": 18, "attack_range": 44, "attack_interval": 0.9,
+            "use_design_attack_speed": True, "projectile_speed": 320.0,
+            "move_speed": 130.0, "skill_id": "none", "hidden": True,
+        },
+        "CampaignMinion_Archer": {
+            "shape": "triangle", "color": (120, 168, 120), "max_hp": 420,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "ranged",
+            "attack_damage": 13, "attack_range": 240, "attack_interval": 1.0,
+            "use_design_attack_speed": True, "projectile_speed": 420.0,
+            "move_speed": 120.0, "skill_id": "none", "hidden": True,
+        },
+        "CampaignMinion_Tank": {
+            "shape": "square", "color": (110, 130, 160), "max_hp": 1100,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
+            "attack_damage": 12, "attack_range": 44, "attack_interval": 1.2,
+            "use_design_attack_speed": True, "projectile_speed": 300.0,
+            "move_speed": 95.0, "skill_id": "none", "hidden": True,
+        },
+        "CampaignMinion_HeavyTank": {
+            "shape": "square", "color": (92, 104, 128), "max_hp": 1700,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
+            "attack_damage": 16, "attack_range": 46, "attack_interval": 1.5,
+            "use_design_attack_speed": True, "projectile_speed": 300.0,
+            "move_speed": 78.0, "skill_id": "none", "hidden": True,
+        },
+        "CampaignBoss_BloodGladiator": {
+            "shape": "twin_blade", "color": (214, 72, 72), "max_hp": 5200,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
+            "attack_damage": 34, "attack_range": 52, "attack_interval": 0.75,
+            "use_design_attack_speed": True, "projectile_speed": 360.0,
+            "move_speed": 125.0, "skill_id": "none", "hidden": True,
+        },
+        "CampaignBoss_VoidWeaver": {
+            "shape": "holy_fist", "color": (140, 96, 200), "max_hp": 4200,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "ranged",
+            "attack_damage": 26, "attack_range": 260, "attack_interval": 1.1,
+            "use_design_attack_speed": True, "projectile_speed": 420.0,
+            "move_speed": 108.0, "skill_id": "none", "hidden": True,
+        },
+        "CampaignBoss_MagmaColossus": {
+            "shape": "square", "color": (232, 120, 60), "max_hp": 8600,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
+            "attack_damage": 40, "attack_range": 58, "attack_interval": 1.4,
+            "use_design_attack_speed": True, "projectile_speed": 300.0,
+            "move_speed": 72.0, "skill_id": "none", "hidden": True,
+        },
         "Swordmaster": {
             "shape": "katana",
             "color": (245, 245, 245),
@@ -3915,7 +3972,7 @@ def get_pokedex_ordered_names():
             return (0, num)
         return (1, 0)
 
-    return sorted(CHARACTER_DATA.keys(), key=sort_key)
+    return sorted((name for name in CHARACTER_DATA.keys() if not is_hidden_job(name)), key=sort_key)
 
 
 def get_role_attack_tag(job_name, data):
@@ -4044,8 +4101,51 @@ def get_top_three_jobs(stats=None, min_matches=3):
 
 
 
+# ===== 闯关模式专属单位（小兵 / BOSS）=====
+CAMPAIGN_UNIT_KEYS = [
+    "CampaignMinion_Assassin", "CampaignMinion_Warrior", "CampaignMinion_Archer",
+    "CampaignMinion_Tank", "CampaignMinion_HeavyTank",
+    "CampaignBoss_BloodGladiator", "CampaignBoss_VoidWeaver", "CampaignBoss_MagmaColossus",
+]
+CAMPAIGN_UNIT_DATA = {
+    "CampaignMinion_Assassin": ("Minion Assassin", "突袭", "闯关小兵：高机动近战刺客。"),
+    "CampaignMinion_Warrior": ("Minion Warrior", "劈砍", "闯关小兵：均衡近战战士。"),
+    "CampaignMinion_Archer": ("Minion Archer", "射击", "闯关小兵：远程射手。"),
+    "CampaignMinion_Tank": ("Minion Tank", "坚守", "闯关小兵：高血量坦克。"),
+    "CampaignMinion_HeavyTank": ("Minion Heavy Tank", "碾碎", "闯关小兵：极硬重装坦克。"),
+    "CampaignBoss_BloodGladiator": ("Blood Gladiator", "血怒", "BOSS：血量越低攻击越快越痛，并持续自愈。"),
+    "CampaignBoss_VoidWeaver": ("Void Weaver", "虚空牵引", "BOSS：周期性把周围敌人拉向自己并施加减速。"),
+    "CampaignBoss_MagmaColossus": ("Magma Colossus", "熔岩爆发", "BOSS：周期性对周身造成范围伤害，且受到伤害降低。"),
+}
+for _unit_key in CAMPAIGN_UNIT_KEYS:
+    _unit_cfg = JOB_DEFS[_unit_key]
+    _unit_name, _unit_skill, _unit_desc = CAMPAIGN_UNIT_DATA[_unit_key]
+    CHARACTER_DATA[_unit_key] = {
+        "name": _unit_name,
+        "shape": _unit_cfg["shape"],
+        "color": _unit_cfg["color"],
+        "max_hp": _unit_cfg["max_hp"],
+        "move_speed": _unit_cfg["move_speed"],
+        "attack_type": _unit_cfg["attack_type"],
+        "attack_range": _unit_cfg["attack_range"],
+        "attack_damage": _unit_cfg["attack_damage"],
+        "attack_interval": _unit_cfg["attack_interval"],
+        "skill_name": _unit_skill,
+        "skill_description": _unit_desc,
+        "mp_charge_style": "无",
+    }
+    JOB_RESISTANCE_PROFILES[_unit_key] = {"physical_resistance": 0.96, "spell_resistance": 0.96}
+
+def is_hidden_job(job_name):
+    """闯关模式专属单位（小兵 / BOSS）不进图鉴、不进随机对局。"""
+    return bool(JOB_DEFS.get(job_name, {}).get("hidden"))
+
+
 def get_battle_job_names():
-    names = [job for job in JOB_DEFS.keys() if job not in runtime._DISABLED_ROLE_KEYS]
+    names = [
+        job for job in JOB_DEFS.keys()
+        if job not in runtime._DISABLED_ROLE_KEYS and not is_hidden_job(job)
+    ]
     return names or list(JOB_DEFS.keys())
 
 

@@ -137,6 +137,18 @@ def roll_relic_choices(state, rng=None, count=CAMPAIGN_RELIC_CHOICES):
     return rng.sample(pool, min(count, len(pool)))
 
 
+# ===== 小兵与 BOSS =====
+MINION_POOL = [
+    "CampaignMinion_Assassin", "CampaignMinion_Warrior", "CampaignMinion_Archer",
+    "CampaignMinion_Tank", "CampaignMinion_HeavyTank",
+]
+BOSS_POOL = [
+    "CampaignBoss_BloodGladiator", "CampaignBoss_VoidWeaver", "CampaignBoss_MagmaColossus",
+]
+# 第 5 / 10 / 15 / 20 关为 BOSS 关（10 与 20 为大 BOSS）
+BOSS_STAGES = {5: 0, 10: 2, 15: 1, 20: 2}
+
+
 # ===================== 存档 =====================
 def _campaign_path():
     return str(PROJECT_ROOT / "campaign.json")
@@ -175,40 +187,38 @@ def record_stage_clear(stage_index):
 
 # ===================== 关卡生成 =====================
 def stage_enemy_count(stage_index):
-    if stage_index in CAMPAIGN_ELITE_STAGES:
-        return len(CAMPAIGN_ELITE_STAGES[stage_index])
+    """每关敌人数量：小兵关较多，BOSS 关为 BOSS + 护卫。"""
+    if stage_index in BOSS_STAGES:
+        return 2 if stage_index < 10 else 3
     if stage_index <= 1:
-        return 1
+        return 2
     if stage_index <= 4:
-        return stage_index
-    if stage_index >= CAMPAIGN_STAGES:
+        return 3
+    if stage_index <= 8:
         return 4
-    return 3
+    return 5
 
 
 def build_stage_enemies(stage_index, rng=None):
-    """生成某一关（1 基）的敌方阵容。"""
+    """生成某一关（1 基）的敌方阵容：小兵为主，第 5/10/15/20 关带 BOSS。"""
     rng = rng or random
-    if stage_index in CAMPAIGN_ELITE_STAGES:
-        return list(CAMPAIGN_ELITE_STAGES[stage_index])
     count = stage_enemy_count(stage_index)
-    if stage_index <= 4:
-        pool = CAMPAIGN_POOL_WEAK + CAMPAIGN_POOL_MID[:3]
-    elif stage_index <= 8:
-        pool = CAMPAIGN_POOL_MID + CAMPAIGN_POOL_STRONG[:4]
-    else:
-        pool = CAMPAIGN_POOL_STRONG[:6] + CAMPAIGN_POOL_MID[:6]
     picks = []
+    # BOSS 关：先放 BOSS
+    if stage_index in BOSS_STAGES:
+        picks.append(BOSS_POOL[BOSS_STAGES[stage_index]])
+    # 补足小兵（越后期小兵越多越硬）
+    if stage_index <= 2:
+        pool = MINION_POOL[:3]
+    elif stage_index <= 8:
+        pool = MINION_POOL
+    else:
+        pool = MINION_POOL[2:] + MINION_POOL[:2]
     while len(picks) < count:
-        candidate = rng.choice(pool)
-        if candidate not in picks:
-            picks.append(candidate)
-        elif len(picks) >= len(pool):
-            picks.append(candidate)
+        picks.append(rng.choice(pool))
     return picks[:count]
 
 
-# ===================== 增益 =====================
 def buff_stacks(buffs):
     stacks = {}
     for key in buffs:

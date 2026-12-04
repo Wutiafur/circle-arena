@@ -1285,6 +1285,12 @@ class Character:
         return self.base_attack_type
 
     def get_current_basic_damage(self):
+        _base = self._get_current_basic_damage_impl()
+        if self.is_campaign_boss():
+            return _base * self.boss_rage_factor()
+        return _base
+
+    def _get_current_basic_damage_impl(self):
         damage = self.base_attack_damage * self.damage_multiplier
         if self.is_dragon():
             form_damage = DRAGON_THUNDER_DAMAGE if self.design_dragon_form == "thunder" else DRAGON_WOOD_DAMAGE
@@ -1812,6 +1818,11 @@ class Character:
         return max(0.05, multiplier)
 
     def get_basic_attack_cooldown(self):
+        if self.is_campaign_boss() and self.job_name == "CampaignBoss_BloodGladiator":
+            return max(0.20, self.base_attack_interval * self.get_attack_interval_multiplier() / self.boss_rage_factor())
+        return self._get_basic_attack_cooldown_impl()
+
+    def _get_basic_attack_cooldown_impl(self):
         # 164 罪业术士：癫狂攻速 +100%，最后癫狂 +150%
         if self.is_hex_warlock() and self.hex_frenzied():
             base = self.base_attack_interval * self.get_attack_interval_multiplier()
@@ -4358,6 +4369,49 @@ class Character:
         """闯关模式【再生】增益：每秒回复最大生命的固定比例。"""
         if self.campaign_regen > 0 and self.alive and self.hp < self.max_hp:
             self.hp = min(self.max_hp, self.hp + self.max_hp * self.campaign_regen * dt)
+
+    def is_campaign_boss(self):
+        return str(self.job_name).startswith("CampaignBoss_")
+
+    def boss_rage_factor(self):
+        """血怒角斗士：血量越低越强（上限 2.0 倍）。"""
+        if self.job_name != "CampaignBoss_BloodGladiator":
+            return 1.0
+        ratio = self.hp / max(1.0, self.max_hp)
+        return 1.0 + 1.0 * (1.0 - max(0.0, ratio))
+
+    def update_campaign_boss(self, dt, game_state=None):
+        """闯关 BOSS 的专属行为。"""
+        if not self.is_campaign_boss() or not self.alive or game_state is None:
+            return
+        self.boss_timer = getattr(self, "boss_timer", 0.0) + dt
+        name = self.job_name
+        if name == "CampaignBoss_BloodGladiator":
+            # 持续自愈
+            if self.hp < self.max_hp:
+                self.hp = min(self.max_hp, self.hp + self.max_hp * 0.015 * dt)
+        elif name == "CampaignBoss_VoidWeaver":
+            # 每 6 秒牵引并减速
+            if self.boss_timer >= 6.0:
+                self.boss_timer = 0.0
+                for unit in game_state.get("characters", []):
+                    if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
+                        continue
+                    offset = self.pos - unit.pos
+                    if 0 < offset.length() <= 340.0:
+                        unit.pos += offset.normalize() * min(90.0, offset.length() * 0.35)
+                        unit.update_rect()
+                        unit.apply_slow(0.35, 2.0)
+        elif name == "CampaignBoss_MagmaColossus":
+            # 每 4 秒周身范围伤害
+            if self.boss_timer >= 4.0:
+                self.boss_timer = 0.0
+                for unit in game_state.get("characters", []):
+                    if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
+                        continue
+                    if (unit.pos - self.pos).length() <= 120.0:
+                        unit.take_damage(55.0, source=self, damage_type="design_spell_magma_burst", game_state=game_state)
+                spawn_attack_impact(game_state, self.pos, (232, 120, 60), radius=60, thickness=4, burst_count=16)
 
     def is_hex_warlock(self):
         return self.job_name == HEX_JOB_NAME
@@ -8234,6 +8288,7 @@ class Character:
         self.update_cover(dt, game_state)
         self.update_hex_warlock(dt, game_state)
         self.update_campaign_effects(dt, game_state)
+        self.update_campaign_boss(dt, game_state)
         self.update_triad(dt)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
