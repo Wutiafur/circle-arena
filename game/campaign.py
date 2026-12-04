@@ -246,7 +246,7 @@ def stage_enemy_count(stage_index):
     """每关敌人总数：小兵 + 敌方英雄。"""
     heroes = stage_hero_count(stage_index)
     if heroes == 0:
-        return 2 if stage_index <= 2 else 3
+        return 2 + stage_index
     return heroes + (2 if stage_index < 12 else 3)
 
 
