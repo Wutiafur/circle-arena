@@ -605,7 +605,7 @@ def draw_campaign_mode(screen, title_font, subtitle_font, body_font, button_font
     screen.blit(back_text, back_text.get_rect(center=back_rect.center))
 
 
-def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label=""):
+def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label="", party_jobs=None):
     """关卡奖励选择：藏品卡片（增益+减益双栏）、增益卡片（纯正面）、随机英雄卡片。"""
     from game import campaign as campaign_mod
 
@@ -624,7 +624,19 @@ def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_fon
         bullet_color = None
         gain = ""
         cost = ""
-        if isinstance(entry, tuple):
+        if isinstance(entry, tuple) and len(entry) >= 3 and entry[0] == campaign_mod.UPGRADE_OFFER_KEY:
+            upgrade_slot, upgrade_stat = entry[1], entry[2]
+            stat_name, stat_amount = campaign_mod.UPGRADE_STATS[upgrade_stat]
+            slot_job = None
+            if party_jobs and upgrade_slot < len(party_jobs):
+                slot_job = party_jobs[upgrade_slot]
+            slot_name = get_pokedex_data(slot_job).get("display_name", slot_job) if slot_job else "随机角色"
+            headline = "随机强化"
+            accent = (255, 196, 120)
+            bullet_title = "强化对象"
+            bullet_text = "%s · %s +%d%%" % (slot_name, stat_name, round(stat_amount * 100))
+            bullet_color = (255, 226, 160)
+        elif isinstance(entry, tuple):
             hero_job = entry[1]
             hero_data = get_pokedex_data(hero_job)
             headline = "随机英雄"

@@ -246,10 +246,13 @@ def roll_reward_groups(state, mode, rng=None):
     """
     rng = rng or random
     groups = []
+    upgrade_offer = roll_upgrade_offer(state, rng)
     if mode == CAMPAIGN_MODE_ROGUELIKE:
         relics = roll_relic_choices(state, rng, 3)
+        if upgrade_offer is not None:
+            relics = list(relics) + [upgrade_offer]
         if relics:
-            groups.append(("藏品 · 3 选 1", relics))
+            groups.append(("藏品 · 4 选 1", relics))
         heroes = roll_hero_offers(state, rng, 3)
         if heroes:
             groups.append(("随机英雄 · 3 选 1", heroes))
@@ -258,8 +261,10 @@ def roll_reward_groups(state, mode, rng=None):
             groups.append(("增益 · 2 选 1", buffs))
     else:
         buffs = roll_buff_choices(state["buffs"], rng, 2)
+        if upgrade_offer is not None:
+            buffs = list(buffs) + [upgrade_offer]
         if buffs:
-            groups.append(("增益 · 2 选 1", buffs))
+            groups.append(("增益 · 3 选 1", buffs))
         heroes = roll_hero_offers(state, rng, 3)
         if heroes:
             groups.append(("随机英雄 · 3 选 1", heroes))
@@ -331,6 +336,58 @@ BOSS_MECHANIC_DETAIL = {
         "发动影袭后获得 1 秒 30% 减伤",
     ],
 }
+
+
+# ===== 随机强化奖励 =====
+UPGRADE_OFFER_KEY = "__upgrade__"
+UPGRADE_STATS = {
+    "hp": ("生命", 0.12),
+    "attack": ("攻击力", 0.12),
+    "phys": ("物理抗性", 0.08),
+    "spell": ("法术抗性", 0.08),
+}
+
+
+def apply_upgrade(state, slot, stat):
+    """把一次随机强化记到某个槽位上（永久累积）。"""
+    upgrades = state.setdefault("upgrades", [])
+    while len(upgrades) <= slot:
+        upgrades.append({})
+    upgrades[slot][stat] = upgrades[slot].get(stat, 0.0) + UPGRADE_STATS[stat][1]
+    return True
+
+
+def apply_upgrades(character, upgrade_map):
+    """把槽位强化应用到角色。"""
+    if not upgrade_map:
+        return character
+    hp_bonus = upgrade_map.get("hp", 0.0)
+    atk_bonus = upgrade_map.get("attack", 0.0)
+    phys_bonus = upgrade_map.get("phys", 0.0)
+    spell_bonus = upgrade_map.get("spell", 0.0)
+    if hp_bonus:
+        ratio = character.hp / max(1.0, character.max_hp)
+        character.max_hp = float(character.max_hp) * (1.0 + hp_bonus)
+        character.hp = max(1.0, character.max_hp * ratio)
+    if atk_bonus:
+        character.base_attack_damage = float(character.base_attack_damage) * (1.0 + atk_bonus)
+    if phys_bonus:
+        character.physical_resistance = float(getattr(character, "physical_resistance", 1.0)) * (1.0 - min(0.5, phys_bonus))
+    if spell_bonus:
+        character.spell_resistance = float(getattr(character, "spell_resistance", 1.0)) * (1.0 - min(0.5, spell_bonus))
+    return character
+
+
+def roll_upgrade_offer(state, rng=None, slots=None):
+    """随机挑一名上场角色与一项属性，返回 (UPGRADE_OFFER_KEY, slot, stat)。"""
+    rng = rng or random
+    if slots is None:
+        slots = [i for i, dead in enumerate(state["dead"]) if not dead]
+    if not slots:
+        return None
+    slot = rng.choice(list(slots))
+    stat = rng.choice(list(UPGRADE_STATS.keys()))
+    return (UPGRADE_OFFER_KEY, slot, stat)
 
 
 # ===================== 存档 =====================
@@ -556,6 +613,7 @@ def new_campaign_state(jobs, seed=None):
         "relics": [],
         "positions": None,
         "boss_plan": boss_plan,
+        "upgrades": [],
         "elapsed": 0.0,
     }
 

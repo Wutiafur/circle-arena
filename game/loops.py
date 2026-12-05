@@ -858,7 +858,7 @@ def campaign_mode_loop(screen, clock, title_font, subtitle_font, body_font, butt
         clock.tick(FPS)
 
 
-def campaign_relic_loop(screen, clock, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label=""):
+def campaign_relic_loop(screen, clock, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label="", party_jobs=None):
     """藏品取舍：返回选中的 key 或 None（放弃）。"""
     while True:
         for event in pygame.event.get():
@@ -879,7 +879,7 @@ def campaign_relic_loop(screen, clock, title_font, subtitle_font, body_font, but
                     rect = pygame.Rect(left + index * (card_w + gap), 150, card_w, card_h)
                     if rect.collidepoint(event.pos):
                         return entry
-        draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label)
+        draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label, party_jobs)
         pygame.display.flip()
         clock.tick(FPS)
 
@@ -974,8 +974,11 @@ def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
             picked = campaign_relic_loop(
                 screen, clock, title_font, subtitle_font, body_font, button_font,
                 state["stage"], group_options, state["relics"], group_label,
+                list(state["jobs"]),
             )
-            if isinstance(picked, tuple):
+            if isinstance(picked, tuple) and len(picked) >= 3 and picked[0] == campaign.UPGRADE_OFFER_KEY:
+                campaign.apply_upgrade(state, picked[1], picked[2])
+            elif isinstance(picked, tuple):
                 campaign.add_hero_to_party(state, picked[1])
             elif picked:
                 if picked in campaign.RELIC_DEFS:
@@ -1203,6 +1206,9 @@ def _build_campaign_party(state, revived_indices, positions=None):
         character = Character(job, slot + 1, pos, owner_id=1)
         character.campaign_slot = index
         campaign_mod.apply_buffs(character, state["buffs"], int(state.get("retry_bonus", 0)), state.get("relics"))
+        slot_upgrades = state.get("upgrades") or []
+        if index < len(slot_upgrades):
+            campaign_mod.apply_upgrades(character, slot_upgrades[index])
         saved_hp = state["hp"][index]
         if index in revived_indices:
             character.hp = character.max_hp * campaign_mod.CAMPAIGN_REVIVE_HP_RATIO
