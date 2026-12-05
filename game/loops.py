@@ -1212,8 +1212,15 @@ def _build_campaign_party(state, revived_indices, positions=None):
             character.hp = max(1.0, min(character.max_hp, float(saved_hp)))
         saved_mp = state["mp"][index] or 0.0
         character.mp = min(character.max_mp, float(saved_mp))
-        if "start_mp" in state["buffs"]:
+        if "start_mp" in state["buffs"] or getattr(character, "campaign_start_mp_full", False):
             character.mp = character.max_mp
+        # 闯关【护盾核心】：开局获得护盾
+        shield_ratio = getattr(character, "campaign_start_shield", 0.0)
+        if shield_ratio > 0:
+            try:
+                character.true_shield = max(float(getattr(character, "true_shield", 0.0)), character.max_hp * shield_ratio)
+            except (TypeError, ValueError):
+                pass
         characters.append(character)
     return characters
 

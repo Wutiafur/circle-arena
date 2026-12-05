@@ -58,8 +58,17 @@ BUFF_DEFS = {
     "start_mp": ("先手", "每关开始时全队 MP 全满", "start_mp"),
     "extra_heal": ("圣愈", "每关结束额外回复 40% 最大生命", "extra_heal"),
     "revive": ("复苏", "复活一名阵亡队友（50% 生命）", "revive"),
+    "pojun": ("破军", "全队攻击力 +15%，普攻额外 +10% 伤害", "attack"),
+    "armor2": ("铁壁 II", "全队受到伤害 -12%", "armor"),
+    "regen2": ("再生 II", "全队每秒回复 1.8% 最大生命", "regen"),
+    "start_mp2": ("先手 II", "每关开始全队 MP 全满，且攻击力 +10%", "start_mp"),
+    "shield_core": ("护盾核心", "每关开始全队获得 20% 最大生命的护盾", "shield"),
+    "hunter": ("猎杀者", "每击杀 1 名敌人，全队回复 8% 最大生命", "hunter"),
+    "arcane": ("秘法加速", "全队充能速度 +25%", "arcane"),
+    "undying": ("不屈", "每场战斗每名角色免死 1 次", "undying"),
 }
-BUFF_ORDER = ["attack", "hp", "speed", "armor", "regen", "start_mp", "extra_heal", "revive"]
+BUFF_ORDER = ["attack", "hp", "speed", "armor", "regen", "start_mp", "extra_heal", "revive",
+              "pojun", "armor2", "regen2", "start_mp2", "shield_core", "hunter", "arcane", "undying"]
 
 
 # ===== 双模式 =====
@@ -100,11 +109,44 @@ RELIC_DEFS = {
                      {"heal": 0.40, "attack": -0.10}),
     "chaos_orb": ("混沌宝珠", "攻击力 +25%、最大生命 +20%", "每关开始失去 10% 当前生命",
                   {"attack": 0.25, "hp": 0.20, "stage_hp_cost": 0.10}),
+    "behemoth_force": ("巨兽之力", "攻击力 +40%", "攻击速度 -20%",
+                       {"attack": 0.40, "interval": 0.20}),
+    "blood_pact": ("血契", "最大生命 +40%", "攻击力 -15%",
+                   {"hp": 0.40, "attack": -0.15}),
+    "all_in": ("破釜沉舟", "攻击力 +45%", "受到伤害 +30%",
+               {"attack": 0.45, "taken": 0.30}),
+    "silent_pendulum": ("沉默钟摆", "攻击速度 +35%", "攻击力 -20%",
+                        {"interval": -0.35, "attack": -0.20}),
+    "greedy_eye": ("贪婪之眼", "关卡治疗 +50%", "攻击力 -12%",
+                   {"heal": 0.50, "attack": -0.12}),
+    "iron_curtain": ("铁幕", "受到伤害 -30%", "攻击速度 -22%",
+                     {"taken": -0.30, "interval": 0.22}),
+    "hourglass": ("时光沙漏", "每关开始 MP 全满", "最大生命 -15%",
+                  {"start_mp": 1, "hp": -0.15}),
+    "thorn_heart": ("荆棘之心", "反弹 20% 受到的伤害", "最大生命 -12%",
+                    {"reflect": 0.20, "hp": -0.12}),
 }
 RELIC_ORDER = [
-    "blood_dagger", "glass_cannon", "thorn_armor", "wind_boots", "greedy_cup",
-    "blood_rite", "sacrifice_mask", "iron_will", "swift_blade", "giant_heart",
-    "vampire_fang", "chaos_orb",
+    "blood_dagger",
+    "glass_cannon",
+    "thorn_armor",
+    "wind_boots",
+    "greedy_cup",
+    "blood_rite",
+    "sacrifice_mask",
+    "iron_will",
+    "swift_blade",
+    "giant_heart",
+    "vampire_fang",
+    "chaos_orb",
+    "behemoth_force",
+    "blood_pact",
+    "all_in",
+    "silent_pendulum",
+    "greedy_eye",
+    "iron_curtain",
+    "hourglass",
+    "thorn_heart",
 ]
 
 
@@ -135,7 +177,8 @@ def mode_stages(mode):
 def relic_totals(relics):
     """把已持有藏品汇总成乘区。"""
     totals = {"attack": 1.0, "hp": 1.0, "taken": 1.0, "interval": 1.0,
-              "move": 1.0, "heal": 0.0, "no_heal": 0, "stage_hp_cost": 0.0}
+              "move": 1.0, "heal": 0.0, "no_heal": 0, "stage_hp_cost": 0.0,
+              "start_mp": 0, "reflect": 0.0}
     for key in relics:
         definition = RELIC_DEFS.get(key)
         if definition is None:
@@ -149,6 +192,8 @@ def relic_totals(relics):
         totals["heal"] += effects.get("heal", 0.0)
         totals["no_heal"] = max(totals["no_heal"], effects.get("no_heal", 0))
         totals["stage_hp_cost"] += effects.get("stage_hp_cost", 0.0)
+        totals["start_mp"] = max(totals["start_mp"], effects.get("start_mp", 0))
+        totals["reflect"] += effects.get("reflect", 0.0)
     return totals
 
 
@@ -449,9 +494,40 @@ def apply_buffs(character, buffs, retry_bonus=0, relics=None):
             character.move_speed = float(getattr(character, "move_speed", 0.0)) * totals["move"]
         except (TypeError, ValueError):
             pass
-    character.campaign_armor = min(0.75, 0.10 * armor_n + max(0.0, 1.0 - totals["taken"]) if totals["taken"] < 1.0 else 0.10 * armor_n)
-    character.campaign_regen = 0.012 * regen_n
+    armor2_n = stacks.get("armor2", 0)
+    regen2_n = stacks.get("regen2", 0)
+    pojun_n = stacks.get("pojun", 0)
+    start_mp2_n = stacks.get("start_mp2", 0)
+    shield_n = stacks.get("shield_core", 0)
+    hunter_n = stacks.get("hunter", 0)
+    arcane_n = stacks.get("arcane", 0)
+    undying_n = stacks.get("undying", 0)
+    if pojun_n:
+        character.base_attack_damage = float(character.base_attack_damage) * (1.15 ** pojun_n)
+        character.campaign_basic_bonus = 0.10 * pojun_n
+    if start_mp2_n:
+        character.base_attack_damage = float(character.base_attack_damage) * (1.10 ** start_mp2_n)
+    armor_bonus = 0.12 * armor2_n
+    relic_armor = 0.0
+    if totals["taken"] < 1.0:
+        relic_armor = 1.0 - totals["taken"]
+    character.campaign_armor = min(0.85, 0.10 * armor_n + armor_bonus + relic_armor)
+    character.campaign_regen = 0.012 * regen_n + 0.018 * regen2_n
     character.campaign_no_heal = bool(totals["no_heal"])
+    character.campaign_start_shield = 0.20 * shield_n
+    character.campaign_kill_heal = 0.08 * hunter_n
+    character.campaign_undying = 1 if undying_n else 0
+    character.campaign_reflect = totals["reflect"]
+    if arcane_n:
+        # config 是共享的 JOB_DEFS 字典，必须复制后再改，避免污染全局
+        try:
+            cfg = dict(character.config)
+            cfg["mp_rate"] = float(cfg.get("mp_rate", 0.0)) * (1.25 ** arcane_n)
+            character.config = cfg
+        except (TypeError, ValueError):
+            pass
+    if (start_mp2_n or totals["start_mp"]) and hasattr(character, "mp"):
+        character.campaign_start_mp_full = True
     return character
 
 

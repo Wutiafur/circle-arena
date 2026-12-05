@@ -680,6 +680,13 @@ class Character:
         if self.job_name == "CampaignBoss_MagmaColossus":
             self.campaign_armor = 0.20
         self.campaign_regen = 0.0
+        # 闯关增益/藏品扩展：破军、护盾核心、猎杀者、不屈、荆棘之心、先手
+        self.campaign_basic_bonus = 0.0
+        self.campaign_start_shield = 0.0
+        self.campaign_kill_heal = 0.0
+        self.campaign_undying = 0
+        self.campaign_reflect = 0.0
+        self.campaign_start_mp_full = False
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -1295,6 +1302,9 @@ class Character:
 
     def _get_current_basic_damage_impl(self):
         damage = self.base_attack_damage * self.damage_multiplier
+        # 闯关【破军】：普攻额外 +10% 伤害
+        if getattr(self, "campaign_basic_bonus", 0.0) > 0:
+            damage *= (1.0 + self.campaign_basic_bonus)
         if self.is_dragon():
             form_damage = DRAGON_THUNDER_DAMAGE if self.design_dragon_form == "thunder" else DRAGON_WOOD_DAMAGE
             damage = form_damage * self.damage_multiplier
@@ -5119,6 +5129,9 @@ class Character:
     def on_character_death(self, fallen, game_state):
         if not self.alive or fallen is self:
             return
+        # 闯关【猎杀者】：击杀敌人时全队回复
+        if getattr(self, "campaign_kill_heal", 0.0) > 0 and fallen.owner_id != self.owner_id and self.alive:
+            self.hp = min(self.max_hp, self.hp + self.max_hp * self.campaign_kill_heal)
         # 164 罪业术士【献祭回响】：队友阵亡 → 回复 15% 最大生命 + 1 层罪业
         if self.is_hex_warlock() and fallen.owner_id == self.owner_id and fallen is not self:
             self.heal(self.max_hp * HEX_SACRIFICE_HEAL)
@@ -6136,6 +6149,15 @@ class Character:
                     self.design_corrupted_blood = 0.0
         else:
             self.hp -= damage
+        # 【不屈】：致命伤害保留 1 点血并消耗一次
+        if self.hp <= 0 and getattr(self, "campaign_undying", 0) > 0:
+            self.hp = 1.0
+            self.campaign_undying = 0
+        # 【荆棘之心】：反弹部分受到的伤害
+        if getattr(self, "campaign_reflect", 0.0) > 0 and source is not None and isinstance(source, Character):
+            if getattr(source, "alive", False) and source is not self:
+                source.take_damage(damage * self.campaign_reflect, source=None,
+                                   damage_type="design_true_reflect", game_state=game_state)
         handle_equilibrium_thresholds(self, pre_damage_hp, source_character, game_state, ignore_equilibrium_thresholds=ignore_equilibrium_thresholds)
         # 146 誓盾守卫【誓约之躯】：受到的实际伤害 35% 转化为【誓约护盾】（上限 30% 最大生命）
         if self.job_name == OATHWARDEN_JOB_NAME and actual_damage_taken > 0 and self.hp > 0:
