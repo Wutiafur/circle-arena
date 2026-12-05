@@ -293,6 +293,11 @@ def stage_enemy_count(stage_index):
     return heroes + (2 if stage_index < 12 else 3)
 
 
+def stage_power_scale(stage_index):
+    """敌人强度系数：生命与攻击随关卡线性提升。"""
+    return 1.0 + CAMPAIGN_STAGE_POWER * max(0, stage_index - 1)
+
+
 def build_stage_enemies(stage_index, rng=None):
     """前 4 关纯小兵；第 5 关起混入敌方英雄并逐步增多。"""
     rng = rng or random

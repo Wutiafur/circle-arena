@@ -124,6 +124,14 @@ def check_campaign_smoke():
         assert hasattr(loops_mod, fn_name), f"缺少闯关函数: {fn_name}"
 
     campaign_mod = loops_mod.campaign
+    # 关键函数必须存在（防止区间替换误删函数）
+    for fn_name in ("stage_power_scale", "build_stage_enemies", "stage_enemy_count",
+                    "stage_hero_count", "apply_buffs", "apply_stage_clear",
+                    "roll_reward_groups", "roll_relic_choices", "prepare_party"):
+        assert hasattr(campaign_mod, fn_name), f"campaign 缺少函数: {fn_name}"
+    assert campaign_mod.stage_power_scale(20) > 1.0, "关卡强度缩放未生效"
+    enemies = campaign_mod.build_stage_enemies(3)
+    assert enemies, "第 3 关敌人为空"
     state = campaign_mod.new_campaign_state(["Knight", "Swordmaster"])
     groups = campaign_mod.roll_reward_groups(state, campaign_mod.CAMPAIGN_MODE_ROGUELIKE, _random.Random(1))
     assert groups, "闯关奖励分组为空"
