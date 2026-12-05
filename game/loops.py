@@ -633,6 +633,94 @@ def campaign_buff_loop(screen, clock, title_font, subtitle_font, body_font, butt
         clock.tick(FPS)
 
 
+def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, button_font, my_jobs, stage_index):
+    """闯关开战前自选我方站位：仅可拖动我方单位，且限制在左半场。返回位置列表或 "back"/None。"""
+    mid_x = (ARENA_RECT.left + ARENA_RECT.right) / 2.0
+    units = []
+
+    def default_pos(index):
+        return pygame.Vector2(ARENA_RECT.left + 110 + index * 54, ARENA_RECT.bottom - 110 - index * 54)
+
+    def reset_units():
+        units.clear()
+        for index, job in enumerate(my_jobs):
+            units.append({"job": job, "pos": default_pos(index), "radius": 14})
+
+    reset_units()
+    dragging = None
+    scene = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+
+    while True:
+        canvas_rect, device_pixel_ratio = get_window_transform(screen)
+        mouse_pos = map_window_pos_to_canvas(pygame.mouse.get_pos(), canvas_rect, device_pixel_ratio)
+        start_rect = pygame.Rect(200, 726, 180, 44)
+        reset_rect = pygame.Rect(396, 726, 160, 44)
+        back_rect = pygame.Rect(572, 734, 140, 40)
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return None
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                return "back"
+            if event.type == pygame.VIDEORESIZE:
+                screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                canvas_rect, device_pixel_ratio = get_window_transform(screen)
+                continue
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mapped_pos = map_window_pos_to_canvas(event.pos, canvas_rect, device_pixel_ratio)
+                if mapped_pos is None:
+                    continue
+                if start_rect.collidepoint(mapped_pos):
+                    return [u["pos"] for u in units]
+                if reset_rect.collidepoint(mapped_pos):
+                    reset_units()
+                    dragging = None
+                    continue
+                if back_rect.collidepoint(mapped_pos):
+                    return "back"
+                for unit in units:
+                    if (unit["pos"] - pygame.Vector2(mapped_pos)).length() < 24:
+                        dragging = unit
+                        break
+            if event.type == pygame.MOUSEMOTION and dragging is not None:
+                mapped_pos = map_window_pos_to_canvas(event.pos, canvas_rect, device_pixel_ratio)
+                if mapped_pos is not None:
+                    dragging["pos"] = pygame.Vector2(mapped_pos)
+            if event.type == pygame.MOUSEBUTTONUP and event.button == 1 and dragging is not None:
+                # 限制在左半场且位于战场内
+                px = min(max(dragging["pos"].x, ARENA_RECT.left + 26), mid_x - 26)
+                py = min(max(dragging["pos"].y, ARENA_RECT.top + 26), ARENA_RECT.bottom - 26)
+                dragging["pos"] = pygame.Vector2(px, py)
+                dragging = None
+
+        draw_grid(scene)
+        draw_ui(scene, title_font, body_font, None) if False else None
+        pygame.draw.rect(scene, BORDER_COLOR, ARENA_RECT, 3)
+        # 左半场高亮（我方可用区域）
+        zone = pygame.Rect(ARENA_RECT.left + 4, ARENA_RECT.top + 4, int(mid_x - ARENA_RECT.left - 4), ARENA_RECT.height - 8)
+        pygame.draw.rect(scene, (52, 128, 92), zone, 2)
+        pygame.draw.line(scene, (90, 110, 130), (mid_x, ARENA_RECT.top), (mid_x, ARENA_RECT.bottom), 1)
+        for unit in units:
+            data = get_pokedex_data(unit["job"])
+            draw_shape_icon(scene, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
+                            (round(unit["pos"].x), round(unit["pos"].y)), unit["radius"])
+            name_surface = subtitle_font.render(data.get("display_name", unit["job"]), True, (220, 232, 240))
+            scene.blit(name_surface, name_surface.get_rect(center=(round(unit["pos"].x), round(unit["pos"].y) + 30)))
+
+        title = title_font.render("第 %d 关 · 部署站位" % stage_index, True, TEXT_COLOR)
+        scene.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
+        hint = subtitle_font.render("拖动我方角色到左半场的任意位置，敌人位置固定", True, (150, 164, 180))
+        scene.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 88)))
+
+        for rect, label, accent in ((start_rect, "开始战斗", MENU_ACCENT), (reset_rect, "重置站位", MENU_BUTTON), (back_rect, "返回", MENU_BUTTON)):
+            draw_panel(scene, rect, accent, radius=10, shadow_offset=(2, 2))
+            text = subtitle_font.render(label, True, TEXT_COLOR)
+            scene.blit(text, text.get_rect(center=rect.center))
+        screen.blit(scene, (0, 0))
+        pygame.display.flip()
+        clock.tick(FPS)
+
+
 def campaign_mode_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
     """选择普通闯关 / 肉鸽闯关，返回模式 key 或 None。"""
     progress = campaign.load_campaign_progress()
@@ -721,9 +809,17 @@ def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
 
     while state["stage"] <= total_stages:
         enemies = campaign.build_stage_enemies(state["stage"], rng)
+        alive_slots = [i for i, dead in enumerate(state["dead"]) if not dead]
+        my_jobs = [state["jobs"][i] for i in alive_slots]
+        positions = campaign_setup_loop(
+            screen, clock, title_font, subtitle_font, body_font, button_font,
+            my_jobs, state["stage"],
+        )
+        if positions is None or positions == "back":
+            return "menu"
         outcome, gs = _run_campaign_battle(
             screen, clock, title_font, subtitle_font, body_font, button_font,
-            state, state["stage"], enemies,
+            state, state["stage"], enemies, player_positions=positions,
         )
         if outcome is None or outcome == "menu":
             return "menu"
@@ -961,14 +1057,17 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
         clock.tick(FPS)
 
 
-def _build_campaign_party(state, revived_indices):
+def _build_campaign_party(state, revived_indices, positions=None):
     """按闯关存档重建我方角色：应用增益、回填血量与 MP。"""
     from game import campaign as campaign_mod
 
     characters = []
     for slot, index in enumerate([i for i, dead in enumerate(state["dead"]) if not dead]):
         job = state["jobs"][index]
-        pos = pygame.Vector2(ARENA_RECT.left + 110 + slot * 54, ARENA_RECT.bottom - 110 - slot * 54)
+        if positions and slot < len(positions):
+            pos = pygame.Vector2(positions[slot])
+        else:
+            pos = pygame.Vector2(ARENA_RECT.left + 110 + slot * 54, ARENA_RECT.bottom - 110 - slot * 54)
         character = Character(job, slot + 1, pos, owner_id=1)
         character.campaign_slot = index
         campaign_mod.apply_buffs(character, state["buffs"], int(state.get("retry_bonus", 0)), state.get("relics"))
@@ -987,7 +1086,7 @@ def _build_campaign_party(state, revived_indices):
     return characters
 
 
-def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, button_font, state, stage_index, enemy_jobs):
+def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, button_font, state, stage_index, enemy_jobs, player_positions=None):
     """闯关模式单场战斗。返回 ("win"/"lose"/"menu"/None, snapshot 或 None)。"""
     from game import campaign as campaign_mod
 
@@ -997,7 +1096,7 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
 
     gs = create_game_state(2, timed_weapon_orb_drops_enabled=False)
     gs["timed_weapon_orb_drops_enabled"] = False
-    characters = _build_campaign_party(state, revived_indices)
+    characters = _build_campaign_party(state, revived_indices, player_positions)
     power_scale = campaign_mod.stage_power_scale(stage_index)
     for index, job in enumerate(enemy_jobs):
         pos = pygame.Vector2(ARENA_RECT.right - 110 - index * 54, ARENA_RECT.top + 110 + index * 54)
