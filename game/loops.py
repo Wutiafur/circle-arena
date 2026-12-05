@@ -639,7 +639,7 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
     units = []
 
     def default_pos(index):
-        return pygame.Vector2(ARENA_RECT.left + 110 + index * 54, ARENA_RECT.bottom - 110 - index * 54)
+        return pygame.Vector2(ARENA_RECT.left + 110 + index * 54, ARENA_RECT.bottom - 170 - index * 54)
 
     def reset_units(use_initial=True):
         units.clear()
@@ -723,7 +723,7 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
             for enemy_job in enemy_jobs[:7]:
                 data = get_pokedex_data(enemy_job)
                 is_boss = str(enemy_job).startswith("CampaignBoss_")
-                row_h = 72 if is_boss else 50
+                row_h = 70
                 row = pygame.Rect(card_x, row_y, card_w, row_h)
                 border = (232, 120, 96) if is_boss else (84, 92, 104)
                 draw_panel(scene, row, (26, 30, 38), border_color=border, radius=8, shadow_offset=(1, 1))
@@ -750,13 +750,43 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                     pygame.draw.rect(scene, (232, 96, 84), badge, border_radius=4)
                     badge_text = subtitle_font.render("BOSS", True, (255, 236, 230))
                     scene.blit(badge_text, badge_text.get_rect(center=badge.center))
-                    # BOSS 机制说明
-                    mechanic = data.get("skill_description", "")
-                    mechanic = mechanic.replace("BOSS：", "")
-                    for line in wrap_text(mechanic, body_font, card_w - 44)[:2]:
-                        line_surface = body_font.render(line, True, (240, 170, 150))
-                        scene.blit(line_surface, (row.left + 30, row.top + 48))
+                # 类型 / 机制说明（小兵展示类型，BOSS 展示机制）
+                tidbit = data.get("skill_description", "")
+                if is_boss:
+                    tidbit = tidbit.replace("BOSS：", "")
+                    tidbit_color = (240, 170, 150)
+                else:
+                    tidbit = tidbit.replace("闯关小兵：", "")
+                    tidbit_color = (156, 176, 196)
+                for line in wrap_text(tidbit, body_font, card_w - 44)[:1]:
+                    line_surface = body_font.render(line, True, tidbit_color)
+                    scene.blit(line_surface, (row.left + 30, row.top + 47))
                 row_y += row_h + 6
+
+            # 我方队伍数值对照
+            if my_jobs and row_y < ARENA_RECT.bottom - 70:
+                team_head = pygame.Rect(card_x, row_y + 4, card_w, 26)
+                draw_panel(scene, team_head, (24, 38, 30), accent_color=(120, 214, 150), radius=8, shadow_offset=(1, 1))
+                team_text = subtitle_font.render("我方队伍", True, (176, 236, 190))
+                scene.blit(team_text, team_text.get_rect(center=team_head.center))
+                row_y = team_head.bottom + 4
+                for my_job in my_jobs[:5]:
+                    if row_y + 30 > ARENA_RECT.bottom - 6:
+                        break
+                    mine = get_pokedex_data(my_job)
+                    mini = pygame.Rect(card_x, row_y, card_w, 30)
+                    draw_panel(scene, mini, (22, 34, 26), border_color=(84, 124, 92), radius=6, shadow_offset=(1, 1))
+                    draw_shape_icon(scene, mine.get("shape", "circle"), mine.get("color", (180, 180, 180)),
+                                    (mini.left + 14, mini.centery), 7)
+                    mine_name = subtitle_font.render(mine.get("display_name", my_job), True, (210, 236, 214))
+                    scene.blit(mine_name, (mini.left + 26, mini.top + 4))
+                    mine_stat = subtitle_font.render(
+                        "HP %d  攻 %g" % (int(mine.get("max_hp", 0)), mine.get("attack_damage", 0)),
+                        True,
+                        (170, 200, 176),
+                    )
+                    scene.blit(mine_stat, (mini.right - mine_stat.get_width() - 8, mini.top + 4))
+                    row_y += 34
 
         title = title_font.render("第 %d 关 · 部署站位" % stage_index, True, TEXT_COLOR)
         scene.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
