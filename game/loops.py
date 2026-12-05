@@ -633,7 +633,7 @@ def campaign_buff_loop(screen, clock, title_font, subtitle_font, body_font, butt
         clock.tick(FPS)
 
 
-def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, button_font, my_jobs, stage_index, initial=None, enemy_jobs=None):
+def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, button_font, my_jobs, stage_index, initial=None, enemy_jobs=None, party_stats=None):
     """闯关开战前自选我方站位：仅可拖动我方单位，且限制在左半场。返回位置列表或 "back"/None。"""
     mid_x = (ARENA_RECT.left + ARENA_RECT.right) / 2.0
     units = []
@@ -786,11 +786,18 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                                     (mini.left + 14, mini.centery), 7)
                     mine_name = subtitle_font.render(mine.get("display_name", my_job), True, (210, 236, 214))
                     scene.blit(mine_name, (mini.left + 26, mini.top + 4))
-                    mine_stat = subtitle_font.render(
-                        "HP %d  攻 %g" % (int(mine.get("max_hp", 0)), mine.get("attack_damage", 0)),
-                        True,
-                        (170, 200, 176),
-                    )
+                    slot_index = my_jobs.index(my_job)
+                    if party_stats and slot_index < len(party_stats):
+                        eff_hp, eff_atk, base_hp0, base_atk0 = party_stats[slot_index]
+                        boosted = eff_hp > base_hp0 + 0.5 or eff_atk > base_atk0 + 0.05
+                        stat_text = "HP %d  攻 %g" % (int(eff_hp), round(eff_atk, 1))
+                        if boosted:
+                            stat_text += " ▲"
+                        stat_color = (200, 240, 190) if boosted else (170, 200, 176)
+                    else:
+                        stat_text = "HP %d  攻 %g" % (int(mine.get("max_hp", 0)), mine.get("attack_damage", 0))
+                        stat_color = (170, 200, 176)
+                    mine_stat = subtitle_font.render(stat_text, True, stat_color)
                     scene.blit(mine_stat, (mini.right - mine_stat.get_width() - 8, mini.top + 4))
                     row_y += 34
 
@@ -901,9 +908,18 @@ def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
         enemies = campaign.build_stage_enemies(state["stage"], rng, state.get("boss_plan"))
         alive_slots = [i for i, dead in enumerate(state["dead"]) if not dead]
         my_jobs = [state["jobs"][i] for i in alive_slots]
+        # 计算增益 / 藏品 / 绝境成长后的真实数值，供部署界面显示
+        party_stats = []
+        for probe_job in my_jobs:
+            probe = Character(probe_job, 1, (ARENA_RECT.centerx, ARENA_RECT.centery), owner_id=1)
+            base_hp0 = float(probe.max_hp)
+            base_atk0 = float(probe.base_attack_damage)
+            campaign.apply_buffs(probe, state["buffs"], int(state.get("retry_bonus", 0)), state.get("relics"))
+            party_stats.append((float(probe.max_hp), float(probe.base_attack_damage), base_hp0, base_atk0))
         positions = campaign_setup_loop(
             screen, clock, title_font, subtitle_font, body_font, button_font,
             my_jobs, state["stage"], initial=state.get("positions"), enemy_jobs=enemies,
+            party_stats=party_stats,
         )
         if positions is None or positions == "back":
             return "menu"
