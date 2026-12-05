@@ -235,6 +235,23 @@ BOSS_POOL = [
 BOSS_STAGES = {5: 0, 10: 2, 15: 1, 20: 2}
 
 
+# BOSS 机制明细（部署界面展示具体数值）
+BOSS_MECHANIC_DETAIL = {
+    "CampaignBoss_BloodGladiator": [
+        "残血时攻击力与攻速最高提升到 ×2（血量越低越强）",
+        "每秒自愈 1.5% 最大生命",
+    ],
+    "CampaignBoss_VoidWeaver": [
+        "每 6 秒把 340 范围内的敌人拉向自己",
+        "并施加 35% 减速，持续 2 秒",
+    ],
+    "CampaignBoss_MagmaColossus": [
+        "每 4 秒对周身 120 范围造成 55 点范围伤害",
+        "受到的伤害降低 20%",
+    ],
+}
+
+
 # ===================== 存档 =====================
 def _campaign_path():
     return str(PROJECT_ROOT / "campaign.json")

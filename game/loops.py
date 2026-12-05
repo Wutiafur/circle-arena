@@ -723,7 +723,7 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
             for enemy_job in enemy_jobs[:7]:
                 data = get_pokedex_data(enemy_job)
                 is_boss = str(enemy_job).startswith("CampaignBoss_")
-                row_h = 70
+                row_h = 92 if is_boss else 70
                 row = pygame.Rect(card_x, row_y, card_w, row_h)
                 border = (232, 120, 96) if is_boss else (84, 92, 104)
                 draw_panel(scene, row, (26, 30, 38), border_color=border, radius=8, shadow_offset=(1, 1))
@@ -750,17 +750,23 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                     pygame.draw.rect(scene, (232, 96, 84), badge, border_radius=4)
                     badge_text = subtitle_font.render("BOSS", True, (255, 236, 230))
                     scene.blit(badge_text, badge_text.get_rect(center=badge.center))
-                # 类型 / 机制说明（小兵展示类型，BOSS 展示机制）
-                tidbit = data.get("skill_description", "")
                 if is_boss:
-                    tidbit = tidbit.replace("BOSS：", "")
-                    tidbit_color = (240, 170, 150)
+                    # BOSS：逐条列出机制与具体数值
+                    detail_lines = campaign_mod.BOSS_MECHANIC_DETAIL.get(enemy_job, [])
+                    if not detail_lines:
+                        detail_lines = [data.get("skill_description", "").replace("BOSS：", "")]
+                    line_y = row.top + 47
+                    for entry in detail_lines[:3]:
+                        for line in wrap_text(entry, body_font, card_w - 44)[:1]:
+                            line_surface = body_font.render(line, True, (244, 176, 150))
+                            scene.blit(line_surface, (row.left + 30, line_y))
+                        line_y += 20
                 else:
-                    tidbit = tidbit.replace("闯关小兵：", "")
-                    tidbit_color = (156, 176, 196)
-                for line in wrap_text(tidbit, body_font, card_w - 44)[:1]:
-                    line_surface = body_font.render(line, True, tidbit_color)
-                    scene.blit(line_surface, (row.left + 30, row.top + 47))
+                    # 小兵：类型说明
+                    tidbit = data.get("skill_description", "").replace("闯关小兵：", "")
+                    for line in wrap_text(tidbit, body_font, card_w - 44)[:1]:
+                        line_surface = body_font.render(line, True, (156, 176, 196))
+                        scene.blit(line_surface, (row.left + 30, row.top + 47))
                 row_y += row_h + 6
 
             # 我方队伍数值对照
