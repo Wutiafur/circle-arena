@@ -610,7 +610,8 @@ def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_fon
     from game import campaign as campaign_mod
 
     screen.fill(BACKGROUND_COLOR)
-    title = title_font.render("第 %d 关通过 · %s" % (stage_index, group_label or "选择奖励"), True, (200, 150, 240))
+    layer_label = campaign_mod.stage_label(stage_index) if hasattr(campaign_mod, "stage_label") else ("第 %d 关" % stage_index)
+    title = title_font.render("%s 通过 · %s" % (layer_label, group_label or "选择奖励"), True, (200, 150, 240))
     screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 68)))
 
     card_w, card_h = 250, 232

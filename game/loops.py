@@ -794,7 +794,10 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                     scene.blit(mine_stat, (mini.right - mine_stat.get_width() - 8, mini.top + 4))
                     row_y += 34
 
-        title = title_font.render("第 %d 关 · 部署站位" % stage_index, True, TEXT_COLOR)
+        title_text = campaign_mod.stage_label(stage_index) + " · 部署站位"
+        if campaign_mod.is_layer_boss_stage(stage_index):
+            title_text = campaign_mod.stage_label(stage_index) + " · 层 BOSS 关"
+        title = title_font.render(title_text, True, (255, 214, 120) if campaign_mod.is_layer_boss_stage(stage_index) else TEXT_COLOR)
         scene.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
         hint = subtitle_font.render("拖动我方角色部署到左半场 · 敌方强化 ×%.2f" % (1.0 + 0.07 * max(0, stage_index - 1)), True, (150, 164, 180))
         scene.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 88)))
@@ -1276,9 +1279,9 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
         stage_rect = pygame.Rect(ARENA_RECT.centerx - 90, 72, 180, 26)
         draw_panel(scene_surface, stage_rect, (26, 34, 30), border_color=my_color, radius=8, shadow_offset=(1, 1))
         stage_label = body_font.render(
-            "闯关 %d/%d · 敌方 ×%.2f" % (stage_index, campaign_mod.mode_stages(campaign_mod.CAMPAIGN_MODE_ROGUELIKE), campaign_mod.stage_power_scale(stage_index)),
+            "%s · 敌方 ×%.2f" % (campaign_mod.stage_label(stage_index), campaign_mod.stage_power_scale(stage_index)),
             True,
-            (196, 232, 204),
+            (255, 214, 120) if campaign_mod.is_layer_boss_stage(stage_index) else (196, 232, 204),
         )
         scene_surface.blit(stage_label, stage_label.get_rect(center=stage_rect.center))
         for owner, color, offset in ((1, my_color, ARENA_RECT.left + 8), (2, foe_color, ARENA_RECT.right - 118)):

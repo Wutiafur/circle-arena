@@ -70,6 +70,7 @@ CAMPAIGN_MODES = {
     CAMPAIGN_MODE_ROGUELIKE: ("肉鸽闯关", 20, "20 关长线挑战，每关后可从藏品中取舍（有增益也有减益）"),
 }
 CAMPAIGN_RELIC_CHOICES = 3
+CAMPAIGN_LAYER_SIZE = 5              # 每 5 关为一层，第 5/10/15/20 关为各层 BOSS 关
 
 # ===== 藏品：有增益也有减益 =====
 # key -> (名称, 增益说明, 减益说明, 效果字典)
@@ -105,6 +106,26 @@ RELIC_ORDER = [
     "blood_rite", "sacrifice_mask", "iron_will", "swift_blade", "giant_heart",
     "vampire_fang", "chaos_orb",
 ]
+
+
+def layer_of(stage_index):
+    """关卡所属层数（1 基）。"""
+    return (max(1, stage_index) - 1) // CAMPAIGN_LAYER_SIZE + 1
+
+
+def stage_in_layer(stage_index):
+    """该关在本层中的序号（1 基）。"""
+    return (max(1, stage_index) - 1) % CAMPAIGN_LAYER_SIZE + 1
+
+
+def is_layer_boss_stage(stage_index):
+    """是否为某层的最后一关（BOSS 关）。"""
+    return stage_in_layer(stage_index) == CAMPAIGN_LAYER_SIZE
+
+
+def stage_label(stage_index):
+    """形如「第 2 层 · 第 3/5 关」。"""
+    return "第 %d 层 · 第 %d/%d 关" % (layer_of(stage_index), stage_in_layer(stage_index), CAMPAIGN_LAYER_SIZE)
 
 
 def mode_stages(mode):
@@ -232,7 +253,13 @@ BOSS_POOL = [
     "CampaignBoss_BloodGladiator", "CampaignBoss_VoidWeaver", "CampaignBoss_MagmaColossus",
 ]
 # 第 5 / 10 / 15 / 20 关为 BOSS 关（10 与 20 为大 BOSS）
-BOSS_STAGES = {5: 0, 10: 2, 15: 1, 20: 2}
+# 每层最后一关的 BOSS（第 20 关为最终双 BOSS）
+BOSS_STAGES = {
+    5: ["CampaignBoss_BloodGladiator"],
+    10: ["CampaignBoss_VoidWeaver"],
+    15: ["CampaignBoss_MagmaColossus"],
+    20: ["CampaignBoss_MagmaColossus", "CampaignBoss_BloodGladiator"],
+}
 
 
 # BOSS 机制明细（部署界面展示具体数值）
@@ -305,8 +332,11 @@ def stage_hero_count(stage_index):
 def stage_enemy_count(stage_index):
     """每关敌人总数：小兵 + 敌方英雄。"""
     heroes = stage_hero_count(stage_index)
+    boss_count = len(BOSS_STAGES.get(stage_index, []))
+    if boss_count:
+        return boss_count + 2
     if heroes == 0:
-        return 2 + stage_index
+        return min(2 + stage_index, 6)
     return heroes + (2 if stage_index < 12 else 3)
 
 
@@ -320,14 +350,17 @@ def build_stage_enemies(stage_index, rng=None):
     rng = rng or random
     heroes = stage_hero_count(stage_index)
     picks = []
-    if heroes > 0:
+    for boss_job in BOSS_STAGES.get(stage_index, []):
+        picks.append(boss_job)
+    if heroes > 0 and not picks:
         pool = CAMPAIGN_POOL_WEAK if stage_index <= 7 else (
             CAMPAIGN_POOL_MID if stage_index <= 12 else CAMPAIGN_POOL_STRONG
         )
         pool = [job for job in pool if job in JOB_DEFS]
-        while len(picks) < heroes and pool:
+        boss_count = len(BOSS_STAGES.get(stage_index, []))
+        while len(picks) < heroes + boss_count and pool:
             candidate = rng.choice(pool)
-            if candidate not in picks or len(picks) >= len(pool):
+            if candidate not in picks or len(picks) >= len(pool) + boss_count:
                 picks.append(candidate)
     if stage_index <= 2:
         minion_pool = MINION_POOL[:3]
