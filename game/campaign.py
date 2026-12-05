@@ -251,6 +251,7 @@ MINION_POOL = [
 ]
 BOSS_POOL = [
     "CampaignBoss_BloodGladiator", "CampaignBoss_VoidWeaver", "CampaignBoss_MagmaColossus",
+    "CampaignBoss_DeathBishop", "CampaignBoss_ShadowStalker",
 ]
 # 第 5 / 10 / 15 / 20 关为 BOSS 关（10 与 20 为大 BOSS）
 # 每层最后一关的 BOSS（第 20 关为最终双 BOSS）
@@ -345,13 +346,18 @@ def stage_power_scale(stage_index):
     return 1.0 + CAMPAIGN_STAGE_POWER * max(0, stage_index - 1)
 
 
-def build_stage_enemies(stage_index, rng=None):
+def build_stage_enemies(stage_index, rng=None, boss_plan=None):
     """前 4 关纯小兵；第 5 关起混入敌方英雄并逐步增多。"""
     rng = rng or random
     heroes = stage_hero_count(stage_index)
     picks = []
-    for boss_job in BOSS_STAGES.get(stage_index, []):
-        picks.append(boss_job)
+    plan = boss_plan or []
+    if stage_index in BOSS_STAGES:
+        layer = layer_of(stage_index)
+        if plan and layer - 1 < len(plan):
+            picks.append(plan[layer - 1])
+        else:
+            picks.append(BOSS_STAGES[stage_index][0])
     if heroes > 0 and not picks:
         pool = CAMPAIGN_POOL_WEAK if stage_index <= 7 else (
             CAMPAIGN_POOL_MID if stage_index <= 12 else CAMPAIGN_POOL_STRONG
@@ -449,6 +455,9 @@ def stage_heal_ratio(buffs, relics=None):
 
 # ===================== 队伍状态 =====================
 def new_campaign_state(jobs, seed=None):
+    _seed = random.randrange(1 << 30) if seed is None else seed
+    _plan_rng = random.Random(_seed ^ 0x5F3759DF)
+    boss_plan = _plan_rng.sample(BOSS_POOL, min(4, len(BOSS_POOL)))
     return {
         "jobs": list(jobs),
         "stage": 1,
@@ -462,6 +471,7 @@ def new_campaign_state(jobs, seed=None):
         "mode": CAMPAIGN_MODE_NORMAL,
         "relics": [],
         "positions": None,
+        "boss_plan": boss_plan,
         "elapsed": 0.0,
     }
 

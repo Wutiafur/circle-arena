@@ -1775,18 +1775,32 @@ JOB_DEFS.update(
             "move_speed": 125.0, "skill_id": "none", "hidden": True,
         },
         "CampaignBoss_VoidWeaver": {
-            "shape": "holy_fist", "color": (140, 96, 200), "max_hp": 4200,
+            "shape": "holy_fist", "color": (140, 96, 200), "max_hp": 4600,
             "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "ranged",
-            "attack_damage": 26, "attack_range": 260, "attack_interval": 1.1,
+            "attack_damage": 30, "attack_range": 260, "attack_interval": 1.1,
             "use_design_attack_speed": True, "projectile_speed": 420.0,
             "move_speed": 108.0, "skill_id": "none", "hidden": True,
         },
         "CampaignBoss_MagmaColossus": {
-            "shape": "square", "color": (232, 120, 60), "max_hp": 8600,
+            "shape": "square", "color": (232, 120, 60), "max_hp": 7000,
             "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
-            "attack_damage": 40, "attack_range": 58, "attack_interval": 1.4,
+            "attack_damage": 36, "attack_range": 58, "attack_interval": 1.4,
             "use_design_attack_speed": True, "projectile_speed": 300.0,
             "move_speed": 72.0, "skill_id": "none", "hidden": True,
+        },
+        "CampaignBoss_DeathBishop": {
+            "shape": "marionette", "color": (156, 176, 216), "max_hp": 5000,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "ranged",
+            "attack_damage": 22, "attack_range": 280, "attack_interval": 1.2,
+            "use_design_attack_speed": True, "projectile_speed": 420.0,
+            "move_speed": 92.0, "skill_id": "none", "hidden": True,
+        },
+        "CampaignBoss_ShadowStalker": {
+            "shape": "dagger", "color": (108, 84, 150), "max_hp": 3800,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
+            "attack_damage": 30, "attack_range": 46, "attack_interval": 0.6,
+            "use_design_attack_speed": True, "projectile_speed": 360.0,
+            "move_speed": 165.0, "skill_id": "none", "hidden": True,
         },
         "Swordmaster": {
             "shape": "katana",
@@ -4106,7 +4120,10 @@ CAMPAIGN_UNIT_KEYS = [
     "CampaignMinion_Assassin", "CampaignMinion_Warrior", "CampaignMinion_Archer",
     "CampaignMinion_Tank", "CampaignMinion_HeavyTank",
     "CampaignBoss_BloodGladiator", "CampaignBoss_VoidWeaver", "CampaignBoss_MagmaColossus",
+    "CampaignBoss_DeathBishop", "CampaignBoss_ShadowStalker",
 ]
+CAMPAIGN_SUMMON_POOL = ["CampaignMinion_Assassin", "CampaignMinion_Warrior", "CampaignMinion_Archer"]
+
 CAMPAIGN_UNIT_DATA = {
     "CampaignMinion_Assassin": ("Minion Assassin", "突袭", "闯关小兵：高机动近战刺客。"),
     "CampaignMinion_Warrior": ("Minion Warrior", "劈砍", "闯关小兵：均衡近战战士。"),
@@ -4116,6 +4133,8 @@ CAMPAIGN_UNIT_DATA = {
     "CampaignBoss_BloodGladiator": ("Blood Gladiator", "血怒", "BOSS：血量越低攻击越快越痛，并持续自愈。"),
     "CampaignBoss_VoidWeaver": ("Void Weaver", "虚空牵引", "BOSS：周期性把周围敌人拉向自己并施加减速。"),
     "CampaignBoss_MagmaColossus": ("Magma Colossus", "熔岩爆发", "BOSS：周期性对周身造成范围伤害，且受到伤害降低。"),
+    "CampaignBoss_DeathBishop": ("Death Bishop", "亡语召唤", "BOSS：周期性召唤骷髅小兵，残血时进入祈祷状态加速召唤并持续回复。"),
+    "CampaignBoss_ShadowStalker": ("Shadow Stalker", "影袭", "BOSS：周期性瞬移到血量最低的敌人身旁发动双倍突袭。"),
 }
 for _unit_key in CAMPAIGN_UNIT_KEYS:
     _unit_cfg = JOB_DEFS[_unit_key]

@@ -4405,6 +4405,50 @@ class Character:
                         unit.pos += offset.normalize() * min(90.0, offset.length() * 0.35)
                         unit.update_rect()
                         unit.apply_slow(0.35, 2.0)
+        elif name == "CampaignBoss_DeathBishop":
+            # 残血祈祷：每秒回复 2% 最大生命，召唤间隔减半
+            low_hp = self.hp < self.max_hp * 0.5
+            if low_hp and self.hp < self.max_hp:
+                self.hp = min(self.max_hp, self.hp + self.max_hp * 0.02 * dt)
+            interval = 5.0 if low_hp else 10.0
+            self.boss_summons = int(getattr(self, "boss_summons", 0))
+            if self.boss_timer >= interval and self.boss_summons < 6:
+                self.boss_timer = 0.0
+                queue = game_state.setdefault("campaign_spawn_queue", [])
+                for _slot in range(2):
+                    if self.boss_summons >= 6:
+                        break
+                    job = random.choice(CAMPAIGN_SUMMON_POOL)
+                    offset = random_unit_vector() * random.uniform(40.0, 90.0)
+                    queue.append((job, self.pos + offset, self.owner_id))
+                    self.boss_summons += 1
+        elif name == "CampaignBoss_ShadowStalker":
+            # 每 7 秒瞬移到血量最低的敌人身旁，打出双倍突袭并获得 1 秒减伤
+            guard = getattr(self, "boss_guard_timer", 0.0)
+            if guard > 0:
+                self.boss_guard_timer = max(0.0, guard - dt)
+                self.campaign_armor = 0.30 if self.boss_guard_timer > 0 else 0.0
+            if self.boss_timer >= 7.0:
+                prey = None
+                for unit in game_state.get("characters", []):
+                    if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
+                        continue
+                    if prey is None or unit.hp < prey.hp:
+                        prey = unit
+                if prey is not None:
+                    self.boss_timer = 0.0
+                    direction = (prey.pos - self.pos)
+                    if direction.length_squared() > 1.0:
+                        self.pos = prey.pos - direction.normalize() * 34.0
+                        self.update_rect()
+                    prey.take_damage(
+                        self.get_current_basic_damage() * 2.0,
+                        source=self,
+                        damage_type="design_physical_shadow_ambush",
+                        game_state=game_state,
+                    )
+                    self.boss_guard_timer = 1.0
+                    self.campaign_armor = 0.30
         elif name == "CampaignBoss_MagmaColossus":
             # 每 4 秒周身范围伤害
             if self.boss_timer >= 4.0:

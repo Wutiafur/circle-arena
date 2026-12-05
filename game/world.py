@@ -303,6 +303,21 @@ def update_world_lists(game_state, dt):
                         continue
                     unit.take_damage(bleed_damage, source=None, damage_type="true_overtime_bleed", game_state=game_state)
 
+    # 闯关 BOSS 召唤队列（避免在角色遍历过程中修改列表）
+    spawn_queue = game_state.get("campaign_spawn_queue")
+    if spawn_queue:
+        game_state["campaign_spawn_queue"] = []
+        next_id = 900 + len(game_state.get("characters", []))
+        for job, pos, owner_id in spawn_queue:
+            try:
+                summon = Character(job, next_id, pos, owner_id=owner_id)
+            except Exception:
+                continue
+            summon.spawn_fx_timer = 0.0
+            summon.campaign_is_summon = True
+            game_state["characters"].append(summon)
+            next_id += 1
+
     for damage_text in game_state["damage_texts"]:
         damage_text.update(dt)
     for banner in game_state.get("kill_banners", []):

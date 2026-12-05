@@ -898,7 +898,7 @@ def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
     rng = random.Random(state["seed"])
 
     while state["stage"] <= total_stages:
-        enemies = campaign.build_stage_enemies(state["stage"], rng)
+        enemies = campaign.build_stage_enemies(state["stage"], rng, state.get("boss_plan"))
         alive_slots = [i for i, dead in enumerate(state["dead"]) if not dead]
         my_jobs = [state["jobs"][i] for i in alive_slots]
         positions = campaign_setup_loop(
