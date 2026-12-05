@@ -343,8 +343,8 @@ UPGRADE_OFFER_KEY = "__upgrade__"
 UPGRADE_STATS = {
     "hp": ("生命", 0.12),
     "attack": ("攻击力", 0.12),
-    "phys": ("物理抗性", 0.08),
-    "spell": ("法术抗性", 0.08),
+    "phys": ("物理抗性", 0.02),
+    "spell": ("法术抗性", 0.02),
 }
 
 
