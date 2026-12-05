@@ -606,63 +606,92 @@ def draw_campaign_mode(screen, title_font, subtitle_font, body_font, button_font
 
 
 def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label=""):
-    """肉鸽关卡间的藏品取舍：显示增益与减益。"""
+    """关卡奖励选择：藏品卡片（增益+减益双栏）、增益卡片（纯正面）、随机英雄卡片。"""
     from game import campaign as campaign_mod
 
     screen.fill(BACKGROUND_COLOR)
     title = title_font.render("第 %d 关通过 · %s" % (stage_index, group_label or "选择奖励"), True, (200, 150, 240))
     screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 68)))
 
-    card_w, card_h = 250, 300
+    card_w, card_h = 250, 232
     gap = 26
     total = len(choices) * card_w + max(0, len(choices) - 1) * gap
     left = (SCREEN_WIDTH - total) // 2
     for index, entry in enumerate(choices):
+        bullet_title = None
+        bullet_text = None
+        bullet_color = None
+        gain = ""
+        cost = ""
         if isinstance(entry, tuple):
             hero_job = entry[1]
             hero_data = get_pokedex_data(hero_job)
-            name = "随机英雄"
-            gain = hero_data.get("display_name", hero_job)
-            cost = "加入队伍（%d/%d）" % (len(relics), campaign_mod.CAMPAIGN_TEAM_MAX)
-            key = entry[0]
+            headline = "随机英雄"
+            accent = (150, 214, 200)
+            bullet_title = "获得英雄"
+            bullet_text = hero_data.get("display_name", hero_job)
+            bullet_color = (170, 232, 200)
         elif entry in campaign_mod.RELIC_DEFS:
             key = entry
-            name, gain, cost, _effects = campaign_mod.RELIC_DEFS[key]
+            headline, gain, cost, _effects = campaign_mod.RELIC_DEFS[key]
+            accent = (255, 214, 120)
+            bullet_title = None
+            bullet_text = None
+            bullet_color = None
         else:
             key = entry
             buff_name, buff_desc, _kind = campaign_mod.BUFF_DEFS[key]
-            name, gain, cost = buff_name, buff_desc, "纯正面增益"
+            headline = buff_name
+            accent = (255, 214, 120)
+            gain = buff_desc
+            cost = ""
         rect = pygame.Rect(left + index * (card_w + gap), 150, card_w, card_h)
         draw_panel(screen, rect, MENU_BUTTON, accent_color=(200, 150, 240), radius=16, shadow_offset=(3, 4))
-        name_surface = button_font.render(name, True, (255, 214, 120))
-        screen.blit(name_surface, name_surface.get_rect(center=(rect.centerx, rect.top + 44)))
-        y = rect.top + 92
-        gain_surface = subtitle_font.render("增益", True, (150, 230, 170))
-        screen.blit(gain_surface, (rect.left + 22, y))
-        y += 24
-        for line in wrap_text(gain, body_font, card_w - 44):
-            line_surface = body_font.render(line, True, (170, 232, 190))
-            screen.blit(line_surface, (rect.left + 22, y))
-            y += 24
-        y += 12
-        cost_surface = subtitle_font.render("减益", True, (230, 140, 140))
-        screen.blit(cost_surface, (rect.left + 22, y))
-        y += 24
-        for line in wrap_text(cost, body_font, card_w - 44):
-            line_surface = body_font.render(line, True, (232, 160, 160))
-            screen.blit(line_surface, (rect.left + 22, y))
-            y += 24
+        name_surface = button_font.render(headline, True, accent)
+        screen.blit(name_surface, name_surface.get_rect(center=(rect.centerx, rect.top + 46)))
+
+        y = rect.top + 96
+        if bullet_title is not None:
+            # 英雄卡：单段说明，居中
+            head_surface = subtitle_font.render(bullet_title, True, (150, 214, 200))
+            screen.blit(head_surface, head_surface.get_rect(center=(rect.centerx, y)))
+            y += 34
+            for line in wrap_text(bullet_text, button_font, card_w - 40):
+                line_surface = button_font.render(line, True, (255, 214, 120))
+                screen.blit(line_surface, line_surface.get_rect(center=(rect.centerx, y + 12)))
+                y += 38
+        else:
+            # 增益说明（绿色）
+            gain_surface = subtitle_font.render("效果", True, (150, 230, 170))
+            screen.blit(gain_surface, gain_surface.get_rect(center=(rect.centerx, y)))
+            y += 30
+            for line in wrap_text(gain, body_font, card_w - 40):
+                line_surface = body_font.render(line, True, (170, 232, 190))
+                screen.blit(line_surface, line_surface.get_rect(center=(rect.centerx, y)))
+                y += 26
+            if cost:
+                # 只有藏品才有减益栏
+                y += 16
+                cost_surface = subtitle_font.render("代价", True, (230, 140, 140))
+                screen.blit(cost_surface, cost_surface.get_rect(center=(rect.centerx, y)))
+                y += 30
+                for line in wrap_text(cost, body_font, card_w - 40):
+                    line_surface = body_font.render(line, True, (232, 160, 160))
+                    screen.blit(line_surface, line_surface.get_rect(center=(rect.centerx, y)))
+                    y += 26
 
     owned = subtitle_font.render(
         "已持有藏品：%s" % ("、".join(campaign_mod.RELIC_DEFS[k][0] for k in relics) if relics else "无"),
         True,
         (150, 164, 180),
     )
-    screen.blit(owned, owned.get_rect(center=(SCREEN_WIDTH // 2, 500)))
-    skip_rect = pygame.Rect(300, 548, 200, 44)
-    draw_panel(screen, skip_rect, MENU_BUTTON, radius=10, shadow_offset=(2, 2))
+    screen.blit(owned, owned.get_rect(center=(SCREEN_WIDTH // 2, 494)))
+
+    skip_rect = pygame.Rect(SCREEN_WIDTH // 2 - 170, 526, 340, 46)
+    hovered = skip_rect.collidepoint(pygame.mouse.get_pos())
+    draw_panel(screen, skip_rect, MENU_BUTTON_HOVER if hovered else MENU_BUTTON, radius=10, shadow_offset=(2, 2))
     skip_text = subtitle_font.render("放弃选择（直接前往下一关）", True, TEXT_COLOR)
-    screen.blit(skip_text, skip_text.get_rect(center=(SCREEN_WIDTH // 2, 596)))
+    screen.blit(skip_text, skip_text.get_rect(center=skip_rect.center))
 
 
 def draw_campaign_result(screen, title_font, subtitle_font, body_font, button_font, cleared, stage_reached, total_stages, buffs, relics):

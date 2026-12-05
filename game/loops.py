@@ -669,7 +669,7 @@ def campaign_relic_loop(screen, clock, title_font, subtitle_font, body_font, but
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                if pygame.Rect(300, 548, 200, 44).collidepoint(event.pos):
+                if pygame.Rect(SCREEN_WIDTH // 2 - 170, 526, 340, 46).collidepoint(event.pos):
                     return None
                 card_w, card_h, gap = 250, 300, 26
                 total = len(choices) * card_w + max(0, len(choices) - 1) * gap
