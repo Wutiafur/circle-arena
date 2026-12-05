@@ -633,7 +633,7 @@ def campaign_buff_loop(screen, clock, title_font, subtitle_font, body_font, butt
         clock.tick(FPS)
 
 
-def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, button_font, my_jobs, stage_index, initial=None):
+def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, button_font, my_jobs, stage_index, initial=None, enemy_jobs=None):
     """闯关开战前自选我方站位：仅可拖动我方单位，且限制在左半场。返回位置列表或 "back"/None。"""
     mid_x = (ARENA_RECT.left + ARENA_RECT.right) / 2.0
     units = []
@@ -709,6 +709,47 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                             (round(unit["pos"].x), round(unit["pos"].y)), unit["radius"])
             name_surface = subtitle_font.render(data.get("display_name", unit["job"]), True, (220, 232, 240))
             scene.blit(name_surface, name_surface.get_rect(center=(round(unit["pos"].x), round(unit["pos"].y) + 30)))
+
+        # 右侧：当关敌人数值卡片
+        if enemy_jobs:
+            scale = 1.0 + 0.07 * max(0, stage_index - 1)
+            card_x = int(mid_x) + 16
+            card_w = int(ARENA_RECT.right - card_x - 16)
+            head_rect = pygame.Rect(card_x, ARENA_RECT.top + 42, card_w, 30)
+            draw_panel(scene, head_rect, (40, 26, 28), accent_color=(224, 96, 96), radius=8, shadow_offset=(1, 1))
+            head_text = subtitle_font.render("敌方阵容 · 强化 x%.2f" % scale, True, (255, 168, 168))
+            scene.blit(head_text, head_text.get_rect(center=head_rect.center))
+            row_y = head_rect.bottom + 8
+            for enemy_job in enemy_jobs[:7]:
+                data = get_pokedex_data(enemy_job)
+                row = pygame.Rect(card_x, row_y, card_w, 50)
+                is_boss = str(enemy_job).startswith("CampaignBoss_")
+                border = (232, 120, 96) if is_boss else (84, 92, 104)
+                draw_panel(scene, row, (26, 30, 38), border_color=border, radius=8, shadow_offset=(1, 1))
+                draw_shape_icon(scene, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
+                                (row.left + 16, row.centery), 8)
+                name_color = (255, 180, 150) if is_boss else (216, 226, 236)
+                name_surface = subtitle_font.render(data.get("display_name", enemy_job), True, name_color)
+                scene.blit(name_surface, (row.left + 30, row.top + 5))
+                hp_value = data.get("max_hp", 0) * scale
+                stat_line = "HP %d" % int(hp_value)
+                stats_surface = subtitle_font.render(stat_line, True, (150, 210, 170))
+                scene.blit(stats_surface, (row.right - stats_surface.get_width() - 10, row.top + 5))
+                detail = "攻 %d / 间 %.2fs / %s" % (
+                    data.get("attack_damage", 0) * scale,
+                    data.get("attack_interval", 1.0),
+                    data.get("display_attack_type", ""),
+                )
+                if data.get("attack_type") == "ranged":
+                    detail += " %d" % int(data.get("attack_range", 0))
+                detail_surface = subtitle_font.render(detail, True, (160, 172, 186))
+                scene.blit(detail_surface, (row.left + 30, row.top + 26))
+                if is_boss:
+                    badge = pygame.Rect(row.right - 44, row.top + 26, 34, 16)
+                    pygame.draw.rect(scene, (232, 96, 84), badge, border_radius=4)
+                    badge_text = subtitle_font.render("BOSS", True, (255, 236, 230))
+                    scene.blit(badge_text, badge_text.get_rect(center=badge.center))
+                row_y += 56
 
         title = title_font.render("第 %d 关 · 部署站位" % stage_index, True, TEXT_COLOR)
         scene.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
@@ -816,7 +857,7 @@ def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
         my_jobs = [state["jobs"][i] for i in alive_slots]
         positions = campaign_setup_loop(
             screen, clock, title_font, subtitle_font, body_font, button_font,
-            my_jobs, state["stage"], initial=state.get("positions"),
+            my_jobs, state["stage"], initial=state.get("positions"), enemy_jobs=enemies,
         )
         if positions is None or positions == "back":
             return "menu"
