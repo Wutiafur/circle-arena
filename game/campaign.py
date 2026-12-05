@@ -24,7 +24,7 @@ CAMPAIGN_BUFF_STACK_CAP = 3
 CAMPAIGN_STAGE_HEAL = 0.35           # 每关胜利后全队回复 35% 最大生命
 CAMPAIGN_REVIVE_HP_RATIO = 0.30      # 阵亡角色下关以 30% 生命复活
 CAMPAIGN_RETRY_BONUS = 0.08          # 每次重试：全队攻击与生命 +8%（绝境成长）
-CAMPAIGN_STAGE_POWER = 0.05          # 每关敌人生命与攻击额外 +9%（随关卡线性成长）
+CAMPAIGN_STAGE_POWER = 0.07          # 每关敌人生命与攻击额外 +9%（随关卡线性成长）
 
 # 敌方随机池（按强度分层）
 CAMPAIGN_POOL_WEAK = [
@@ -411,6 +411,7 @@ def new_campaign_state(jobs, seed=None):
         "retry_bonus": 0,
         "mode": CAMPAIGN_MODE_NORMAL,
         "relics": [],
+        "positions": None,
         "elapsed": 0.0,
     }
 

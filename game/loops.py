@@ -633,7 +633,7 @@ def campaign_buff_loop(screen, clock, title_font, subtitle_font, body_font, butt
         clock.tick(FPS)
 
 
-def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, button_font, my_jobs, stage_index):
+def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, button_font, my_jobs, stage_index, initial=None):
     """闯关开战前自选我方站位：仅可拖动我方单位，且限制在左半场。返回位置列表或 "back"/None。"""
     mid_x = (ARENA_RECT.left + ARENA_RECT.right) / 2.0
     units = []
@@ -641,12 +641,15 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
     def default_pos(index):
         return pygame.Vector2(ARENA_RECT.left + 110 + index * 54, ARENA_RECT.bottom - 110 - index * 54)
 
-    def reset_units():
+    def reset_units(use_initial=True):
         units.clear()
         for index, job in enumerate(my_jobs):
-            units.append({"job": job, "pos": default_pos(index), "radius": 14})
+            pos = default_pos(index)
+            if use_initial and initial and index < len(initial):
+                pos = pygame.Vector2(initial[index])
+            units.append({"job": job, "pos": pos, "radius": 14})
 
-    reset_units()
+    reset_units(True)
     dragging = None
     scene = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
 
@@ -673,7 +676,7 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                 if start_rect.collidepoint(mapped_pos):
                     return [u["pos"] for u in units]
                 if reset_rect.collidepoint(mapped_pos):
-                    reset_units()
+                    reset_units(False)
                     dragging = None
                     continue
                 if back_rect.collidepoint(mapped_pos):
@@ -709,7 +712,7 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
 
         title = title_font.render("第 %d 关 · 部署站位" % stage_index, True, TEXT_COLOR)
         scene.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
-        hint = subtitle_font.render("拖动我方角色到左半场的任意位置，敌人位置固定", True, (150, 164, 180))
+        hint = subtitle_font.render("拖动我方角色部署到左半场 · 敌方强化 ×%.2f" % (1.0 + 0.07 * max(0, stage_index - 1)), True, (150, 164, 180))
         scene.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 88)))
 
         for rect, label, accent in ((start_rect, "开始战斗", MENU_ACCENT), (reset_rect, "重置站位", MENU_BUTTON), (back_rect, "返回", MENU_BUTTON)):
@@ -813,10 +816,11 @@ def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
         my_jobs = [state["jobs"][i] for i in alive_slots]
         positions = campaign_setup_loop(
             screen, clock, title_font, subtitle_font, body_font, button_font,
-            my_jobs, state["stage"],
+            my_jobs, state["stage"], initial=state.get("positions"),
         )
         if positions is None or positions == "back":
             return "menu"
+        state["positions"] = positions
         outcome, gs = _run_campaign_battle(
             screen, clock, title_font, subtitle_font, body_font, button_font,
             state, state["stage"], enemies, player_positions=positions,
@@ -1188,7 +1192,9 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
         stage_rect = pygame.Rect(ARENA_RECT.centerx - 90, 72, 180, 26)
         draw_panel(scene_surface, stage_rect, (26, 34, 30), border_color=my_color, radius=8, shadow_offset=(1, 1))
         stage_label = body_font.render(
-            "闯关 %d/%d" % (stage_index, campaign_mod.CAMPAIGN_STAGES), True, (196, 232, 204)
+            "闯关 %d/%d · 敌方 ×%.2f" % (stage_index, campaign_mod.mode_stages(campaign_mod.CAMPAIGN_MODE_ROGUELIKE), campaign_mod.stage_power_scale(stage_index)),
+            True,
+            (196, 232, 204),
         )
         scene_surface.blit(stage_label, stage_label.get_rect(center=stage_rect.center))
         for owner, color, offset in ((1, my_color, ARENA_RECT.left + 8), (2, foe_color, ARENA_RECT.right - 118)):
