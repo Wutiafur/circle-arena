@@ -777,29 +777,45 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                 scene.blit(team_text, team_text.get_rect(center=team_head.center))
                 row_y = team_head.bottom + 4
                 for my_job in my_jobs[:5]:
-                    if row_y + 30 > ARENA_RECT.bottom - 6:
+                    if row_y + 46 > ARENA_RECT.bottom - 6:
                         break
                     mine = get_pokedex_data(my_job)
-                    mini = pygame.Rect(card_x, row_y, card_w, 30)
+                    mini = pygame.Rect(card_x, row_y, card_w, 44)
                     draw_panel(scene, mini, (22, 34, 26), border_color=(84, 124, 92), radius=6, shadow_offset=(1, 1))
                     draw_shape_icon(scene, mine.get("shape", "circle"), mine.get("color", (180, 180, 180)),
-                                    (mini.left + 14, mini.centery), 7)
+                                    (mini.left + 14, mini.top + 14), 7)
                     mine_name = subtitle_font.render(mine.get("display_name", my_job), True, (210, 236, 214))
-                    scene.blit(mine_name, (mini.left + 26, mini.top + 4))
+                    scene.blit(mine_name, (mini.left + 26, mini.top + 3))
                     slot_index = my_jobs.index(my_job)
                     if party_stats and slot_index < len(party_stats):
-                        eff_hp, eff_atk, base_hp0, base_atk0 = party_stats[slot_index]
+                        entry = party_stats[slot_index]
+                        eff_hp, eff_atk, base_hp0, base_atk0 = entry[0], entry[1], entry[2], entry[3]
+                        eff_interval = entry[4] if len(entry) > 4 else 1.0
+                        phys = entry[5] if len(entry) > 5 else 1.0
+                        spell = entry[6] if len(entry) > 6 else 1.0
+                        armor = entry[7] if len(entry) > 7 else 0.0
                         boosted = eff_hp > base_hp0 + 0.5 or eff_atk > base_atk0 + 0.05
                         stat_text = "HP %d  攻 %g" % (int(eff_hp), round(eff_atk, 1))
                         if boosted:
                             stat_text += " ▲"
                         stat_color = (200, 240, 190) if boosted else (170, 200, 176)
+                        sub_parts = [
+                            "物减 %d%%" % round((1.0 - phys) * 100),
+                            "法减 %d%%" % round((1.0 - spell) * 100),
+                            "攻速 %.2fs" % eff_interval,
+                        ]
+                        if armor > 0:
+                            sub_parts.append("减伤 %d%%" % round(armor * 100))
                     else:
                         stat_text = "HP %d  攻 %g" % (int(mine.get("max_hp", 0)), mine.get("attack_damage", 0))
                         stat_color = (170, 200, 176)
+                        sub_parts = []
                     mine_stat = subtitle_font.render(stat_text, True, stat_color)
-                    scene.blit(mine_stat, (mini.right - mine_stat.get_width() - 8, mini.top + 4))
-                    row_y += 34
+                    scene.blit(mine_stat, (mini.right - mine_stat.get_width() - 8, mini.top + 3))
+                    if sub_parts:
+                        sub_surface = body_font.render(" ".join(sub_parts), True, (140, 168, 150))
+                        scene.blit(sub_surface, (mini.left + 26, mini.top + 23))
+                    row_y += 48
 
         title_text = campaign_mod.stage_label(stage_index) + " · 部署站位"
         if campaign_mod.is_layer_boss_stage(stage_index):
@@ -915,7 +931,16 @@ def campaign_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
             base_hp0 = float(probe.max_hp)
             base_atk0 = float(probe.base_attack_damage)
             campaign.apply_buffs(probe, state["buffs"], int(state.get("retry_bonus", 0)), state.get("relics"))
-            party_stats.append((float(probe.max_hp), float(probe.base_attack_damage), base_hp0, base_atk0))
+            party_stats.append((
+                float(probe.max_hp),
+                float(probe.base_attack_damage),
+                base_hp0,
+                base_atk0,
+                float(probe.base_attack_interval),
+                float(getattr(probe, "physical_resistance", 1.0)),
+                float(getattr(probe, "spell_resistance", 1.0)),
+                float(getattr(probe, "campaign_armor", 0.0)),
+            ))
         positions = campaign_setup_loop(
             screen, clock, title_font, subtitle_font, body_font, button_font,
             my_jobs, state["stage"], initial=state.get("positions"), enemy_jobs=enemies,
