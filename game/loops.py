@@ -722,8 +722,9 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
             row_y = head_rect.bottom + 8
             for enemy_job in enemy_jobs[:7]:
                 data = get_pokedex_data(enemy_job)
-                row = pygame.Rect(card_x, row_y, card_w, 50)
                 is_boss = str(enemy_job).startswith("CampaignBoss_")
+                row_h = 72 if is_boss else 50
+                row = pygame.Rect(card_x, row_y, card_w, row_h)
                 border = (232, 120, 96) if is_boss else (84, 92, 104)
                 draw_panel(scene, row, (26, 30, 38), border_color=border, radius=8, shadow_offset=(1, 1))
                 draw_shape_icon(scene, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
@@ -749,7 +750,13 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                     pygame.draw.rect(scene, (232, 96, 84), badge, border_radius=4)
                     badge_text = subtitle_font.render("BOSS", True, (255, 236, 230))
                     scene.blit(badge_text, badge_text.get_rect(center=badge.center))
-                row_y += 56
+                    # BOSS 机制说明
+                    mechanic = data.get("skill_description", "")
+                    mechanic = mechanic.replace("BOSS：", "")
+                    for line in wrap_text(mechanic, body_font, card_w - 44)[:2]:
+                        line_surface = body_font.render(line, True, (240, 170, 150))
+                        scene.blit(line_surface, (row.left + 30, row.top + 48))
+                row_y += row_h + 6
 
         title = title_font.render("第 %d 关 · 部署站位" % stage_index, True, TEXT_COLOR)
         scene.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))

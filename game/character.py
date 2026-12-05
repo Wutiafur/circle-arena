@@ -676,6 +676,9 @@ class Character:
         self.design_hex_stain = 0
         # 闯关模式增益（armor 减伤 / regen 每秒回血）
         self.campaign_armor = 0.0
+        # 闯关 BOSS【熔岩巨像】：受到伤害降低 20%
+        if self.job_name == "CampaignBoss_MagmaColossus":
+            self.campaign_armor = 0.20
         self.campaign_regen = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
