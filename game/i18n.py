@@ -43,7 +43,7 @@ TEXTS = {
     "pokedex.stat.move_speed": {"zh": "移动速度", "en": "Move Speed"},
     "pokedex.stat.attack_type": {"zh": "攻击类型", "en": "Attack Type"},
     "pokedex.stat.attack_range": {"zh": "攻击距离", "en": "Range"},
-    "pokedex.stat.attack_damage": {"zh": "普攻伤害", "en": "Basic Damage"},
+    "pokedex.stat.attack_damage": {"zh": "攻击力", "en": "Attack"},
     "pokedex.stat.attack_interval": {"zh": "攻速", "en": "Attack Interval"},
     "pokedex.stat.attack_tag": {"zh": "伤害类型", "en": "Damage Type"},
     "pokedex.stat.attack_repeat": {"zh": "连击次数", "en": "Hits per Attack"},

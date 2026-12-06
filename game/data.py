@@ -3607,7 +3607,7 @@ POKEDEX_UI_TEXT = {
         "move_speed": "移动速度",
         "attack_type": "攻击类型",
         "attack_range": "攻击距离",
-        "attack_damage": "普攻伤害",
+        "attack_damage": "攻击力",
         "attack_interval": "攻速",
         "attack_tag": "伤害类型",
         "attack_repeat": "连击次数",
