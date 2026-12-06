@@ -9041,7 +9041,23 @@ class Character:
             rotated_surface = pygame.transform.rotozoom(icon_surface, rotate_deg, 1.0)
             surface.blit(rotated_surface, rotated_surface.get_rect(center=(round(center.x), round(center.y))))
         else:
-            draw_shape_icon(surface, self.shape, draw_color, (round(center.x), round(center.y)), self.radius - 2)
+            body_radius = self.radius - 2
+            if self.shape == "tide_droplet":
+                # 潮汐妖灵：呼吸缩放 + 扩散涟漪
+                ticks = pygame.time.get_ticks()
+                phase = (ticks % 2400) / 2400.0
+                body_radius = int(round((self.radius - 2) * (1.0 + 0.06 * math.sin(phase * 6.28318))))
+                ripple = (ticks % 1600) / 1600.0
+                ripple_r = int(round((self.radius + 2) * (1.0 + ripple * 0.55)))
+                ripple_alpha = int(90 * (1.0 - ripple))
+                if ripple_alpha > 6:
+                    ring = pygame.Surface((ripple_r * 2 + 8, ripple_r * 2 + 8), pygame.SRCALPHA)
+                    pygame.draw.circle(
+                        ring, (*mix_color(draw_color, (200, 246, 255), 0.6), ripple_alpha),
+                        (ring.get_width() // 2, ring.get_height() // 2), ripple_r, 2,
+                    )
+                    surface.blit(ring, ring.get_rect(center=(round(center.x), round(center.y))))
+            draw_shape_icon(surface, self.shape, draw_color, (round(center.x), round(center.y)), body_radius)
             rad = math.radians(self.facing_angle)
             dir_vec = pygame.Vector2(math.cos(rad), math.sin(rad))
             perpendicular = pygame.Vector2(-dir_vec.y, dir_vec.x) * 3
