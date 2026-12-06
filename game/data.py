@@ -4170,6 +4170,16 @@ for _job_en, (_en_name, _en_desc) in _ROLE_DESC_EN.items():
         CHARACTER_DATA[_job_en].setdefault("passive_name", "")
 
 
+# ===== 潮汐妖灵外观 =====
+def _apply_tide_sprite_appearance():
+    cfg = JOB_DEFS.get(TIDE_SPRITE_JOB_NAME)
+    if cfg is not None:
+        cfg["shape"] = "tide_droplet"
+        cfg["color"] = TIDE_COLOR
+
+
+_apply_tide_sprite_appearance()
+
 def get_pokedex_data(key):
     data = CHARACTER_DATA[key]
     localized = POKEDEX_LOCALIZATION.get(key, {})

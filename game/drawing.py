@@ -98,6 +98,41 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         draw_shape_icon(surface, shape, mix_color(color, (255, 255, 255), 0.28), highlight_center, max(3, int(radius * 0.72)), outline=False)
     if shape == "circle":
         pygame.draw.circle(surface, color, center, round(radius))
+    elif shape == "tide_droplet":
+        # 潮汐妖灵：圆腹 + 尖顶合成的水滴，内部卷浪，底部涟漪
+        base = color if sum(color) >= 300 else mix_color(color, (96, 186, 230), 0.55)
+        cx, cy = center
+        r = radius
+        belly_r = max(3, int(round(r * 0.72)))
+        belly_cy = int(round(cy + r * 0.26))
+        # 尖顶
+        pygame.draw.polygon(surface, base, [
+            (int(cx), int(cy - r * 1.02)),
+            (int(cx + belly_r * 0.86), belly_cy),
+            (int(cx - belly_r * 0.86), belly_cy),
+        ])
+        # 圆腹
+        pygame.draw.circle(surface, base, (int(cx), belly_cy), belly_r)
+        # 内部卷浪
+        crest = mix_color(base, (234, 250, 255), 0.68)
+        thickness = max(1, int(r * 0.14))
+        pygame.draw.arc(
+            surface, crest,
+            pygame.Rect(int(cx - r * 0.52), int(cy - r * 0.10), int(r * 1.04), int(r * 0.62)),
+            0.45, 2.7, thickness,
+        )
+        # 高光
+        pygame.draw.circle(
+            surface, mix_color(base, (255, 255, 255), 0.85),
+            (int(cx - r * 0.24), int(cy - r * 0.20)), max(1, int(r * 0.13)),
+        )
+        # 底部涟漪
+        if r >= 10:
+            pygame.draw.arc(
+                surface, mix_color(base, (176, 232, 255), 0.5),
+                pygame.Rect(int(cx - r * 0.66), int(cy + r * 0.62), int(r * 1.32), int(r * 0.42)),
+                0.35, 2.79, max(1, int(r * 0.09)),
+            )
     elif shape == "dagger":
         # 刺客图标：下垂匕首（刀尖朝下 + 横向护手 + 短柄 + 柄头），与剑圣的斜置太刀区分
         # 深色角色（如刺客 (20,24,28)）自动提亮为钢银配色，否则在暗背景上几乎不可见
