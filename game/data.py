@@ -3688,6 +3688,27 @@ TOKEN_DAMAGE_ROWS = {
                       ("持续", "{IRONVOW_TAUNT_DURATION:g} 秒")],
     "crimson_frenzy": [("癫狂持续", "{CRIMSON_FRENZY_DURATION:g} 秒"),
                        ("癫狂攻击加成", "{CRIMSON_FRENZY_ATTACK_BONUS:.0%}")],
+    # ---- 第三批 ----
+    "tiger_roar": [("处决基础伤害", "{TIGER_EXECUTE_DAMAGE_BASE:g}"),
+                   ("损失生命加成", "目标已损生命 × {TIGER_EXECUTE_DAMAGE_LOST_HP_RATIO:.0%}")],
+    "charge_drain": [("汲取伤害", "{CHARGE_DRAIN_DAMAGE:g}")],
+    "arrow_rain": [("每箭伤害", "{RANGER_ARROW_DAMAGE:g}")],
+    "swallow_return": [("燕返伤害", "{RONIN_SWALLOW_DAMAGE:g}")],
+    "web_bind": [("蛛网伤害", "{ARACHNID_WEB_DAMAGE:g}（法术）")],
+    "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
+    "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],
+    "frost_coffin": [("冰棺伤害", "{FROST_COFFIN_DAMAGE:g}（法术）")],
+    "snowball": [("雪球首段伤害", "{SNOWBALL_FIRST_DAMAGE:g}")],
+    "flying_swords": [("飞剑伤害", "{QI_SWORD_DAMAGE:g}（每把）")],
+    "infrasound": [("音波伤害", "{ACOUSTIC_WAVE_DAMAGE:g}")],
+    "thunder_breath": [("六段首段", "{THUNDER_SIX_FIRST_DAMAGE:g}"),
+                       ("六段末段", "{THUNDER_SIX_FINAL_DAMAGE:g}")],
+    "grudge_ult": [("怨恨基础伤害", "{GRUDGE_ULT_DAMAGE_BASE:g}")],
+    "prelate_ult": [("第四段伤害", "{PRELATE_EXE_FOURTH_DAMAGE:g}"),
+                    ("大招每段", "{PRELATE_ULT_DAMAGE:g}")],
+    "loyal_vanguard": [("大招基础伤害", "{LOYAL_ULT_DAMAGE_BASE:g}")],
+    "zashiki": [("大招基础伤害", "{ZASHIKI_ULT_DAMAGE_BASE:g}")],
+    "shadow_waltz": [("范围伤害倍率", "普攻 × {SHADOW_WALTZ_AOE_DAMAGE_RATIO:g}")],
 }
 
 def get_skill_damage_rows(job_name):
