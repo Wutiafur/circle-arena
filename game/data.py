@@ -3722,6 +3722,11 @@ TOKEN_DAMAGE_ROWS = {
     "meteor_storm": [("陨石伤害", "150（落点范围伤害）")],
     "black_hole": [("黑洞持续伤害", "每跳 15")],
     "aurora_wall": [("极光墙伤害", "60")],
+    # ---- 第九批（apply_aoe_damage 范围伤害）----
+    "matrix_collapse": [("矩阵坍缩伤害", "20（半径 32）")],
+    "swarm_storm": [("虫群风暴伤害", "每跳 10（半径 22）")],
+    "powder_blast": [("爆炸伤害", "400（半径 120）"),
+                     ("自身代价", "扣除自身 30% 当前生命")],
 }
 
 # 技能分支中直接写死的首段伤害（取自 engine.py 的 take_damage 字面量）
