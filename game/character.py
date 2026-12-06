@@ -194,6 +194,8 @@ class Character:
         self.owner_id = character_id if owner_id is None else owner_id
         self.job_name = job_name
         self.config = config
+        self.monk_shi_stacks = 0
+        self.monk_shi_timer = MONK_SHI_INTERVAL
         self.shape = config["shape"]
         self.color = config["color"]
         self.base_radius = CHARACTER_RADIUS * config.get("radius_scale", 1.0)
@@ -4403,6 +4405,28 @@ class Character:
         if hasattr(target, "apply_hell_burn"):
             target.apply_hell_burn(1, HELLBRINGER_BURN_DURATION, self)
 
+    def update_monk_shi(self, dt):
+        """武僧【势】：每 5 秒 +1 层，上限 5 层。"""
+        if self.job_name != "Monk" or not self.alive:
+            return
+        self.monk_shi_timer -= dt
+        while self.monk_shi_timer <= 0:
+            self.monk_shi_timer += MONK_SHI_INTERVAL
+            self.monk_shi_stacks = min(MONK_SHI_MAX, self.monk_shi_stacks + 1)
+
+    def convert_monk_shi_to_shield(self):
+        """受伤时把【势】转化为护盾：每层 (2% 最大生命 + 50% 攻击力)。"""
+        if self.job_name != "Monk" or self.monk_shi_stacks <= 0:
+            return 0.0
+        per_stack = self.max_hp * MONK_SHI_SHIELD_HP_RATIO + self.get_current_basic_damage() * MONK_SHI_SHIELD_ATTACK_RATIO
+        total = per_stack * self.monk_shi_stacks
+        self.monk_shi_stacks = 0
+        try:
+            self.true_shield = float(getattr(self, "true_shield", 0.0)) + total
+        except (TypeError, ValueError):
+            pass
+        return total
+
     def _target_is_boss(self, target):
         """粗判是否为 BOSS：闯关 BOSS 或最大生命显著高于本体。"""
         try:
@@ -6297,6 +6321,9 @@ class Character:
                     source.hp = min(source.max_hp, source.hp + damage * VAMPIRE_BASIC_LIFESTEAL)
                 except (TypeError, ValueError):
                     pass
+        # 武僧【势】：受到伤害时转化为护盾
+        if self.job_name == "Monk":
+            self.convert_monk_shi_to_shield()
         # 冰霜法师被动：物理伤害 -5%，受到灼烧伤害翻倍
         if getattr(self, "job_name", None) == "Frost Mage":
             if not is_true_damage and str(damage_type).startswith("design_physical"):
@@ -7379,20 +7406,57 @@ class Character:
             self.clear_negative_states()
             self.rewind_to_snapshot(game_state["elapsed_time"])
         elif skill_id == "qi_wave":
-            direction = self.recent_move_dir if self.recent_move_dir.length_squared() > 0 else random_unit_vector()
-            direction = direction.normalize()
-            beam_start = self.pos
-            beam_end = self.pos + direction * 180
-            game_state["beam_events"].append(BeamEvent(beam_start, beam_end, (255, 230, 120)))
-            for target in get_targetables(game_state):
-                if not target.alive or target.owner_id == self.owner_id:
+            # 【崩拳冲击】：对 50 距离内一名敌人打出冲击波
+            target = None
+            for unit in get_targetables(game_state):
+                if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
                     continue
-                if distance_point_to_segment(target.pos, beam_start, beam_end) <= target.radius + 12:
-                    target.take_damage(MONK_WAVE_DAMAGE, source=self, damage_type="qi_wave", game_state=game_state)
-                    if hasattr(target, "apply_stun"):
-                        target.apply_stun(MONK_WAVE_STUN)
-                    if hasattr(target, "apply_knockback"):
-                        target.apply_knockback(direction, MONK_WAVE_KNOCKBACK)
+                if (unit.pos - self.pos).length() <= MONK_WAVE_RANGE + getattr(unit, "radius", 0.0):
+                    if target is None or (unit.pos - self.pos).length_squared() < (target.pos - self.pos).length_squared():
+                        target = unit
+            if target is not None:
+                wave_damage = (
+                    MONK_WAVE_BASE
+                    + self.get_current_basic_damage() * MONK_WAVE_ATTACK_RATIO
+                    + self.max_hp * MONK_WAVE_HP_RATIO
+                )
+                target.take_damage(
+                    wave_damage, source=self,
+                    damage_type="design_physical_monk_wave", game_state=game_state,
+                )
+                # 击退 100 距离
+                push_dir = target.pos - self.pos
+                if push_dir.length_squared() > 1e-6:
+                    push_dir = push_dir.normalize()
+                else:
+                    push_dir = random_unit_vector()
+                old_pos = pygame.Vector2(target.pos)
+                target.pos += push_dir * MONK_WAVE_KNOCKBACK
+                target.pos.x = clamp(target.pos.x, ARENA_RECT.left + target.radius, ARENA_RECT.right - target.radius)
+                target.pos.y = clamp(target.pos.y, ARENA_RECT.top + target.radius, ARENA_RECT.bottom - target.radius)
+                target.update_rect()
+                # 眩晕 5 秒
+                if hasattr(target, "apply_stun"):
+                    target.apply_stun(MONK_WAVE_STUN)
+                # 击退路径撞到其他敌人：双方各受 5% 目标现存生命的真实伤害
+                collision_damage = target.hp * MONK_WAVE_COLLISION_HP_RATIO
+                for other in get_targetables(game_state):
+                    if other is target or not getattr(other, "alive", False):
+                        continue
+                    if other.owner_id == self.owner_id:
+                        continue
+                    if (other.pos - target.pos).length() <= other.radius + target.radius + 4:
+                        other.take_damage(
+                            collision_damage, source=self,
+                            damage_type="true_monk_wave_collision", game_state=game_state,
+                        )
+                        if target.alive:
+                            target.take_damage(
+                                collision_damage, source=self,
+                                damage_type="true_monk_wave_collision", game_state=game_state,
+                            )
+                game_state["beam_events"].append(BeamEvent(old_pos, target.pos, (255, 230, 120)))
+                spawn_attack_impact(game_state, target.pos, (255, 220, 140), radius=26, thickness=3, burst_count=12)
         elif skill_id == "missile_barrage":
             enemies = [enemy for enemy in get_targetables(game_state) if enemy.alive and enemy.owner_id != self.owner_id]
             if enemies:
@@ -8566,6 +8630,7 @@ class Character:
         self.update_weak(dt)
         self.update_freeze_debuff(dt)
         self.update_pyro_bolt(dt, game_state)
+        self.update_monk_shi(dt)
         # 毒师【炼制】：每存活 5 秒 +1 层
         if self.job_name == "Toxicologist" and self.alive:
             self.toxicologist_corrosion_progress += dt
