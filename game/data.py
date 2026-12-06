@@ -3717,6 +3717,11 @@ TOKEN_DAMAGE_ROWS = {
     "one_inch_punch": [("寸拳伤害", "自身普攻伤害 × 4")],
     "abyss_eye": [("凝视射线伤害", "{ABYSS_RAY_BASE:g} + {ABYSS_RAY_PER_STACK:g} × 凝视层数"),
                   ("凝视层数上限", "{GAZE_MAX:g}")],
+    # ---- 第八批（地面效果类）----
+    "trap": [("陷阱伤害", "40（进入范围触发）")],
+    "meteor_storm": [("陨石伤害", "150（落点范围伤害）")],
+    "black_hole": [("黑洞持续伤害", "每跳 15")],
+    "aurora_wall": [("极光墙伤害", "60")],
 }
 
 # 技能分支中直接写死的首段伤害（取自 engine.py 的 take_damage 字面量）
