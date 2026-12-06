@@ -303,6 +303,29 @@ def update_world_lists(game_state, dt):
                         continue
                     unit.take_damage(bleed_damage, source=None, damage_type="true_overtime_bleed", game_state=game_state)
 
+    # 冰霜法师【降雪】场地：150 半径内每 1 秒造成法术伤害
+    snow_fields = game_state.get("frost_snow_fields")
+    if snow_fields:
+        remaining = []
+        for field in snow_fields:
+            field["lifetime"] -= dt
+            if field["lifetime"] <= 0:
+                continue
+            field["tick"] += dt
+            while field["tick"] >= FROST_SNOW_TICK:
+                field["tick"] -= FROST_SNOW_TICK
+                center = field["pos"]
+                for unit in game_state.get("characters", []):
+                    if not getattr(unit, "alive", False) or unit.owner_id == field["owner_id"]:
+                        continue
+                    if (unit.pos - center).length() <= field["radius"] + getattr(unit, "radius", 0):
+                        unit.take_damage(
+                            field["damage"], source=field["owner"],
+                            damage_type="design_spell_frost_snow", game_state=game_state,
+                        )
+            remaining.append(field)
+        game_state["frost_snow_fields"] = remaining
+
     # 闯关 BOSS 召唤队列（避免在角色遍历过程中修改列表）
     spawn_queue = game_state.get("campaign_spawn_queue")
     if spawn_queue:

@@ -692,6 +692,9 @@ class Character:
         self.campaign_start_mp_full = False
         # 【虚弱】：攻击力与攻速降低，不可叠加
         self.design_weak_timer = 0.0
+        # 【结冰】：移速与攻速降低，对 BOSS 效果减半
+        self.design_freeze_debuff_timer = 0.0
+        self.design_freeze_debuff_slow = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -1858,6 +1861,10 @@ class Character:
         # 【虚弱】：攻速降低 20%（间隔 ×1.25）
         if getattr(self, "design_weak_timer", 0.0) > 0:
             _cooldown *= ASSASSIN_WEAK_INTERVAL_MULT
+        # 【结冰】：攻速降低（按 debuff 强度换算间隔）
+        _freeze_slow = float(getattr(self, "design_freeze_debuff_slow", 0.0))
+        if getattr(self, "design_freeze_debuff_timer", 0.0) > 0 and _freeze_slow > 0:
+            _cooldown /= max(0.2, 1.0 - _freeze_slow)
         return _cooldown
 
     def _get_basic_attack_cooldown_core(self):
@@ -1978,7 +1985,7 @@ class Character:
         self.sleep_timer = max(self.sleep_timer, duration)
         self.apply_stun(duration)
 
-    def apply_freeze(self, duration):
+    def _apply_freeze_impl(self, duration):
         self.freeze_timer = max(self.freeze_timer, duration)
         stun_before = self.stun_timer
         self.apply_stun(duration)
@@ -4373,12 +4380,36 @@ class Character:
                 if dealt > 0:
                     self.hp = min(self.max_hp, self.hp + dealt * VAMPIRE_AUTO_LIFESTEAL)
 
+    def _target_is_boss(self, target):
+        """粗判是否为 BOSS：闯关 BOSS 或最大生命显著高于本体。"""
+        try:
+            if str(getattr(target, "job_name", "")).startswith("CampaignBoss_"):
+                return True
+            return float(getattr(target, "max_hp", 0.0)) >= 4000.0
+        except (TypeError, ValueError):
+            return False
+
+    def is_frost_mage(self):
+        return self.job_name == "Frost Mage"
+
+    def apply_freeze(self, duration):
+        """冰霜法师免疫「结冰」「冻结」。"""
+        if self.job_name == "Frost Mage":
+            return
+        self._apply_freeze_impl(duration)
+
     def apply_weak(self, duration=None):
         """【虚弱】：攻击力 -50%、攻击速度 -20%，持续期间刷新但不叠加。"""
         if not self.alive:
             return
         duration = ASSASSIN_WEAK_DURATION if duration is None else duration
         self.design_weak_timer = max(self.design_weak_timer, float(duration))
+
+    def update_freeze_debuff(self, dt):
+        if self.design_freeze_debuff_timer > 0:
+            self.design_freeze_debuff_timer = max(0.0, self.design_freeze_debuff_timer - dt)
+            if self.design_freeze_debuff_timer == 0:
+                self.design_freeze_debuff_slow = 0.0
 
     def update_weak(self, dt):
         if self.design_weak_timer > 0:
@@ -6243,6 +6274,12 @@ class Character:
                     source.hp = min(source.max_hp, source.hp + damage * VAMPIRE_BASIC_LIFESTEAL)
                 except (TypeError, ValueError):
                     pass
+        # 冰霜法师被动：物理伤害 -5%，受到灼烧伤害翻倍
+        if getattr(self, "job_name", None) == "Frost Mage":
+            if not is_true_damage and str(damage_type).startswith("design_physical"):
+                damage *= (1.0 - FROST_PASSIVE_PHYSICAL_REDUCTION)
+            if "burn" in str(damage_type) or "hell_burn" in str(damage_type):
+                damage *= FROST_PASSIVE_BURN_MULTIPLIER
         # 【不屈】：致命伤害保留 1 点血并消耗一次
         if self.hp <= 0 and getattr(self, "campaign_undying", 0) > 0:
             self.hp = 1.0
@@ -7288,9 +7325,30 @@ class Character:
                 field_pos = pygame.Vector2(self.pos)
             game_state["poison_fields"].append(PoisonField(self, field_pos))
         elif skill_id == "absolute_zero":
+            # 【霜锥降临】：对最近敌人发射巨型冰锥
             target = select_nearest_enemy(self, game_state["characters"])
             if target is not None:
-                game_state["frost_comets"].append(FrostComet(self, target))
+                cone_damage = FROST_CONE_DAMAGE_BASE + self.get_current_basic_damage() * FROST_CONE_DAMAGE_RATIO
+                target.take_damage(
+                    cone_damage, source=self,
+                    damage_type="design_physical_frost_cone", game_state=game_state,
+                )
+                # 结冰 debuff（对 BOSS 效果减半）
+                scale = FROST_FREEZE_BOSS_SCALE if self._target_is_boss(target) else 1.0
+                target.design_freeze_debuff_timer = FROST_FREEZE_DEBUFF_DURATION
+                target.design_freeze_debuff_slow = FROST_FREEZE_SLOW * scale
+                # 降雪：150 半径内每 1 秒 (20 + 50% 攻击力) 法术伤害，持续 5 秒
+                game_state.setdefault("frost_snow_fields", []).append(
+                    {
+                        "owner": self,
+                        "owner_id": self.owner_id,
+                        "pos": pygame.Vector2(target.pos),
+                        "radius": FROST_SNOW_RADIUS,
+                        "lifetime": FROST_SNOW_DURATION,
+                        "tick": 0.0,
+                        "damage": FROST_SNOW_DAMAGE_BASE + self.get_current_basic_damage() * FROST_SNOW_DAMAGE_RATIO,
+                    }
+                )
         elif skill_id == "dragon_breath":
             self.pyro_breath_timer = PYRO_BREATH_DURATION + self.pyro_ember_stacks * PYRO_EMBER_DURATION_BONUS
             self.pyro_breath_tick_accumulator = 0.0
@@ -8483,6 +8541,7 @@ class Character:
         self.update_hex_warlock(dt, game_state)
         self.update_campaign_effects(dt, game_state)
         self.update_weak(dt)
+        self.update_freeze_debuff(dt)
         # 毒师【炼制】：每存活 5 秒 +1 层
         if self.job_name == "Toxicologist" and self.alive:
             self.toxicologist_corrosion_progress += dt
