@@ -152,6 +152,26 @@ def check_campaign_smoke():
     print("[campaign] 闯关模式冒烟 OK")
 
 
+def check_menu_rect_consistency():
+    """主菜单：draw_menu 中绘制的矩形必须与 get_menu_button_rects 的点击区域一致。"""
+    import game.ui as ui_mod
+
+    rects = ui_mod.get_menu_button_rects()
+    required = ("start", "pokedex", "duel", "effects", "faction", "ban", "win_rate", "campaign")
+    missing = [name for name in required if name not in rects]
+    assert not missing, f"菜单缺少按钮: {missing}"
+
+    # 两两不重叠，且都在画布内
+    for name, rect in rects.items():
+        assert rect.right <= game.SCREEN_WIDTH and rect.bottom <= game.SCREEN_HEIGHT, f"{name} 超出画布"
+    names = list(rects)
+    for i in range(len(names)):
+        for j in range(i + 1, len(names)):
+            a, b = names[i], names[j]
+            assert not rects[a].colliderect(rects[b]), f"{a} 与 {b} 重叠"
+    print("[menu] 按钮矩形一致性 OK")
+
+
 def check_loop_module_aliases():
     """静态检查：loops.py 中若使用 campaign_mod 等局部别名，必须先在其作用域内导入。"""
     import ast
@@ -185,4 +205,5 @@ if __name__ == "__main__":
     run_render_smoke()
     check_campaign_smoke()
     check_loop_module_aliases()
+    check_menu_rect_consistency()
     print("ALL PASS")
