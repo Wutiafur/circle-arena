@@ -297,6 +297,12 @@ BERSERKER_SPIN_DAMAGE = 6.0
 BERSERKER_SPIN_HEAL = 8.0
 BERSERKER_SPIN_RADIUS = 62.0
 
+# 狂战士旋风：伤害 6 + 50% 攻击力、命中回复 8 + 10% 攻击力，
+# 期间攻击力 +20%、普攻伤害 +50%
+BERSERKER_SPIN_ATTACK_RATIO = 0.50
+BERSERKER_SPIN_HEAL_ATTACK_RATIO = 0.10
+BERSERKER_SPIN_ATTACK_BONUS = 0.20
+BERSERKER_SPIN_BASIC_BONUS = 0.50
 SNIPER_CHARGE_TIME = 4.0
 # 贯穿射线伤害 = 50 + 200% 攻击力（物理）
 SNIPER_BEAM_BASE = 50.0
@@ -1435,8 +1441,8 @@ JOB_DEFS = {
         "shape": "pentagon",
         "color": (225, 60, 60),
         "max_hp": 1200,
-        "mp_mode": "damage_taken",
-        "mp_rate": 5.0,
+        "mp_mode": "damage_taken_scaled",
+        "mp_rate": 1.25,
         "attack_type": "melee",
         "attack_damage": 11,
         "attack_range": 48,

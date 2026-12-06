@@ -1320,6 +1320,9 @@ class Character:
         # 【虚弱】：攻击力降低 50%
         if getattr(self, "design_weak_timer", 0.0) > 0:
             damage *= ASSASSIN_WEAK_DAMAGE_MULT
+        # 狂战士【旋风】：普攻伤害 +50%
+        if getattr(self, "berserker_spin_timer", 0.0) > 0:
+            damage *= (1.0 + BERSERKER_SPIN_BASIC_BONUS)
         if self.is_dragon():
             form_damage = DRAGON_THUNDER_DAMAGE if self.design_dragon_form == "thunder" else DRAGON_WOOD_DAMAGE
             damage = form_damage * self.damage_multiplier
@@ -8075,17 +8078,22 @@ class Character:
             self.berserker_tick_accumulator += dt
             while self.berserker_tick_accumulator >= BERSERKER_SPIN_INTERVAL:
                 self.berserker_tick_accumulator -= BERSERKER_SPIN_INTERVAL
+                # 注意：旋风期间普攻伤害已含 +50% 加成，这里先还原为基础攻击力再叠加 +20%
+                raw_attack = self.get_current_basic_damage() / (1.0 + BERSERKER_SPIN_BASIC_BONUS)
+                spin_attack = raw_attack * (1.0 + BERSERKER_SPIN_ATTACK_BONUS)
+                spin_damage = BERSERKER_SPIN_DAMAGE + spin_attack * BERSERKER_SPIN_ATTACK_RATIO
                 hits = apply_aoe_damage(
                     self.pos,
                     BERSERKER_SPIN_RADIUS,
-                    BERSERKER_SPIN_DAMAGE,
+                    spin_damage,
                     self.owner_id,
                     game_state,
                     source=self,
-                    damage_type="berserker_spin",
+                    damage_type="design_physical_berserker_spin",
                 )
                 if hits > 0:
-                    self.heal(BERSERKER_SPIN_HEAL * hits)
+                    heal_per_hit = BERSERKER_SPIN_HEAL + spin_attack * BERSERKER_SPIN_HEAL_ATTACK_RATIO
+                    self.heal(heal_per_hit * hits)
                 # A: 圈内受击敌人各自爆点（视觉：全圈同时挨打，而非向外扩散）
                 for target in get_targetables(game_state):
                     if target.alive and target.owner_id != self.owner_id:
