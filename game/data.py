@@ -982,6 +982,11 @@ TIDE_HEAL_RATIO = 0.015
 TIDE_CC_REDUCTION = 0.20
 TIDE_MP_RATIO = 0.03
 TIDE_COLOR = (86, 200, 230)
+# 涌泉祭司【甘泉涌动】：全队回复 25% 最大生命，并获得 3 秒减伤 30%
+SPRING_SURGE_HEAL_RATIO = 0.25
+SPRING_SURGE_GUARD_DURATION = 3.0
+SPRING_SURGE_GUARD_REDUCTION = 0.30
+SPRING_ACOLYTE_JOB_NAME = "DesignRole200_spring_acolyte"
 # 119 血裔狂徒
 BLOODSUCKER_JOB_NAME = "DesignRole119_bloodsucker"
 BLOODSUCKER_LIFESTEAL_RATIO = 0.12
@@ -1899,7 +1904,7 @@ JOB_DEFS.update(
             "attack_type": "ranged", "attack_damage": 20, "attack_range": 280,
             "attack_interval": 1.2, "use_design_attack_speed": True,
             "projectile_speed": 320.0, "move_speed": 114.0,
-            "skill_id": "none", "basic_heals": True,
+            "skill_id": "spring_surge", "basic_heals": True,
         },
         "CampaignBoss_GiantHead": {
             "shape": "square", "color": (196, 150, 96), "radius_scale": 2.6,

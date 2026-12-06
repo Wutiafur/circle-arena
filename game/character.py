@@ -196,6 +196,7 @@ class Character:
         self.config = config
         self.monk_shi_stacks = 0
         self.monk_shi_timer = MONK_SHI_INTERVAL
+        self.design_spring_guard_timer = 0.0
         self.giant_arms_lost = 0
         self.giant_enraged = False
         self.giant_laser_angle = 0.0
@@ -6405,6 +6406,9 @@ class Character:
         # 武僧【势】：受到伤害时转化为护盾
         if self.job_name == "Monk":
             self.convert_monk_shi_to_shield()
+        # 涌泉祭司【甘泉涌动】：减伤 30%
+        if getattr(self, "design_spring_guard_timer", 0.0) > 0 and not is_true_damage:
+            damage *= (1.0 - SPRING_SURGE_GUARD_REDUCTION)
         # 冰霜法师被动：物理伤害 -5%，受到灼烧伤害翻倍
         if getattr(self, "job_name", None) == "Frost Mage":
             if not is_true_damage and str(damage_type).startswith("design_physical"):
@@ -7273,6 +7277,28 @@ class Character:
             return
 
         skill_id = self.config["skill_id"]
+        if skill_id == "spring_surge":
+            # 【甘泉涌动】：全队回复 25% 最大生命，并获得 3 秒减伤 30%
+            healed_any = False
+            for unit in game_state.get("characters", []):
+                if not getattr(unit, "alive", False) or unit.owner_id != self.owner_id:
+                    continue
+                amount = unit.max_hp * SPRING_SURGE_HEAL_RATIO
+                if unit.hp < unit.max_hp:
+                    unit.hp = min(unit.max_hp, unit.hp + amount)
+                    healed_any = True
+                try:
+                    unit.design_spring_guard_timer = SPRING_SURGE_GUARD_DURATION
+                except AttributeError:
+                    pass
+            if game_state is not None:
+                try:
+                    spawn_attack_impact(game_state, self.pos, (120, 232, 190), radius=70, thickness=3, burst_count=16)
+                except (NameError, TypeError):
+                    pass
+            if healed_any:
+                self.gain_mp(self.mp_cost * 0.35 if hasattr(self, "mp_cost") else 0.0, "healing")
+            return
         if self.is_design_role():
             if self.silence_timer > 0:
                 return
@@ -8743,6 +8769,8 @@ class Character:
         self.update_weak(dt)
         self.update_freeze_debuff(dt)
         self.update_pyro_bolt(dt, game_state)
+        if self.design_spring_guard_timer > 0:
+            self.design_spring_guard_timer = max(0.0, self.design_spring_guard_timer - dt)
         self.update_monk_shi(dt)
         # 毒师【炼制】：每存活 5 秒 +1 层
         if self.job_name == "Toxicologist" and self.alive:
