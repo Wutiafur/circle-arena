@@ -963,6 +963,26 @@ def draw_shape_icon(surface, shape, color, center, radius, outline=True):
         pygame.draw.circle(surface, BORDER_COLOR, center, round(radius + 2), 2)
 
 
+def _resist_text(coefficient):
+    """把承伤系数转成可读文本。系数 0.88 表示只承受 88% 伤害。"""
+    percent = round(float(coefficient) * 100)
+    if percent > 100:
+        return "承受 %d%%（多受 %d%%）" % (percent, percent - 100)
+    if percent < 100:
+        return "承受 %d%%（减伤 %d%%）" % (percent, 100 - percent)
+    return "承受 100%（无增减）"
+
+
+def _resist_color(coefficient):
+    """减伤为绿、中性为白、增伤为红。"""
+    value = float(coefficient)
+    if value < 0.995:
+        return (150, 224, 168)
+    if value > 1.005:
+        return (238, 150, 150)
+    return (196, 208, 224)
+
+
 def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, stats=None):
     detail_viewport = pygame.Rect(detail_panel.left + 12, detail_panel.top + 12, detail_panel.width - 24, detail_panel.height - 24)
     content_width = detail_viewport.width
@@ -1010,8 +1030,12 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
         details.append((label, value))
     details += [
         (i18n.t("pokedex.stat.attack_range"), str(int(data["attack_range"]))),
-        (i18n.t("pokedex.stat.physical_resistance"), f"{data['physical_resistance'] * 100:.0f}%"),
-        (i18n.t("pokedex.stat.spell_resistance"), f"{data['spell_resistance'] * 100:.0f}%"),
+        (i18n.t("pokedex.stat.physical_resistance"), _resist_text(data["physical_resistance"]), _resist_color(data["physical_resistance"])),
+        (i18n.t("pokedex.stat.spell_resistance"), _resist_text(data["spell_resistance"]),
+         _resist_color(data["spell_resistance"])),
+        ("挡伤效率", "物理可挡 %.0f%% / 法术可挡 %.0f%%"
+         % (max(0.0, 1.0 - data["physical_resistance"]) * 100,
+            max(0.0, 1.0 - data["spell_resistance"]) * 100)),
         (i18n.t("pokedex.stat.hp_regen"), f"{data['hp_regen']:g} " + i18n.t("unit.hp_per_sec")),
         (i18n.t("pokedex.stat.mp_charge"), data["display_mp_charge_style"]),
         (i18n.t("pokedex.skill"), data["display_skill_name"]),
@@ -1081,9 +1105,12 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
                 fy += desc_spacing
 
     y = stats_start_y
-    for label, value in details:
+    for row in details:
+        label = row[0]
+        value = row[1]
+        value_color = row[2] if len(row) > 2 else (196, 208, 224)
         label_surface = subtitle_font.render(f"{label}:", True, TEXT_COLOR)
-        value_surface = body_font.render(value, True, (196, 208, 224))
+        value_surface = body_font.render(value, True, value_color)
         content_surface.blit(label_surface, (text_x, y))
         content_surface.blit(value_surface, (value_x, y + 2))
         y += stat_spacing
