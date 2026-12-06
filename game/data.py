@@ -4172,10 +4172,15 @@ for _job_en, (_en_name, _en_desc) in _ROLE_DESC_EN.items():
 
 # ===== 潮汐妖灵外观 =====
 def _apply_tide_sprite_appearance():
+    """潮汐妖灵外观：同时写入 JOB_DEFS（战斗）与 CHARACTER_DATA（图鉴）。"""
     cfg = JOB_DEFS.get(TIDE_SPRITE_JOB_NAME)
     if cfg is not None:
         cfg["shape"] = "tide_droplet"
         cfg["color"] = TIDE_COLOR
+    entry = CHARACTER_DATA.get(TIDE_SPRITE_JOB_NAME)
+    if entry is not None:
+        entry["shape"] = "tide_droplet"
+        entry["color"] = TIDE_COLOR
 
 
 _apply_tide_sprite_appearance()
