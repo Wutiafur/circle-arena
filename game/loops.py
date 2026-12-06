@@ -1327,6 +1327,9 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
 
     gs = create_game_state(2, timed_weapon_orb_drops_enabled=False)
     gs["timed_weapon_orb_drops_enabled"] = False
+    # 闯关模式不触发任何超时/终局效果（不缩圈、不强化、不蚀血）
+    gs["duel_overtime_mode"] = None
+    gs["overtime_disable_shrink"] = True
     characters = _build_campaign_party(state, revived_indices, player_positions)
     power_scale = campaign.stage_power_scale(stage_index)
     for index, job in enumerate(enemy_jobs):
