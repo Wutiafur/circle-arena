@@ -687,6 +687,8 @@ class Character:
         self.campaign_undying = 0
         self.campaign_reflect = 0.0
         self.campaign_start_mp_full = False
+        # 【虚弱】：攻击力与攻速降低，不可叠加
+        self.design_weak_timer = 0.0
         # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
@@ -1305,6 +1307,9 @@ class Character:
         # 闯关【破军】：普攻额外 +10% 伤害
         if getattr(self, "campaign_basic_bonus", 0.0) > 0:
             damage *= (1.0 + self.campaign_basic_bonus)
+        # 【虚弱】：攻击力降低 50%
+        if getattr(self, "design_weak_timer", 0.0) > 0:
+            damage *= ASSASSIN_WEAK_DAMAGE_MULT
         if self.is_dragon():
             form_damage = DRAGON_THUNDER_DAMAGE if self.design_dragon_form == "thunder" else DRAGON_WOOD_DAMAGE
             damage = form_damage * self.damage_multiplier
@@ -1836,6 +1841,13 @@ class Character:
         return self._get_basic_attack_cooldown_impl()
 
     def _get_basic_attack_cooldown_impl(self):
+        _cooldown = self._get_basic_attack_cooldown_core()
+        # 【虚弱】：攻速降低 20%（间隔 ×1.25）
+        if getattr(self, "design_weak_timer", 0.0) > 0:
+            _cooldown *= ASSASSIN_WEAK_INTERVAL_MULT
+        return _cooldown
+
+    def _get_basic_attack_cooldown_core(self):
         # 164 罪业术士：癫狂攻速 +100%，最后癫狂 +150%
         if self.is_hex_warlock() and self.hex_frenzied():
             base = self.base_attack_interval * self.get_attack_interval_multiplier()
@@ -4303,6 +4315,17 @@ class Character:
         self.design_cold_stacks = min(TRIAD_COLD_MAX, int(self.design_cold_stacks) + max(1, int(stacks)))
         self.design_cold_timer = TRIAD_COLD_DURATION
         self.apply_slow(self.design_cold_stacks * TRIAD_COLD_SLOW_PER, 1.2)
+
+    def apply_weak(self, duration=None):
+        """【虚弱】：攻击力 -50%、攻击速度 -20%，持续期间刷新但不叠加。"""
+        if not self.alive:
+            return
+        duration = ASSASSIN_WEAK_DURATION if duration is None else duration
+        self.design_weak_timer = max(self.design_weak_timer, float(duration))
+
+    def update_weak(self, dt):
+        if self.design_weak_timer > 0:
+            self.design_weak_timer = max(0.0, self.design_weak_timer - dt)
 
     def triad_cold_reduction(self):
         if self.design_cold_stacks <= 0:
@@ -7059,28 +7082,31 @@ class Character:
             self.mage_arcane_stacks = 0
             self.mage_burn_timer = max(self.mage_burn_timer, MAGE_SELF_DOT_DURATION)
         elif skill_id == "assassin_blink":
-            self.assassin_bonus_recast_available = True
-
-            def blink_once():
-                target = select_lowest_hp_enemy(self, game_state["characters"])
-                if target is None:
-                    return False
-                offset = target.pos - self.pos
-                direction = offset.normalize() if offset.length_squared() > 0 else random_unit_vector()
-                destination = target.pos - direction * (target.radius + self.radius + 4)
+            # 刺客【背刺连斩】：闪到目标朝向的反方向（背后），
+            # 造成 3 次（15 + 60% 攻击力）物理伤害，并施加 3 秒虚弱
+            target = select_lowest_hp_enemy(self, game_state["characters"])
+            if target is not None:
+                # 目标朝向：优先用其移动方向，静止时退化为"刺客所在方向"
+                facing = getattr(target, "vel", None)
+                if facing is None or facing.length_squared() <= 1.0:
+                    facing = self.pos - target.pos
+                if facing.length_squared() <= 1.0:
+                    facing = random_unit_vector()
+                facing = facing.normalize()
+                # 朝向的反方向 = 背后
+                destination = target.pos - facing * (target.radius + self.radius + 4)
                 self.pos.x = clamp(destination.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
                 self.pos.y = clamp(destination.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
                 self.update_rect()
-                backstab_damage = self.get_current_basic_damage() * 2.5
-                if target.hp <= target.max_hp * 0.4:
-                    backstab_damage *= 1.5
-                target.take_damage(backstab_damage, source=self, damage_type="assassin_blink", game_state=game_state)
+                per_hit = ASSASSIN_DAMAGE_BASE + self.get_current_basic_damage() * ASSASSIN_ATTACK_RATIO
+                for _hit_index in range(ASSASSIN_HITS):
+                    if not target.alive:
+                        break
+                    target.take_damage(per_hit, source=self, damage_type="assassin_blink", game_state=game_state)
+                    spawn_attack_impact(game_state, target.pos, (226, 96, 120), radius=16, thickness=2, burst_count=6)
+                if target.alive:
+                    target.apply_weak(ASSASSIN_WEAK_DURATION)
                 self.assassin_haste_timer = 1.0
-                return not target.alive
-
-            if blink_once() and self.assassin_bonus_recast_available:
-                self.assassin_bonus_recast_available = False
-                blink_once()
         elif skill_id == "berserker_spin":
             self.berserker_spin_timer = BERSERKER_SPIN_DURATION
             self.berserker_tick_accumulator = 0.0
@@ -8357,6 +8383,7 @@ class Character:
         self.update_cover(dt, game_state)
         self.update_hex_warlock(dt, game_state)
         self.update_campaign_effects(dt, game_state)
+        self.update_weak(dt)
         self.update_campaign_boss(dt, game_state)
         self.update_triad(dt)
         if self.design_cast_retry_cooldown > 0:
@@ -9498,6 +9525,8 @@ class Character:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:
             entries.append(("vulnerable", 1))
+        if getattr(self, "design_weak_timer", 0.0) > 0:
+            entries.append(("weak", 1))
         if getattr(self, "design_scatter_break_timer", 0.0) > 0:
             entries.append(("scatterbreak", 1))
         if getattr(self, "design_rampart_imbalance_timer", 0.0) > 0:

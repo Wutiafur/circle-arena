@@ -3971,6 +3971,7 @@ STATUS_ICON_DEFS = {
     "snowmark": ("snow", (226, 240, 255), "霜标", "满 3 层立即冰冻目标 3 秒"),
     "pinhole": ("pinhole", (206, 240, 244), "针孔", "每层使目标受到的所有伤害 +4%，上限 5 层"),
     "vulnerable": ("ring", (255, 150, 150), "脆弱", "受到的所有伤害 +25%"),
+    "weak": ("slash", (196, 160, 240), "虚弱", "攻击力降低 50%、攻击速度降低 20%，不可叠加"),
     "scatterbreak": ("crack", (150, 166, 190), "碎甲", "被单次霰弹多枚命中后受到伤害提升，上限 +20%"),
     "coffin": ("hex", (168, 216, 255), "冰棺", "冻结期间无法被治疗，且受到的法术伤害 +40%"),
     "imbalance": ("crack", (212, 132, 84), "失衡", "移速 -15%"),
@@ -4578,6 +4579,14 @@ BLOOD_FUSED_SHATTER_RATIO = 0.80
 BLOOD_ALLY_SHATTER_RATIO = 0.10
 BLOOD_SLASH_HITS = 3
 BLOOD_SLASH_ATTACK_RATIO = 1.72
+# 刺客【背刺连斩】：闪到目标背后，造成 3 次（15 + 60% 攻击）物理伤害，并施加 3 秒虚弱
+ASSASSIN_DAMAGE_BASE = 15.0
+ASSASSIN_ATTACK_RATIO = 0.60
+ASSASSIN_HITS = 3
+ASSASSIN_WEAK_DURATION = 3.0
+ASSASSIN_WEAK_DAMAGE_MULT = 0.50
+ASSASSIN_WEAK_INTERVAL_MULT = 1.25
+
 BLOOD_ESSENCE_COLOR = (150, 28, 44)
 BLOODARTIST_COLOR = (170, 50, 70)
 # 133 赤刃血姬：血刃疾袭（普攻叠攻速）/ 噬血本能（普攻吸血）/ 狂血二连（二连击+攻击力+物理闪避）
