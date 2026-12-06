@@ -3739,6 +3739,29 @@ SKILL_ID_DAMAGE_ROWS = {
     "bladestorm_dash": [("斩击伤害", "攻击力 × {SWORDMASTER_SLASH_DAMAGE_MULTIPLIER:g}")],
 }
 
+# 设计文档（sheding/charactor.md）中标注的技能伤害数值，作为最后兜底
+MD_SKILL_DAMAGE = {
+"DesignRole128_lightweaver": [10.0],
+    "DesignRole129_hammerman": [18.0],
+    "DesignRole130_builder": [16.0],
+    "DesignRole131_bastion": [14.0],
+    "DesignRole134_dawn_acolyte": [20.0, 200.0],
+    "DesignRole135_ripple_miko": [18.0, 200.0],
+    "DesignRole136_blood_colossus": [14.0, 50.0],
+    "DesignRole138_volley_ranger": [18.0],
+    "DesignRole139_aether_savant": [22.0],
+    "DesignRole140_conduit": [18.0],
+    "DesignRole141_mana_jurist": [15.0],
+    "DesignRole144_skyweaver": [20.0],
+    "DesignRole145_riftblade": [26.0, 40.0],
+    "DesignRole146_oathwarden": [22.0, 60.0],
+    "DesignRole147_hymnweaver": [14.0, 350.0, 30.0],
+    "DesignRole148_twinshade": [21.0],
+    "DesignRole149_resonance_chanter": [12.0],
+    "DesignRole150_arcweaver": [14.0],
+    "DesignRole151_star_piercer": [18.0],
+}
+
 def get_skill_damage_rows(job_name):
     """返回该角色技能的 (标签, 数值/公式) 列表；无法确定时返回空列表。"""
     token = DESIGN_ROLE_METADATA.get(job_name, {}).get("skill_token")
@@ -3763,6 +3786,11 @@ def get_skill_damage_rows(job_name):
             except (KeyError, IndexError, ValueError):
                 resolved.append((label, template))
         return resolved
+    md_values = MD_SKILL_DAMAGE.get(job_name)
+    if md_values:
+        first = md_values[0]
+        extra = " 等 %d 处" % len(md_values) if len(md_values) > 1 else ""
+        return [("设计文档标注伤害", "%g%s" % (first, extra))]
     auto_value = AUTO_TOKEN_DAMAGE.get(token) if token else None
     if auto_value is not None:
         return [("技能首段伤害", "%g" % auto_value)]
