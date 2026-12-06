@@ -451,6 +451,15 @@ TIME_WALKER_SNAPSHOT_INTERVAL = 0.2
 MONK_WAVE_DAMAGE = 80.0
 
 # 武僧【势】：每 5 秒 +1 层（上限 5）；受伤时转化为护盾
+# 巨型 BOSS「三部件」：头部不可移动，周期性射出旋转激光
+GIANT_HEAD_JOB_NAME = "CampaignBoss_GiantHead"
+GIANT_ARM_JOBS = ["CampaignBoss_GiantArmLeft", "CampaignBoss_GiantArmRight"]
+GIANT_LASER_WIDTH = 100.0
+GIANT_LASER_ANGULAR_SPEED = 5.0
+GIANT_LASER_DURATION = 3.0
+GIANT_LASER_COOLDOWN = 8.0
+GIANT_LASER_DAMAGE = 45.0
+
 MONK_SHI_INTERVAL = 5.0
 MONK_SHI_MAX = 5
 MONK_SHI_SHIELD_HP_RATIO = 0.02
@@ -1879,6 +1888,30 @@ JOB_DEFS.update(
             "attack_damage": 22, "attack_range": 280, "attack_interval": 1.2,
             "use_design_attack_speed": True, "projectile_speed": 420.0,
             "move_speed": 92.0, "skill_id": "none", "hidden": True,
+        },
+        "CampaignBoss_GiantHead": {
+            "shape": "square", "color": (196, 150, 96), "radius_scale": 2.6,
+            "max_hp": 12000, "mp_mode": "passive", "mp_rate": 0.0,
+            "attack_type": "ranged", "attack_damage": 26, "attack_range": 300,
+            "attack_interval": 1.6, "use_design_attack_speed": True,
+            "projectile_speed": 420.0, "move_speed": 0.0,
+            "skill_id": "none", "hidden": True,
+        },
+        "CampaignBoss_GiantArmLeft": {
+            "shape": "twin_blade", "color": (176, 128, 78), "radius_scale": 1.5,
+            "max_hp": 4200, "mp_mode": "passive", "mp_rate": 0.0,
+            "attack_type": "melee", "attack_damage": 34, "attack_range": 56,
+            "attack_interval": 1.0, "use_design_attack_speed": True,
+            "projectile_speed": 320.0, "move_speed": 135.0,
+            "skill_id": "none", "hidden": True,
+        },
+        "CampaignBoss_GiantArmRight": {
+            "shape": "holy_fist", "color": (196, 140, 84), "radius_scale": 1.5,
+            "max_hp": 4200, "mp_mode": "passive", "mp_rate": 0.0,
+            "attack_type": "melee", "attack_damage": 34, "attack_range": 56,
+            "attack_interval": 1.0, "use_design_attack_speed": True,
+            "projectile_speed": 320.0, "move_speed": 135.0,
+            "skill_id": "none", "hidden": True,
         },
         "CampaignBoss_ShadowStalker": {
             "radius_scale": 2.0,
@@ -4601,6 +4634,7 @@ CAMPAIGN_UNIT_KEYS = [
     "CampaignMinion_Tank", "CampaignMinion_HeavyTank",
     "CampaignBoss_BloodGladiator", "CampaignBoss_VoidWeaver", "CampaignBoss_MagmaColossus",
     "CampaignBoss_DeathBishop", "CampaignBoss_ShadowStalker",
+    "CampaignBoss_GiantHead", "CampaignBoss_GiantArmLeft", "CampaignBoss_GiantArmRight",
 ]
 CAMPAIGN_SUMMON_POOL = ["CampaignMinion_Assassin", "CampaignMinion_Warrior", "CampaignMinion_Archer"]
 
@@ -4615,6 +4649,9 @@ CAMPAIGN_UNIT_DATA = {
     "CampaignBoss_MagmaColossus": ("Magma Colossus", "熔岩爆发", "BOSS：周期性对周身造成范围伤害，且受到伤害降低。"),
     "CampaignBoss_DeathBishop": ("Death Bishop", "亡语召唤", "BOSS：周期性召唤骷髅小兵，残血时进入祈祷状态加速召唤并持续回复。"),
     "CampaignBoss_ShadowStalker": ("Shadow Stalker", "影袭", "BOSS：周期性瞬移到血量最低的敌人身旁发动双倍突袭。"),
+    "CampaignBoss_GiantHead": ("Giant Head", "旋转激光", "BOSS：不可移动，周期性射出宽 100 的无限长激光并以角速度 5 旋转。"),
+    "CampaignBoss_GiantArmLeft": ("Giant Arm", "重击", "BOSS 部件：可移动的手臂，近身重击。"),
+    "CampaignBoss_GiantArmRight": ("Giant Arm", "重击", "BOSS 部件：可移动的手臂，近身重击。"),
 }
 for _unit_key in CAMPAIGN_UNIT_KEYS:
     _unit_cfg = JOB_DEFS[_unit_key]

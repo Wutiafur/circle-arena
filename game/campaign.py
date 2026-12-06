@@ -301,8 +301,10 @@ MINION_POOL = [
 ]
 BOSS_POOL = [
     "CampaignBoss_BloodGladiator", "CampaignBoss_VoidWeaver", "CampaignBoss_MagmaColossus",
-    "CampaignBoss_DeathBishop", "CampaignBoss_ShadowStalker",
+    "CampaignBoss_DeathBishop", "CampaignBoss_ShadowStalker", "CampaignBoss_GiantHead",
 ]
+# 三部件 BOSS：头部 + 双臂一起出场
+GIANT_PARTS = ["CampaignBoss_GiantHead", "CampaignBoss_GiantArmLeft", "CampaignBoss_GiantArmRight"]
 # 第 5 / 10 / 15 / 20 关为 BOSS 关（10 与 20 为大 BOSS）
 # 每层最后一关的 BOSS（第 20 关为最终双 BOSS）
 BOSS_STAGES = {
@@ -465,9 +467,12 @@ def build_stage_enemies(stage_index, rng=None, boss_plan=None):
     if stage_index in BOSS_STAGES:
         layer = layer_of(stage_index)
         if plan and layer - 1 < len(plan):
-            picks.append(plan[layer - 1])
+            chosen_boss = plan[layer - 1]
         else:
-            picks.append(BOSS_STAGES[stage_index][0])
+            chosen_boss = BOSS_STAGES[stage_index][0]
+        if chosen_boss == "CampaignBoss_GiantHead":
+            return list(GIANT_PARTS)
+        picks.append(chosen_boss)
     if heroes > 0 and not picks:
         pool = CAMPAIGN_POOL_WEAK if stage_index <= 7 else (
             CAMPAIGN_POOL_MID if stage_index <= 12 else CAMPAIGN_POOL_STRONG

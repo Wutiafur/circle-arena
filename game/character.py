@@ -4601,6 +4601,39 @@ class Character:
                         unit.pos += offset.normalize() * min(90.0, offset.length() * 0.35)
                         unit.update_rect()
                         unit.apply_slow(0.35, 2.0)
+        elif name == "CampaignBoss_GiantHead":
+            # 不可移动；周期性射出宽 100 的无限长激光，以角速度 5 旋转
+            self.giant_laser_angle = float(getattr(self, "giant_laser_angle", 0.0))
+            if self.boss_timer >= GIANT_LASER_COOLDOWN and not getattr(self, "_giant_firing", False):
+                self.boss_timer = 0.0
+                self._giant_firing = True
+                self.giant_laser_timer = GIANT_LASER_DURATION
+            if getattr(self, "_giant_firing", False):
+                self.giant_laser_timer = max(0.0, self.giant_laser_timer - dt)
+                self.giant_laser_angle += GIANT_LASER_ANGULAR_SPEED * dt
+                import math as _math
+                direction = pygame.Vector2(_math.cos(self.giant_laser_angle), _math.sin(self.giant_laser_angle))
+                for unit in game_state.get("characters", []):
+                    if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
+                        continue
+                    offset = unit.pos - self.pos
+                    projection = offset.dot(direction)
+                    if projection <= 0:
+                        continue
+                    perpendicular = abs(offset.x * direction.y - offset.y * direction.x)
+                    if perpendicular <= GIANT_LASER_WIDTH * 0.5 + getattr(unit, "radius", 0.0):
+                        unit.take_damage(
+                            GIANT_LASER_DAMAGE * dt, source=self,
+                            damage_type="design_spell_giant_laser", game_state=game_state,
+                        )
+                if game_state is not None:
+                    beam_end = self.pos + direction * 2000.0
+                    try:
+                        game_state["beam_events"].append(BeamEvent(self.pos, beam_end, (255, 180, 90)))
+                    except (NameError, KeyError, AttributeError):
+                        pass
+                if self.giant_laser_timer <= 0:
+                    self._giant_firing = False
         elif name == "CampaignBoss_DeathBishop":
             # 残血祈祷：每秒回复 2% 最大生命，召唤间隔减半
             low_hp = self.hp < self.max_hp * 0.5
