@@ -736,7 +736,7 @@ def draw_campaign_result(screen, title_font, subtitle_font, body_font, button_fo
     screen.blit(back_text, back_text.get_rect(center=back_rect.center))
 
 
-def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll, team_limit=2):
+def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll, team_limit=2, scroll_dragging=False):
     """闯关模式队伍选择：单列可滚动列表，点击切换，最多 3 人。"""
     from game import campaign as campaign_mod
 
@@ -773,6 +773,20 @@ def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_fo
             mark = body_font.render("已选", True, (150, 230, 170))
             screen.blit(mark, (row_rect.right - 52, row_rect.centery - mark.get_height() // 2))
     screen.set_clip(previous_clip)
+
+    # 滚动条：轨道 + 滑块
+    total_rows = len(ordered_names)
+    visible_rows = panel.height // row_h
+    max_scroll = max(0, total_rows - visible_rows)
+    if max_scroll > 0:
+        bar_x = panel.right - 10
+        track = pygame.Rect(bar_x, panel.top + 6, 8, panel.height - 12)
+        pygame.draw.rect(screen, (30, 38, 48), track, border_radius=4)
+        thumb_h = max(28, round(track.height * visible_rows / max(1, total_rows)))
+        ratio = scroll / max_scroll
+        thumb = pygame.Rect(track.left, track.top + round((track.height - thumb_h) * ratio), 8, thumb_h)
+        thumb_color = (110, 170, 220) if scroll_dragging else (96, 132, 168)
+        pygame.draw.rect(screen, thumb_color, thumb, border_radius=4)
 
     # 已选队伍
     team_panel = pygame.Rect(652, 110, 192, 340)

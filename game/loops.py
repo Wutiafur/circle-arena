@@ -572,6 +572,7 @@ def campaign_select_loop(screen, clock, title_font, subtitle_font, body_font, bu
     panel = pygame.Rect(36, 110, 600, 560)
     visible = panel.height // row_h
     max_scroll = max(0, len(ordered_names) - visible)
+    dragging_scrollbar = False
 
     while True:
         for event in pygame.event.get():
@@ -584,6 +585,30 @@ def campaign_select_loop(screen, clock, title_font, subtitle_font, body_font, bu
                 continue
             if event.type == pygame.MOUSEWHEEL:
                 scroll = max(0, min(max_scroll, scroll - event.y))
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                bar_x = panel.right - 10
+                track = pygame.Rect(bar_x, panel.top + 6, 8, panel.height - 12)
+                thumb_h = max(28, round(track.height * visible / max(1, len(ordered_names))))
+                ratio = (scroll / max_scroll) if max_scroll > 0 else 0
+                thumb = pygame.Rect(track.left, track.top + round((track.height - thumb_h) * ratio), 8, thumb_h)
+                if thumb.collidepoint(event.pos) or track.collidepoint(event.pos):
+                    dragging_scrollbar = True
+                    offset = event.pos[1] - thumb.top
+                    if offset < 0 or offset > thumb_h:
+                        offset = thumb_h // 2
+                    dragging_scrollbar_offset = offset
+                    continue
+            if event.type == pygame.MOUSEMOTION and dragging_scrollbar:
+                bar_x = panel.right - 10
+                track = pygame.Rect(bar_x, panel.top + 6, 8, panel.height - 12)
+                thumb_h = max(28, round(track.height * visible / max(1, len(ordered_names))))
+                span = max(1, track.height - thumb_h)
+                new_top = event.pos[1] - dragging_scrollbar_offset - track.top
+                ratio = max(0.0, min(1.0, new_top / span))
+                scroll = round(ratio * max_scroll)
+                continue
+            if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                dragging_scrollbar = False
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 mapped_pos = event.pos
                 if pygame.Rect(244, 790, 312, 40).collidepoint(mapped_pos):
@@ -603,7 +628,7 @@ def campaign_select_loop(screen, clock, title_font, subtitle_font, body_font, bu
                             selected.append(name)
                         break
 
-        draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll, campaign.CAMPAIGN_TEAM_START)
+        draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll, campaign.CAMPAIGN_TEAM_START, dragging_scrollbar)
         pygame.display.flip()
         clock.tick(FPS)
 
