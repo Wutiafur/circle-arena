@@ -3665,8 +3665,44 @@ DAMAGE_FORMULA_LINES = [
 ]
 
 
+# 技能数值模板：key 为角色 skill_token，值中 {常量名} 会在运行时替换为真实常量值
+TOKEN_DAMAGE_ROWS = {
+    "rites_burst": [("爆发伤害", "{RESURGENT_BURST_DAMAGE:g}（真实伤害）"),
+                    ("作用半径", "{RESURGENT_BURST_RADIUS:g}")],
+    "accel_verdict": [("裁决落空伤害", "{VERDICT_FALLBACK_DAMAGE:g}"),
+                      ("加速持续", "{VERDICT_HASTE_DURATION:g} 秒")],
+    "charge_dash": [("冲锋伤害", "30（固定）")],
+    "plague_mark": [("瘟疫伤害", "{PLAGUE_SKILL_DAMAGE:g}（法术）"),
+                    ("扩散半径", "{PLAGUE_SPREAD_RADIUS:g}")],
+    "flame_wheel": [("火轮伤害", "{FLAME_WHEEL_DAMAGE:g}（法术）")],
+    "rift_slash": [("裂隙伤害", "{RIFT_DASH_DAMAGE:g}（法术）")],
+    "dragon_sweep": [("横扫伤害", "{DRAGON_SWEEP_DAMAGE:g}")],
+    "susanoo_ominous_raijin": [("雷击伤害", "{SUSANOO_BOLT_DAMAGE:g}"),
+                               ("伏击爆炸", "{SUSANOO_PROWL_EXPLODE_DAMAGE:g}")],
+    "xuanwu_bulwark": [("减伤加成", "{XUANWU_BULWARK_DAMAGE_REDUCTION:.0%}")],
+    "hero_triple": [("三连击伤害", "35 + 自身最大生命 × 15%（每段）")],
+    "blood_ritual": [("处决条件", "目标生命低于 20% 时直接斩杀")],
+    "mind_steal": [("伤害来源", "窃取目标当前攻击力，按其 100% 结算")],
+    "ghost_fear": [("机制", "范围恐吓并造成法术伤害")],
+    "ironvow_taunt": [("嘲讽半径", "{IRONVOW_TAUNT_RADIUS:g}"),
+                      ("持续", "{IRONVOW_TAUNT_DURATION:g} 秒")],
+    "crimson_frenzy": [("癫狂持续", "{CRIMSON_FRENZY_DURATION:g} 秒"),
+                       ("癫狂攻击加成", "{CRIMSON_FRENZY_ATTACK_BONUS:.0%}")],
+}
+
 def get_skill_damage_rows(job_name):
     """返回该角色技能的 (标签, 数值/公式) 列表；无法确定时返回空列表。"""
+    token = DESIGN_ROLE_METADATA.get(job_name, {}).get("skill_token")
+    spec = TOKEN_DAMAGE_ROWS.get(token) if token else None
+    if spec:
+        namespace = globals()
+        resolved = []
+        for label, template in spec:
+            try:
+                resolved.append((label, template.format(**namespace)))
+            except (KeyError, IndexError, ValueError):
+                resolved.append((label, template))
+        return resolved
     rows = []
     if job_name == COVER_JOB_NAME:
         rows.append(("追击单次伤害", f"攻击力 × {COVER_CHASE_RATIO:.0%}"))
