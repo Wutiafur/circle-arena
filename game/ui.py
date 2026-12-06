@@ -13,6 +13,26 @@ from game.engine import *
 from game import i18n
 from game import runtime
 
+_MENU_LABEL_FONT = None
+_MENU_COUNT_FONT = None
+
+
+def get_menu_label_font():
+    """主菜单所有按钮统一使用 20px 加粗字体。"""
+    global _MENU_LABEL_FONT
+    if _MENU_LABEL_FONT is None:
+        _MENU_LABEL_FONT = create_ui_font(20, bold=True)
+    return _MENU_LABEL_FONT
+
+
+def get_menu_count_font():
+    """参赛人数使用 26px 加粗字体。"""
+    global _MENU_COUNT_FONT
+    if _MENU_COUNT_FONT is None:
+        _MENU_COUNT_FONT = create_ui_font(26, bold=True)
+    return _MENU_COUNT_FONT
+
+
 def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hover_name, disable_timed_weapon_drops, disabled_count=0):
     screen.fill(BACKGROUND_COLOR)
 
@@ -45,14 +65,21 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     panel_rect = pygame.Rect(174, 176, 452, 290)
     decrement_rect = pygame.Rect(232, 258, 60, 60)
     increment_rect = pygame.Rect(508, 258, 60, 60)
-    start_rect = pygame.Rect(244, 476, 312, 68)
-    pokedex_rect = pygame.Rect(244, 556, 150, 50)
-    duel_rect = pygame.Rect(402, 556, 150, 50)
-    effects_rect = pygame.Rect(244, 614, 150, 50)
-    ban_rect = pygame.Rect(402, 614, 150, 50)
-    campaign_rect = pygame.Rect(244, 726, 312, 46)
-    faction_rect = pygame.Rect(244, 672, 150, 46)
-    win_rate_rect = pygame.Rect(402, 672, 150, 46)
+    grid_left, col_w, row_h, row_gap = 254, 170, 46, 8
+    col1 = grid_left
+    col2 = grid_left + col_w + 12
+    start_rect = pygame.Rect(grid_left, 470, col_w * 2 + 12, 60)
+    row1 = 542
+    row2 = row1 + row_h + row_gap
+    row3 = row2 + row_h + row_gap
+    row4 = row3 + row_h + row_gap
+    pokedex_rect = pygame.Rect(col1, row1, col_w, row_h)
+    duel_rect = pygame.Rect(col2, row1, col_w, row_h)
+    effects_rect = pygame.Rect(col1, row2, col_w, row_h)
+    ban_rect = pygame.Rect(col2, row2, col_w, row_h)
+    campaign_rect = pygame.Rect(grid_left, row4, col_w * 2 + 12, row_h)
+    faction_rect = pygame.Rect(col1, row3, col_w, row_h)
+    win_rate_rect = pygame.Rect(col2, row3, col_w, row_h)
     settings_rect = pygame.Rect(558, 352, 118, 34)
     language_rect = pygame.Rect(SCREEN_WIDTH - 116, 24, 96, 34)
     weapon_drops_rect = pygame.Rect(244, 356, 300, 28)
@@ -60,7 +87,7 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
 
     draw_panel(screen, panel_rect, MENU_PANEL, accent_color=(90, 122, 176), radius=18)
 
-    label = button_font.render(i18n.t("menu.player_count", player_count), True, TEXT_COLOR)
+    label = get_menu_count_font().render(i18n.t("menu.player_count", player_count), True, TEXT_COLOR)
     label_rect = label.get_rect(center=(SCREEN_WIDTH // 2, 238))
     screen.blit(label, label_rect)
 
@@ -94,13 +121,13 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     language_text = subtitle_font.render(i18n.t("menu.language"), True, (255, 214, 120))
     screen.blit(language_text, language_text.get_rect(center=language_rect.center))
     draw_panel(screen, campaign_rect, campaign_color, radius=12, shadow_offset=(2, 3))
-    campaign_text = subtitle_font.render("闯关模式", True, (255, 214, 120))
+    campaign_text = get_menu_label_font().render("闯关模式", True, (255, 214, 120))
     screen.blit(campaign_text, campaign_text.get_rect(center=(campaign_rect.centerx + 8, campaign_rect.centery)))
     draw_panel(screen, faction_rect, faction_color, radius=12, shadow_offset=(2, 3))
     draw_panel(screen, win_rate_rect, win_rate_color, radius=12, shadow_offset=(2, 3))
 
     # 开始按钮 ▶ 图标 + 文案
-    start_text = button_font.render(i18n.t("menu.start"), True, TEXT_COLOR)
+    start_text = get_menu_label_font().render(i18n.t("menu.start"), True, TEXT_COLOR)
     tri = [(start_rect.left + 24, start_rect.centery - 9), (start_rect.left + 24, start_rect.centery + 9), (start_rect.left + 36, start_rect.centery)]
     pygame.draw.polygon(screen, (255, 214, 120), tri)
     screen.blit(start_text, start_text.get_rect(center=(start_rect.centerx + 6, start_rect.centery)))
@@ -119,12 +146,12 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
 
     minus_text = title_font.render("-", True, TEXT_COLOR)
     plus_text = title_font.render("+", True, TEXT_COLOR)
-    pokedex_text = button_font.render(i18n.t("menu.pokedex"), True, TEXT_COLOR)
-    duel_text = subtitle_font.render(i18n.t("menu.duel"), True, TEXT_COLOR)
-    effects_text = subtitle_font.render(i18n.t("menu.effects"), True, TEXT_COLOR)
-    ban_text = subtitle_font.render(i18n.t("menu.ban", disabled_count, 3), True, TEXT_COLOR)
-    faction_text = subtitle_font.render(i18n.t("menu.faction"), True, TEXT_COLOR)
-    win_rate_text = subtitle_font.render(i18n.t("menu.win_rate"), True, TEXT_COLOR)
+    pokedex_text = get_menu_label_font().render(i18n.t("menu.pokedex"), True, TEXT_COLOR)
+    duel_text = get_menu_label_font().render(i18n.t("menu.duel"), True, TEXT_COLOR)
+    effects_text = get_menu_label_font().render(i18n.t("menu.effects"), True, TEXT_COLOR)
+    ban_text = get_menu_label_font().render("禁用 %d/3" % disabled_count, True, TEXT_COLOR)
+    faction_text = get_menu_label_font().render(i18n.t("menu.faction"), True, TEXT_COLOR)
+    win_rate_text = get_menu_label_font().render(i18n.t("menu.win_rate"), True, TEXT_COLOR)
     screen.blit(minus_text, minus_text.get_rect(center=decrement_rect.center))
     screen.blit(plus_text, plus_text.get_rect(center=increment_rect.center))
     screen.blit(pokedex_text, pokedex_text.get_rect(center=(pokedex_rect.centerx + 8, pokedex_rect.centery)))
@@ -179,17 +206,17 @@ def get_menu_button_rects():
     return {
         "minus": pygame.Rect(232, 258, 60, 60),
         "plus": pygame.Rect(508, 258, 60, 60),
-        "start": pygame.Rect(244, 476, 312, 68),
-        "pokedex": pygame.Rect(244, 556, 150, 50),
-        "duel": pygame.Rect(402, 556, 150, 50),
-        "effects": pygame.Rect(244, 614, 150, 50),
-        "ban": pygame.Rect(402, 614, 150, 50),
-        "faction": pygame.Rect(244, 672, 150, 46),
-        "win_rate": pygame.Rect(402, 672, 150, 46),
+        "start": pygame.Rect(254, 470, 352, 60),
+        "pokedex": pygame.Rect(254, 542, 170, 46),
+        "duel": pygame.Rect(436, 542, 170, 46),
+        "effects": pygame.Rect(254, 596, 170, 46),
+        "faction": pygame.Rect(436, 596, 170, 46),
+        "ban": pygame.Rect(254, 650, 170, 46),
+        "win_rate": pygame.Rect(436, 650, 170, 46),
+        "campaign": pygame.Rect(254, 704, 352, 46),
+        "language": pygame.Rect(SCREEN_WIDTH - 116, 24, 96, 34),
         "settings": pygame.Rect(558, 352, 118, 34),
         "weapon_drops": pygame.Rect(244, 356, 300, 28),
-        "language": pygame.Rect(SCREEN_WIDTH - 116, 24, 96, 34),
-        "campaign": pygame.Rect(244, 726, 312, 46),
     }
 
 
