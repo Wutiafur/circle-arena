@@ -1849,6 +1849,7 @@ JOB_DEFS.update(
             "move_speed": 78.0, "skill_id": "none", "hidden": True,
         },
         "CampaignBoss_BloodGladiator": {
+            "radius_scale": 2.0,
             "shape": "twin_blade", "color": (214, 72, 72), "max_hp": 5200,
             "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
             "attack_damage": 34, "attack_range": 52, "attack_interval": 0.75,
@@ -1856,6 +1857,7 @@ JOB_DEFS.update(
             "move_speed": 125.0, "skill_id": "none", "hidden": True,
         },
         "CampaignBoss_VoidWeaver": {
+            "radius_scale": 2.0,
             "shape": "holy_fist", "color": (140, 96, 200), "max_hp": 4600,
             "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "ranged",
             "attack_damage": 30, "attack_range": 260, "attack_interval": 1.1,
@@ -1863,6 +1865,7 @@ JOB_DEFS.update(
             "move_speed": 108.0, "skill_id": "none", "hidden": True,
         },
         "CampaignBoss_MagmaColossus": {
+            "radius_scale": 2.0,
             "shape": "square", "color": (232, 120, 60), "max_hp": 7000,
             "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
             "attack_damage": 36, "attack_range": 58, "attack_interval": 1.4,
@@ -1870,6 +1873,7 @@ JOB_DEFS.update(
             "move_speed": 72.0, "skill_id": "none", "hidden": True,
         },
         "CampaignBoss_DeathBishop": {
+            "radius_scale": 2.0,
             "shape": "marionette", "color": (156, 176, 216), "max_hp": 5000,
             "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "ranged",
             "attack_damage": 22, "attack_range": 280, "attack_interval": 1.2,
@@ -1877,6 +1881,7 @@ JOB_DEFS.update(
             "move_speed": 92.0, "skill_id": "none", "hidden": True,
         },
         "CampaignBoss_ShadowStalker": {
+            "radius_scale": 2.0,
             "shape": "dagger", "color": (108, 84, 150), "max_hp": 3800,
             "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
             "attack_damage": 30, "attack_range": 46, "attack_interval": 0.6,
@@ -4190,8 +4195,8 @@ STATUS_ICON_DEFS = {
     # key: (形状, 颜色, 名称, 说明)
     "stun": ("circle", (200, 160, 255), "眩晕", "无法移动与攻击，持续期间完全失去行动能力"),
     "freeze": ("hex", (150, 220, 255), "冰冻", "无法行动；部分冰冻系技能会在冰冻期间追加伤害"),
-    "root": ("square", (170, 150, 230), "定身", "无法移动，但仍可正常攻击与释放技能"),
-    "silence": ("cross", (190, 140, 220), "沉默", "无法释放主动技能，普攻不受影响"),
+    "root": ("chain", (186, 148, 96), "定身", "无法移动，但仍可正常攻击与释放技能"),
+    "silence": ("cross", (120, 150, 180), "沉默", "无法释放主动技能，普攻不受影响"),
     "disarm": ("slash", (200, 150, 160), "缴械", "无法进行普攻，技能不受影响"),
     "taunt": ("triangle", (230, 180, 120), "嘲讽", "被强制攻击施加嘲讽的角色"),
     "poison": ("dot", (132, 226, 108), "中毒", "每层每秒造成 15 点真实伤害，每 3 秒衰减 1 层"),

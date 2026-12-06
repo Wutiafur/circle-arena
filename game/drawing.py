@@ -39,6 +39,12 @@ def draw_status_glyph(surface, kind, color, center, size=9):
         rect = pygame.Rect(0, 0, half * 2, half * 2)
         rect.center = c
         pygame.draw.rect(surface, color, rect, max(1, int(size * 0.16)))
+    elif kind == "chain":
+        # 定身：两个相连的锁环
+        link_r = max(2, int(size * 0.26))
+        pygame.draw.circle(surface, color, (c[0] - link_r, c[1]), link_r, max(1, int(size * 0.14)))
+        pygame.draw.circle(surface, color, (c[0] + link_r, c[1]), link_r, max(1, int(size * 0.14)))
+        pygame.draw.line(surface, color, (c[0] - 1, c[1]), (c[0] + 1, c[1]), max(1, int(size * 0.12)))
     elif kind == "cross":
         w = max(1, int(size * 0.18))
         pygame.draw.line(surface, color, (c[0] - half, c[1] - half), (c[0] + half, c[1] + half), w + 1)
