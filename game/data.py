@@ -3726,6 +3726,19 @@ AUTO_TOKEN_DAMAGE = {
     "sword_dash": 30,
 }
 
+# 基础职业技能数值（按 skill_id 匹配，数值取自真实常量）
+SKILL_ID_DAMAGE_ROWS = {
+    "behemoth_stomp": [("践踏伤害", "{BEHEMOTH_STOMP_DAMAGE:g}")],
+    "chain_lightning": [("连锁伤害", "{ELECTRO_CHAIN_DAMAGE:g}（每跳）")],
+    "chaos_law": [("混乱伤害", "240（固定）")],
+    "mage_nova": [("新星伤害", "{MAGE_NOVA_DAMAGE:g}")],
+    "missile_barrage": [("每枚飞弹", "{MECH_MISSILE_DAMAGE:g}")],
+    "qi_wave": [("气波伤害", "{MONK_WAVE_DAMAGE:g}")],
+    "soul_siphon": [("虹吸伤害", "{WARLOCK_BEAM_DAMAGE:g}")],
+    "stone_spikes": [("地刺伤害", "{GEOMANCER_SPIKE_DAMAGE:g}")],
+    "bladestorm_dash": [("斩击伤害", "攻击力 × {SWORDMASTER_SLASH_DAMAGE_MULTIPLIER:g}")],
+}
+
 def get_skill_damage_rows(job_name):
     """返回该角色技能的 (标签, 数值/公式) 列表；无法确定时返回空列表。"""
     token = DESIGN_ROLE_METADATA.get(job_name, {}).get("skill_token")
@@ -3734,6 +3747,17 @@ def get_skill_damage_rows(job_name):
         namespace = globals()
         resolved = []
         for label, template in spec:
+            try:
+                resolved.append((label, template.format(**namespace)))
+            except (KeyError, IndexError, ValueError):
+                resolved.append((label, template))
+        return resolved
+    skill_id = JOB_DEFS.get(job_name, {}).get("skill_id")
+    id_spec = SKILL_ID_DAMAGE_ROWS.get(skill_id) if skill_id else None
+    if id_spec:
+        namespace = globals()
+        resolved = []
+        for label, template in id_spec:
             try:
                 resolved.append((label, template.format(**namespace)))
             except (KeyError, IndexError, ValueError):
