@@ -752,7 +752,7 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                     scene.blit(badge_text, badge_text.get_rect(center=badge.center))
                 if is_boss:
                     # BOSS：逐条列出机制与具体数值
-                    detail_lines = campaign_mod.BOSS_MECHANIC_DETAIL.get(enemy_job, [])
+                    detail_lines = campaign.BOSS_MECHANIC_DETAIL.get(enemy_job, [])
                     if not detail_lines:
                         detail_lines = [data.get("skill_description", "").replace("BOSS：", "")]
                     line_y = row.top + 47
@@ -817,10 +817,10 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                         scene.blit(sub_surface, (mini.left + 26, mini.top + 23))
                     row_y += 48
 
-        title_text = campaign_mod.stage_label(stage_index) + " · 部署站位"
-        if campaign_mod.is_layer_boss_stage(stage_index):
-            title_text = campaign_mod.stage_label(stage_index) + " · 层 BOSS 关"
-        title = title_font.render(title_text, True, (255, 214, 120) if campaign_mod.is_layer_boss_stage(stage_index) else TEXT_COLOR)
+        title_text = campaign.stage_label(stage_index) + " · 部署站位"
+        if campaign.is_layer_boss_stage(stage_index):
+            title_text = campaign.stage_label(stage_index) + " · 层 BOSS 关"
+        title = title_font.render(title_text, True, (255, 214, 120) if campaign.is_layer_boss_stage(stage_index) else TEXT_COLOR)
         scene.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
         hint = subtitle_font.render("拖动我方角色部署到左半场 · 敌方强化 ×%.2f" % (1.0 + 0.07 * max(0, stage_index - 1)), True, (150, 164, 180))
         scene.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 88)))
@@ -1205,13 +1205,13 @@ def _build_campaign_party(state, revived_indices, positions=None):
             pos = pygame.Vector2(ARENA_RECT.left + 110 + slot * 54, ARENA_RECT.bottom - 110 - slot * 54)
         character = Character(job, slot + 1, pos, owner_id=1)
         character.campaign_slot = index
-        campaign_mod.apply_buffs(character, state["buffs"], int(state.get("retry_bonus", 0)), state.get("relics"))
+        campaign.apply_buffs(character, state["buffs"], int(state.get("retry_bonus", 0)), state.get("relics"))
         slot_upgrades = state.get("upgrades") or []
         if index < len(slot_upgrades):
-            campaign_mod.apply_upgrades(character, slot_upgrades[index])
+            campaign.apply_upgrades(character, slot_upgrades[index])
         saved_hp = state["hp"][index]
         if index in revived_indices:
-            character.hp = character.max_hp * campaign_mod.CAMPAIGN_REVIVE_HP_RATIO
+            character.hp = character.max_hp * campaign.CAMPAIGN_REVIVE_HP_RATIO
         elif saved_hp is None:
             character.hp = character.max_hp
         else:
@@ -1235,14 +1235,14 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
     """闯关模式单场战斗。返回 ("win"/"lose"/"menu"/None, snapshot 或 None)。"""
     from game import campaign as campaign_mod
 
-    alive_indices, revived_indices = campaign_mod.prepare_party(state)
+    alive_indices, revived_indices = campaign.prepare_party(state)
     if not alive_indices:
         return ("lose", None)
 
     gs = create_game_state(2, timed_weapon_orb_drops_enabled=False)
     gs["timed_weapon_orb_drops_enabled"] = False
     characters = _build_campaign_party(state, revived_indices, player_positions)
-    power_scale = campaign_mod.stage_power_scale(stage_index)
+    power_scale = campaign.stage_power_scale(stage_index)
     for index, job in enumerate(enemy_jobs):
         pos = pygame.Vector2(ARENA_RECT.right - 110 - index * 54, ARENA_RECT.top + 110 + index * 54)
         enemy = Character(job, 100 + index + 1, pos, owner_id=2)
@@ -1333,9 +1333,9 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
         stage_rect = pygame.Rect(ARENA_RECT.centerx - 90, 72, 180, 26)
         draw_panel(scene_surface, stage_rect, (26, 34, 30), border_color=my_color, radius=8, shadow_offset=(1, 1))
         stage_label = body_font.render(
-            "%s · 敌方 ×%.2f" % (campaign_mod.stage_label(stage_index), campaign_mod.stage_power_scale(stage_index)),
+            "%s · 敌方 ×%.2f" % (campaign.stage_label(stage_index), campaign.stage_power_scale(stage_index)),
             True,
-            (255, 214, 120) if campaign_mod.is_layer_boss_stage(stage_index) else (196, 232, 204),
+            (255, 214, 120) if campaign.is_layer_boss_stage(stage_index) else (196, 232, 204),
         )
         scene_surface.blit(stage_label, stage_label.get_rect(center=stage_rect.center))
         for owner, color, offset in ((1, my_color, ARENA_RECT.left + 8), (2, foe_color, ARENA_RECT.right - 118)):

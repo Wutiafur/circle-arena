@@ -152,9 +152,37 @@ def check_campaign_smoke():
     print("[campaign] 闯关模式冒烟 OK")
 
 
+def check_loop_module_aliases():
+    """静态检查：loops.py 中若使用 campaign_mod 等局部别名，必须先在其作用域内导入。"""
+    import ast
+    import pathlib
+
+    loops_path = pathlib.Path(__file__).resolve().parent.parent / "game" / "loops.py"
+    tree = ast.parse(loops_path.read_text(encoding="utf-8"))
+    aliases = {"campaign_mod": "campaign"}
+    problems = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        used = set()
+        imported = set()
+        for child in ast.walk(node):
+            if isinstance(child, ast.ImportFrom) and child.module == "game":
+                for alias in child.names:
+                    imported.add(alias.asname or alias.name)
+            elif isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load):
+                used.add(child.id)
+        for alias_name in aliases:
+            if alias_name in used and alias_name not in imported:
+                problems.append("%s 使用了 %s 但未导入" % (node.name, alias_name))
+    assert not problems, "loops.py 存在未定义别名: " + "; ".join(problems[:5])
+    print("[loops] 模块别名检查 OK")
+
+
 if __name__ == "__main__":
     check_data()
     run_simulation()
     run_render_smoke()
     check_campaign_smoke()
+    check_loop_module_aliases()
     print("ALL PASS")
