@@ -6177,8 +6177,31 @@ class Decoy(_TargetableProps):
         handle_equilibrium_thresholds(self, pre_damage_hp, source if hasattr(source, "on_damage_dealt") else getattr(source, "owner", None), game_state, ignore_equilibrium_thresholds=ignore_equilibrium_thresholds)
         if self.hp <= 0:
             self.alive = False
-            if source is not None and getattr(source, "alive", False):
-                source.take_damage(8, source=self.owner, damage_type="decoy_burst", game_state=game_state)
+            # 【影分身】：被摧毁时在 100 半径内造成 (30 + 150% 攻击力) 物理伤害
+            owner = getattr(self, "owner", None)
+            if owner is not None and getattr(owner, "alive", False):
+                try:
+                    attack = float(owner.get_current_basic_damage())
+                except (AttributeError, TypeError, ValueError):
+                    attack = 0.0
+                blast = NINJA_DECOY_EXPLODE_BASE + attack * NINJA_DECOY_EXPLODE_RATIO
+                apply_aoe_damage(
+                    self.pos,
+                    NINJA_DECOY_EXPLODE_RADIUS,
+                    blast,
+                    self.owner_id,
+                    game_state,
+                    source=owner,
+                    damage_type="design_physical_ninja_decoy",
+                )
+                if game_state is not None:
+                    try:
+                        spawn_attack_impact(
+                            game_state, self.pos, (186, 120, 240),
+                            radius=NINJA_DECOY_EXPLODE_RADIUS * 0.6, thickness=4, burst_count=18,
+                        )
+                    except (NameError, TypeError):
+                        pass
         source_character = source if hasattr(source, "on_damage_dealt") else getattr(source, "owner", None)
         if source_character is not None and getattr(source_character, "owner_id", None) != self.owner_id and hasattr(source_character, "on_damage_dealt"):
             source_character.on_damage_dealt(amount, damage_type)
