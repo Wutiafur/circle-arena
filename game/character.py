@@ -4405,6 +4405,34 @@ class Character:
         if hasattr(target, "apply_hell_burn"):
             target.apply_hell_burn(1, HELLBRINGER_BURN_DURATION, self)
 
+    def electro_basic_chain(self, first_target, base_damage, game_state=None):
+        """普攻弹射：最多向 3 名其他敌人各弹射一次，造成 60% 伤害。"""
+        if self.job_name != "Electro Trooper" or game_state is None:
+            return
+        hit_ids = {first_target.owner_id}
+        last_pos = pygame.Vector2(first_target.pos)
+        for _bounce in range(ELECTRO_BASIC_BOUNCES):
+            candidate = None
+            for unit in game_state.get("characters", []):
+                if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
+                    continue
+                if unit.owner_id in hit_ids:
+                    continue
+                if candidate is None or (unit.pos - last_pos).length_squared() < (candidate.pos - last_pos).length_squared():
+                    candidate = unit
+            if candidate is None:
+                break
+            candidate.take_damage(
+                base_damage * 0.6, source=self,
+                damage_type="design_spell_electro_chain", game_state=game_state,
+            )
+            try:
+                game_state["beam_events"].append(BeamEvent(last_pos, candidate.pos, (255, 232, 90)))
+            except (NameError, KeyError, AttributeError):
+                pass
+            hit_ids.add(candidate.owner_id)
+            last_pos = pygame.Vector2(candidate.pos)
+
     def update_monk_shi(self, dt):
         """武僧【势】：每 5 秒 +1 层，上限 5 层。"""
         if self.job_name != "Monk" or not self.alive:
@@ -6314,6 +6342,14 @@ class Character:
                     self.design_corrupted_blood = 0.0
         else:
             self.hp -= damage
+        # 电磁兵【静电传导】：普攻命中后向其他敌人弹射
+        if (source is not None and getattr(source, "job_name", None) == "Electro Trooper"
+                and not is_true_damage and not getattr(self, "is_decoy", False)):
+            if str(damage_type).startswith("basic") or str(damage_type) == "design_spell_basic":
+                try:
+                    source.electro_basic_chain(self, damage, game_state)
+                except (AttributeError, TypeError, ValueError):
+                    pass
         # 吸血鬼【血之滋味】：普攻命中回复该次伤害的 50%
         if source is not None and getattr(source, "job_name", None) == "Vampire" and not is_true_damage:
             if str(damage_type).startswith("basic") or str(damage_type) == "design_spell_basic":
@@ -7498,7 +7534,8 @@ class Character:
             last_pos = pygame.Vector2(self.pos)
             bounce_count = 0
             while current is not None and bounce_count < ELECTRO_CHAIN_BOUNCES:
-                current.take_damage(ELECTRO_CHAIN_DAMAGE, source=self, damage_type="chain_lightning", game_state=game_state)
+                chain_damage = ELECTRO_CHAIN_DAMAGE + self.get_current_basic_damage() * ELECTRO_CHAIN_ATTACK_RATIO
+                current.take_damage(chain_damage, source=self, damage_type="design_spell_chain_lightning", game_state=game_state)
                 if hasattr(current, "apply_doom"):
                     current.apply_doom(ELECTRO_DOOM_DURATION)
                 game_state["beam_events"].append(BeamEvent(last_pos, current.pos, (255, 232, 90)))
