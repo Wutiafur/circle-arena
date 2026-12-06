@@ -8101,7 +8101,13 @@ class Character:
                     if not target.alive or target.owner_id == self.owner_id:
                         continue
                     if distance_point_to_segment(target.pos, beam_start, beam_end) <= target.radius + 10:
-                        target.take_damage(SNIPER_BEAM_DAMAGE, source=self, damage_type="design_spell_sniper_beam", game_state=game_state)
+                        beam_damage = SNIPER_BEAM_BASE + self.get_current_basic_damage() * SNIPER_BEAM_RATIO
+                        target.take_damage(
+                            beam_damage,
+                            source=self,
+                            damage_type="design_physical_sniper_beam",
+                            game_state=game_state,
+                        )
                 game_state["beam_events"].append(BeamEvent(beam_start, beam_end, (130, 255, 160)))
                 trigger_screen_shake(game_state, SCREEN_SHAKE_SNIPER)
 
