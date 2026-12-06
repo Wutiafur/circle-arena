@@ -3711,6 +3711,21 @@ TOKEN_DAMAGE_ROWS = {
     "shadow_waltz": [("范围伤害倍率", "普攻 × {SHADOW_WALTZ_AOE_DAMAGE_RATIO:g}")],
 }
 
+# 技能分支中直接写死的首段伤害（取自 engine.py 的 take_damage 字面量）
+AUTO_TOKEN_DAMAGE = {
+    "blood_slash": 8,
+    "chain_net": 15,
+    "dice_roll": 15,
+    "element_switch": 35,
+    "frost_burst": 20,
+    "glacier_shock": 25,
+    "phantom_lancer_throw": 30,
+    "rend": 15,
+    "soul_arbiter_bond": 25,
+    "soul_feast": 25,
+    "sword_dash": 30,
+}
+
 def get_skill_damage_rows(job_name):
     """返回该角色技能的 (标签, 数值/公式) 列表；无法确定时返回空列表。"""
     token = DESIGN_ROLE_METADATA.get(job_name, {}).get("skill_token")
@@ -3724,6 +3739,9 @@ def get_skill_damage_rows(job_name):
             except (KeyError, IndexError, ValueError):
                 resolved.append((label, template))
         return resolved
+    auto_value = AUTO_TOKEN_DAMAGE.get(token) if token else None
+    if auto_value is not None:
+        return [("技能首段伤害", "%g" % auto_value)]
     rows = []
     if job_name == COVER_JOB_NAME:
         rows.append(("追击单次伤害", f"攻击力 × {COVER_CHASE_RATIO:.0%}"))
