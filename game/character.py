@@ -5056,8 +5056,9 @@ class Character:
             if self.illusion_mirror_stacks > 0:
                 self.illusion_mirror_timer = ILLUSION_MIRROR_DURATION
         if self.job_name == "Toxicologist":
-            self.toxicologist_corrosion_progress += damage
-            while self.toxicologist_corrosion_progress >= TOXICOLOGIST_CORROSION_BUILD and self.toxicologist_corrosion_stacks < TOXICOLOGIST_CORROSION_STACK_MAX:
+            # 【炼制】：每存活 5 秒获得 1 层（不再按伤害累积）
+            self.toxicologist_corrosion_progress += 0.0
+            while self.toxicologist_corrosion_progress >= TOXIC_CORROSION_INTERVAL and self.toxicologist_corrosion_stacks < TOXICOLOGIST_CORROSION_STACK_MAX:
                 self.toxicologist_corrosion_progress -= TOXICOLOGIST_CORROSION_BUILD
                 self.toxicologist_corrosion_stacks += 1
             if self.toxicologist_corrosion_stacks > 0:
@@ -7275,7 +7276,17 @@ class Character:
                         target.apply_stun(BEHEMOTH_STOMP_STUN)
             self.add_true_shield(BEHEMOTH_TRUE_SHIELD + self.behemoth_stone_stacks * 20.0)
         elif skill_id == "toxic_nova":
-            game_state["poison_fields"].append(PoisonField(self, self.pos))
+            # 向最近敌人丢毒瓶：命中造成 40 物理伤害，并在其脚下展开毒阵
+            target = select_nearest_enemy(self, game_state["characters"])
+            if target is not None:
+                target.take_damage(
+                    TOXIC_BOTTLE_DAMAGE, source=self,
+                    damage_type="design_physical_toxic_bottle", game_state=game_state,
+                )
+                field_pos = pygame.Vector2(target.pos)
+            else:
+                field_pos = pygame.Vector2(self.pos)
+            game_state["poison_fields"].append(PoisonField(self, field_pos))
         elif skill_id == "absolute_zero":
             target = select_nearest_enemy(self, game_state["characters"])
             if target is not None:
@@ -8472,6 +8483,14 @@ class Character:
         self.update_hex_warlock(dt, game_state)
         self.update_campaign_effects(dt, game_state)
         self.update_weak(dt)
+        # 毒师【炼制】：每存活 5 秒 +1 层
+        if self.job_name == "Toxicologist" and self.alive:
+            self.toxicologist_corrosion_progress += dt
+            if self.toxicologist_corrosion_progress >= TOXIC_CORROSION_INTERVAL:
+                self.toxicologist_corrosion_progress -= TOXIC_CORROSION_INTERVAL
+                self.toxicologist_corrosion_stacks = min(
+                    TOXICOLOGIST_CORROSION_STACK_MAX, self.toxicologist_corrosion_stacks + 1
+                )
         self.update_vampire(dt, game_state)
         self.update_campaign_boss(dt, game_state)
         self.update_triad(dt)

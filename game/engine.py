@@ -1348,13 +1348,22 @@ class PoisonField:
         self.owner_id = owner.owner_id
         self.pos = pygame.Vector2(pos)
         self.corrosion_stacks = getattr(owner, "toxicologist_corrosion_stacks", 0)
-        self.radius = TOXIC_FIELD_RADIUS + self.corrosion_stacks * TOXICOLOGIST_CORROSION_FIELD_RADIUS_BONUS
-        self.lifetime = TOXIC_FIELD_DURATION + self.corrosion_stacks * TOXICOLOGIST_CORROSION_FIELD_DURATION_BONUS
+        # 每 5 层【炼制】：毒阵半径 +10%、持续时间 +2 秒
+        self.tiers = self.corrosion_stacks // TOXIC_CORROSION_TIER
+        self.radius = TOXIC_FIELD_RADIUS * (1.0 + self.tiers * TOXICOLOGIST_CORROSION_FIELD_RADIUS_PCT)
+        self.lifetime = TOXIC_FIELD_DURATION + self.tiers * TOXICOLOGIST_CORROSION_FIELD_DURATION_BONUS
         self.alive = True
         self.is_decoy = False
         self.color = (110, 220, 86)
-        self.poison_progress_rate = 2.0 + self.corrosion_stacks * TOXICOLOGIST_CORROSION_FIELD_PROGRESS_BONUS
-        self.damage_per_second = TOXIC_FIELD_DPS + self.corrosion_stacks * TOXICOLOGIST_CORROSION_FIELD_DPS_BONUS
+        # 每秒 +1 层中毒
+        self.poison_progress_rate = 1.0
+        try:
+            _attack = float(owner.get_current_basic_damage())
+        except (AttributeError, TypeError, ValueError):
+            _attack = 0.0
+        # 每秒造成 (5 + 50% 攻击力) 真实伤害
+        self.damage_per_second = TOXIC_FIELD_TRUE_BASE + _attack * TOXIC_FIELD_TRUE_RATIO
+        self.is_true_damage = True
 
     def update(self, dt, game_state):
         if not self.alive:
