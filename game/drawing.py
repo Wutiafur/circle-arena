@@ -1003,6 +1003,12 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
         (i18n.t("pokedex.stat.attack_interval"), f"{data['attack_interval']:.2f} " + i18n.t("unit.sec_per_hit")),
         (i18n.t("pokedex.stat.attack_tag"), data["display_attack_tag"]),
         (i18n.t("pokedex.stat.attack_repeat"), f"x{data['attack_repeat']}" if data["attack_repeat"] > 1 else i18n.t("pokedex.single_hit")),
+    ]
+    # 普攻伤害明细（通用自动计算）
+    damage_rows = get_attack_damage_rows(data)
+    for label, value in damage_rows:
+        details.append((label, value))
+    details += [
         (i18n.t("pokedex.stat.attack_range"), str(int(data["attack_range"]))),
         (i18n.t("pokedex.stat.physical_resistance"), f"{data['physical_resistance'] * 100:.0f}%"),
         (i18n.t("pokedex.stat.spell_resistance"), f"{data['spell_resistance'] * 100:.0f}%"),
@@ -1018,8 +1024,14 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
             i18n.t("pokedex.stat.attack_damage"),
             f"{data['attack_damage']:g}（追风+{wind_bonus:.0f}={data['attack_damage'] + wind_bonus:.0f}）",
         )
+    skill_damage_rows = get_skill_damage_rows(job_name)
+    for label, value in skill_damage_rows:
+        details.append((label, value))
+    if not skill_damage_rows:
+        details.append(("技能数值", "详见下方技能描述"))
     if passive_name:
         details.append((i18n.t("pokedex.passive"), passive_name))
+    formula_rows = list(DAMAGE_FORMULA_LINES)
     win_rows = []
     if stats is not None:
         entry = stats.get(job_name, {})

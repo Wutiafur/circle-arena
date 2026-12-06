@@ -3654,6 +3654,74 @@ def format_mp_charge_concrete(job_name):
     return "获得 {} 点 · {}".format(round(rate, 1), cap_text)
 
 
+# ===== 技能伤害明细（图鉴展示）=====
+# 数值全部由真实常量推导，避免人工填写产生偏差
+DAMAGE_FORMULA_LINES = [
+    ("单次普攻伤害", "攻击力 × 连击次数"),
+    ("每秒伤害 DPS", "攻击力 × 连击次数 ÷ 攻击间隔"),
+    ("受抗后伤害", "单次伤害 × 目标抗性系数"),
+    ("抗性系数", "0.88 表示只承受 88% 伤害（即减伤 12%）"),
+    ("真实伤害", "无视目标抗性与护盾"),
+]
+
+
+def get_skill_damage_rows(job_name):
+    """返回该角色技能的 (标签, 数值/公式) 列表；无法确定时返回空列表。"""
+    rows = []
+    if job_name == COVER_JOB_NAME:
+        rows.append(("追击单次伤害", f"攻击力 × {COVER_CHASE_RATIO:.0%}"))
+        rows.append(("追击冷却", f"{COVER_CHASE_COOLDOWN:.2f} 秒"))
+        rows.append(("主动效果", "对全场每名敌人各打出 1 次追击"))
+    elif job_name == TRIAD_JOB_NAME:
+        rows.append(("引爆公式", f"毒层×{TRIAD_POISON_PER_STACK:g} + 灼层×{TRIAD_BURN_PER_STACK:g} + 寒层×{TRIAD_COLD_PER_STACK:g}"))
+        rows.append(("三态共鸣", f"三种俱全时 + 总层数 × {TRIAD_RESONANCE_PER_STACK:g}"))
+        rows.append(("主动附加", f"各 {TRIAD_DETONATE_STACKS} 层"))
+        rows.append(("典型伤害", f"各 2 层 = {(TRIAD_POISON_PER_STACK + TRIAD_BURN_PER_STACK + TRIAD_COLD_PER_STACK) * TRIAD_DETONATE_STACKS + TRIAD_DETONATE_STACKS * 3 * TRIAD_RESONANCE_PER_STACK:.0f}（真实伤害）"))
+    elif job_name == HEX_JOB_NAME:
+        rows.append(("主动基础伤害", f"{HEX_BLAST_DAMAGE:g}（法术）"))
+        rows.append(("误伤概率", f"{HEX_MISFIRE_CHANCE:.0%}"))
+        rows.append(("癫狂攻速", f"攻击间隔 ×{HEX_FRENZY_ATTACK_MULT:g}"))
+        rows.append(("最后癫狂", f"普攻 ×{HEX_LAST_DAMAGE_MULT:g}、间隔 ×{HEX_LAST_ATTACK_MULT:g}"))
+    elif job_name == NEEDLE_JOB_NAME:
+        rows.append(("弹匣容量", f"{NEEDLE_MAGAZINE} 发"))
+        rows.append(("装填时间", f"{NEEDLE_RELOAD_TIME:.1f} 秒"))
+    elif job_name == SCATTER_JOB_NAME:
+        rows.append(("霰弹单枚伤害", f"{SCATTER_PELLET_DAMAGE:g}"))
+        rows.append(("弹匣容量", f"{SCATTER_SHELLS} 发"))
+        rows.append(("装填时间", f"{SCATTER_RELOAD_TIME:.1f} 秒"))
+    elif job_name == AMMO_JOB_NAME:
+        rows.append(("支援弹伤害", f"{AMMO_CHASE_DAMAGE:g}"))
+        rows.append(("持续", f"{AMMO_DURATION:.0f} 秒"))
+    elif job_name == LEY_JOB_NAME:
+        rows.append(("震荡间隔", f"{LEY_QUAKE_INTERVAL:.1f} 秒"))
+    elif job_name == PUPPET_JOB_NAME:
+        rows.append(("尸偶继承属性", f"{PUPPET_STAT_RATIO:.0%}"))
+        rows.append(("尸偶受伤递减", f"每具 {PUPPET_REDUCTION_PER:.0%}，上限 {PUPPET_REDUCTION_CAP:.0%}"))
+    elif job_name == RAMPART_JOB_NAME:
+        rows.append(("护墙投掷", "按最大生命比例造成伤害"))
+    elif job_name == "DesignRole156_breakpoint_duelist":
+        rows.append(("追击伤害", "攻击力 × 破层数"))
+    elif job_name == "DesignRole153_battle_medic":
+        rows.append(("战伤累积", f"上限 {MEDIC_WARWOUND_MAX:g} 层"))
+    return rows
+
+
+def get_attack_damage_rows(data):
+    """普攻伤害明细（所有角色通用，自动计算）。"""
+    attack = float(data.get("attack_damage", 0.0))
+    repeat = int(data.get("attack_repeat", 1) or 1)
+    interval = max(0.01, float(data.get("attack_interval", 1.0)))
+    per_hit = attack
+    total = attack * repeat
+    dps = total / interval
+    typical = total * 0.88
+    return [
+        ("单次伤害", "%g × %d = %g" % (per_hit, repeat, total)),
+        ("每秒伤害", "%.1f" % dps),
+        ("对物抗0.88", "%.1f" % typical),
+    ]
+
+
 def get_pokedex_data(key):
     data = CHARACTER_DATA[key]
     localized = POKEDEX_LOCALIZATION.get(key, {})
