@@ -409,6 +409,7 @@ class Character:
         self.poison_stack_progress = 0.0
         self.poison_decay_accumulator = 0.0
         self.pyro_breath_timer = 0.0
+        self.pyro_bolt_timer = PYRO_BOLT_INTERVAL
         self.pyro_breath_tick_accumulator = 0.0
         self.time_rewind_snapshots = []
         self.time_rewind_snapshot_timer = 0.0
@@ -4380,6 +4381,28 @@ class Character:
                 if dealt > 0:
                     self.hp = min(self.max_hp, self.hp + dealt * VAMPIRE_AUTO_LIFESTEAL)
 
+    def update_pyro_bolt(self, dt, game_state=None):
+        """炎术士被动【余烬】：每 10 秒对 200 距离内一名敌人发射火焰弹。"""
+        if self.job_name != "Pyro" or not self.alive or game_state is None:
+            return
+        self.pyro_bolt_timer -= dt
+        if self.pyro_bolt_timer > 0:
+            return
+        self.pyro_bolt_timer = PYRO_BOLT_INTERVAL
+        candidates = [
+            unit for unit in game_state.get("characters", [])
+            if getattr(unit, "alive", False)
+            and unit.owner_id != self.owner_id
+            and (unit.pos - self.pos).length() <= PYRO_BOLT_RANGE + getattr(unit, "radius", 0.0)
+        ]
+        if not candidates:
+            return
+        target = min(candidates, key=lambda unit: (unit.pos - self.pos).length_squared())
+        bolt_damage = PYRO_BOLT_DAMAGE + self.get_current_basic_damage() * PYRO_BOLT_ATTACK_RATIO
+        target.take_damage(bolt_damage, source=self, damage_type="design_spell_pyro_bolt", game_state=game_state)
+        if hasattr(target, "apply_hell_burn"):
+            target.apply_hell_burn(1, HELLBRINGER_BURN_DURATION, self)
+
     def _target_is_boss(self, target):
         """粗判是否为 BOSS：闯关 BOSS 或最大生命显著高于本体。"""
         try:
@@ -7350,7 +7373,7 @@ class Character:
                     }
                 )
         elif skill_id == "dragon_breath":
-            self.pyro_breath_timer = PYRO_BREATH_DURATION + self.pyro_ember_stacks * PYRO_EMBER_DURATION_BONUS
+            self.pyro_breath_timer = PYRO_BREATH_DURATION
             self.pyro_breath_tick_accumulator = 0.0
         elif skill_id == "time_rewind":
             self.clear_negative_states()
@@ -8254,10 +8277,10 @@ class Character:
                         direction = offset.normalize()
                         angle = math.degrees(math.acos(clamp(facing.dot(direction), -1.0, 1.0)))
                         if angle <= PYRO_BREATH_HALF_ANGLE:
-                            breath_damage = PYRO_BREATH_DAMAGE * (1.0 + self.pyro_ember_stacks * 0.08)
-                            target.take_damage(breath_damage, source=self, damage_type="dragon_breath", game_state=game_state)
+                            breath_damage = PYRO_BREATH_DAMAGE + self.get_current_basic_damage() * PYRO_BREATH_ATTACK_RATIO
+                            target.take_damage(breath_damage, source=self, damage_type="design_spell_pyro_breath", game_state=game_state)
                             if hasattr(target, "apply_hell_burn"):
-                                target.apply_hell_burn(1, duration=2.0 + self.pyro_ember_stacks * 0.2, source=self)
+                                target.apply_hell_burn(1, HELLBRINGER_BURN_DURATION, self)
                             if hasattr(target, "apply_slow"):
                                 target.apply_slow(0.08 + self.pyro_ember_stacks * PYRO_EMBER_CHILL_BONUS * 0.1, 0.5)
         if self.druid_form_timer > 0:
@@ -8542,6 +8565,7 @@ class Character:
         self.update_campaign_effects(dt, game_state)
         self.update_weak(dt)
         self.update_freeze_debuff(dt)
+        self.update_pyro_bolt(dt, game_state)
         # 毒师【炼制】：每存活 5 秒 +1 层
         if self.job_name == "Toxicologist" and self.alive:
             self.toxicologist_corrosion_progress += dt
