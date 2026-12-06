@@ -3709,6 +3709,14 @@ TOKEN_DAMAGE_ROWS = {
     "loyal_vanguard": [("大招基础伤害", "{LOYAL_ULT_DAMAGE_BASE:g}")],
     "zashiki": [("大招基础伤害", "{ZASHIKI_ULT_DAMAGE_BASE:g}")],
     "shadow_waltz": [("范围伤害倍率", "普攻 × {SHADOW_WALTZ_AOE_DAMAGE_RATIO:g}")],
+    # ---- 第七批（逐个核对 engine.py 分支后补录）----
+    "mortar_barrage": [("每发迫击炮", "40（固定）")],
+    "guillotine": [("斩首伤害", "60；目标残血时提升为 120（真实伤害）")],
+    "blood_contract": [("自身代价", "最多消耗 50 点生命（不低于 1）"),
+                       ("对敌伤害", "等于本次已消耗的生命值（真实伤害）")],
+    "one_inch_punch": [("寸拳伤害", "自身普攻伤害 × 4")],
+    "abyss_eye": [("凝视射线伤害", "{ABYSS_RAY_BASE:g} + {ABYSS_RAY_PER_STACK:g} × 凝视层数"),
+                  ("凝视层数上限", "{GAZE_MAX:g}")],
 }
 
 # 技能分支中直接写死的首段伤害（取自 engine.py 的 take_damage 字面量）
