@@ -1304,13 +1304,20 @@ class Mine:
         self.alive = False
         if game_state is not None:
             radius = 48.0
-            damage = 11.0
+            # 地雷爆炸 = (50 + 80% 攻击力)，每层【火药预热】+5% 威力
+            try:
+                owner_attack = float(self.owner.get_current_basic_damage())
+            except (AttributeError, TypeError, ValueError):
+                owner_attack = 0.0
+            damage = 50.0 + owner_attack * 0.80
             if getattr(self.owner, "job_name", None) == "Bomber":
                 stacks = getattr(self.owner, "bomber_fuse_stacks", 0)
                 if stacks > 0:
-                    radius += stacks * 4.0
-                    damage *= 1.0 + stacks * 0.12
-            apply_aoe_damage(self.pos, radius, damage, self.owner_id, game_state, source=self.owner, damage_type="mine")
+                    damage *= 1.0 + stacks * 0.05
+            apply_aoe_damage(
+                self.pos, radius, damage, self.owner_id, game_state,
+                source=self.owner, damage_type="design_physical_mine",
+            )
 
     def update(self, dt, game_state):
         if not self.alive:

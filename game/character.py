@@ -1350,7 +1350,7 @@ class Character:
         if self.is_ninja() and self.ninja_shadow_stacks > 0:
             damage *= 1.0 + self.ninja_shadow_stacks * 0.06
         if self.is_bomber() and self.bomber_fuse_stacks > 0:
-            damage *= 1.0 + self.bomber_fuse_stacks * 0.05
+            damage *= 1.0
         if self.is_vampire():
             damage *= 1.0 + self.get_vampire_blood_stacks() * 0.05
         if self.job_name == "Bounty Hunter":
@@ -5084,10 +5084,16 @@ class Character:
             if self.necromancer_bone_stacks > 0:
                 self.necromancer_bone_timer = 8.0
         if self.is_bomber():
-            self.bomber_fuse_progress += damage
-            while self.bomber_fuse_progress >= 20.0 and self.bomber_fuse_stacks < 4:
-                self.bomber_fuse_progress -= 20.0
+            # 每 3 次普攻伤害积攒 1 层【火药预热】（上限 15 层）
+            self.bomber_fuse_progress += 1.0
+            while self.bomber_fuse_progress >= 3.0 and self.bomber_fuse_stacks < 15:
+                self.bomber_fuse_progress -= 3.0
                 self.bomber_fuse_stacks += 1
+            # 每层提升 2% 移动速度（按差值增量施加，可逆）
+            _prev_stacks = int(getattr(self, "bomber_speed_applied", 0))
+            if _prev_stacks != int(self.bomber_fuse_stacks):
+                self.move_speed *= (1.0 + int(self.bomber_fuse_stacks) * 0.02) / (1.0 + _prev_stacks * 0.02)
+                self.bomber_speed_applied = int(self.bomber_fuse_stacks)
             if self.bomber_fuse_stacks > 0:
                 self.bomber_fuse_timer = 6.0
         # 55 榴弹炮手：炮台榴弹命中不提供 MP 充能
@@ -7214,13 +7220,19 @@ class Character:
             self.ninja_dash_timer = 0.45
             self.update_rect()
         elif skill_id == "bomber_mines":
-            basis = self.recent_move_dir if self.recent_move_dir.length_squared() > 0 else self.wander_dir
+            # 朝最近敌人方向扇形散射丢出 3 颗地雷
+            target = select_nearest_enemy(self, game_state["characters"])
+            if target is not None:
+                basis = target.pos - self.pos
+            else:
+                basis = self.recent_move_dir if self.recent_move_dir.length_squared() > 0 else self.wander_dir
             if basis.length_squared() == 0:
                 basis = random_unit_vector()
             basis = basis.normalize()
-            mine_count = 3 + (1 if self.bomber_fuse_stacks >= 4 else 0)
-            for step in range(mine_count):
-                placement = self.pos - basis * (step * 24)
+            spread_angles = (-0.28, 0.0, 0.28)
+            for angle in spread_angles:
+                direction = basis.rotate_rad(angle)
+                placement = self.pos + direction * 90
                 placement.x = clamp(placement.x, ARENA_RECT.left + 10, ARENA_RECT.right - 10)
                 placement.y = clamp(placement.y, ARENA_RECT.top + 10, ARENA_RECT.bottom - 10)
                 game_state["mines"].append(Mine(self, placement))
