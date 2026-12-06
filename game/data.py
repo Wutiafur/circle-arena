@@ -3978,6 +3978,156 @@ def get_attack_damage_rows(data):
     ]
 
 
+# ===== 近期重做角色的图鉴描述同步 =====
+_ROLE_DESC_UPDATES = {
+    "Assassin": (
+        "瞬影背刺",
+        "闪到目标朝向的反方向（背后），对目标造成 3 次（15 + 60% 攻击力）物理伤害；"
+        "目标存活则获得 3 秒【虚弱】：攻击力 -50%、攻速 -20%，不可叠加。",
+        "影袭",
+        "血量越低的目标越容易成为猎物。",
+    ),
+    "Vampire": (
+        "血之渴求",
+        "10 秒内移速 +50%，每 0.5 秒对最近敌人造成 ⌈10 + 33% 攻击力⌉ 法术伤害，"
+        "并回复该次伤害 200% 的生命。",
+        "血之滋味",
+        "每 3 秒自动攻击最近敌人（150% 攻击力）并回复该次伤害 100%；"
+        "普攻命中回复该次伤害 50%；充能来自回血（每 1 点生命 = 5 点充能）。",
+    ),
+    "Sniper": (
+        "贯穿射线",
+        "锁定全场最远敌人并瞄准 4 秒，随后发射一条贯穿竞技场的高能射线，"
+        "对路径上所有敌人造成（50 + 200% 攻击力）物理伤害。",
+        None,
+        None,
+    ),
+    "Berserker": (
+        "旋风狂怒",
+        "进入旋风状态：攻击力 +20%，每 0.25 秒对周围敌人造成"
+        "（6 + 50% 攻击力）物理范围伤害，每次命中回复（8 + 10% 攻击力）生命，普攻伤害 +50%。",
+        "浴血",
+        "每受到 1 点伤害转化为 1 点充能。",
+    ),
+    "Ninja": (
+        "影分身",
+        "原地留下一个脆弱分身吸引火力，本体向后高速撤离；"
+        "分身被摧毁时在 100 距离圆形范围造成（30 + 150% 攻击力）物理伤害。",
+        None,
+        None,
+    ),
+    "Bomber": (
+        "散射地雷",
+        "朝最近敌人方向扇形丢出 3 颗地雷，敌人触碰即爆炸，"
+        "造成（50 + 80% 攻击力）物理伤害。",
+        "火药预热",
+        "每 3 次普攻伤害积攒 1 层（上限 15 层）：每层移速 +2%、地雷威力 +5%。",
+    ),
+    "Illusionist": (
+        "镜影分身",
+        "生成粉色镜像分身：继承本体 60% 生命，只能普攻并造成 20% 攻击力的法术伤害，"
+        "在场上随机乱跑，基础持续 20 秒。",
+        "镜影",
+        "每造成 20 点伤害获得 1 层（上限 15 层）：每层移速 +3%、普攻 +4%、攻速 +3%；"
+        "每满 5 层额外多生成 1 个分身并延长分身 5 秒。",
+    ),
+    "Toxicologist": (
+        "毒瓶毒阵",
+        "向最近敌人丢出毒瓶，命中造成 40 点物理伤害，"
+        "并在其脚下展开毒阵：范围内敌人每秒受到（5 + 50% 攻击力）真实伤害并获得 1 层中毒。",
+        "炼制",
+        "每存活 5 秒获得 1 层（上限 10 层）：每层移速 +3%、攻击力 +5%；"
+        "每满 5 层毒阵半径 +10%、持续时间 +2 秒。",
+    ),
+    "Frost Mage": (
+        "霜锥降临",
+        "对最近敌人发射巨型冰锥，造成（40 + 20% 攻击力）物理伤害，"
+        "并施加 5 秒【结冰】（移速与攻速 -50%，对 BOSS 减半）；"
+        "命中后在 150 半径降雪，每秒造成（20 + 50% 攻击力）法术伤害，持续 5 秒。",
+        "寒霜之躯",
+        "常驻物理伤害 -5%，免疫【结冰】【冻结】；代价是受到的灼烧伤害翻倍。",
+    ),
+    "Pyro": (
+        "扇形喷火",
+        "朝当前朝向持续喷出半径 250、张角 40 度的扇形火焰，持续 5 秒，"
+        "每秒对其中敌人造成（20 + 50% 攻击力）法术伤害并附加 1 层灼烧。",
+        "余烬",
+        "每 10 秒对 200 距离内一名敌人发射火焰弹，造成（30 + 50% 攻击力）法术伤害并附加 1 层灼烧。",
+    ),
+    "Monk": (
+        "崩拳冲击",
+        "对 50 距离内一名敌人打出冲击波，造成（30 + 50% 攻击力 + 5% 最大生命）物理伤害，"
+        "击退 100 距离并眩晕 5 秒；若目标被击退时撞到其他敌人，双方各受（5% 目标现存生命）真实伤害。",
+        "势",
+        "每 5 秒积攒 1 层（上限 5 层）；受到伤害时把全部势转化为护盾，每层提供（2% 最大生命 + 50% 攻击力）。",
+    ),
+    "Electro Trooper": (
+        "雷链",
+        "释放可在敌人间弹射 5 次的闪电，每次造成（40 + 50% 攻击力）法术伤害，"
+        "并附加 10 秒【毁灭】：每秒失去 50 点生命，生命低于最大生命 10% 时直接斩杀。",
+        "静电传导",
+        "普攻命中后可向其他敌人弹射，最多弹射 3 次，每次造成该次普攻 60% 的伤害。",
+    ),
+}
+
+for _job_key, (_skill_name, _skill_desc, _passive_name, _passive_desc) in _ROLE_DESC_UPDATES.items():
+    _entry = POKEDEX_LOCALIZATION.setdefault(_job_key, {})
+    if _skill_name:
+        _entry["skill_name"] = _skill_name
+    if _skill_desc:
+        _entry["skill_description"] = _skill_desc
+    if _passive_name:
+        _entry["passive_name"] = _passive_name
+    if _passive_desc:
+        _entry["passive_description"] = _passive_desc
+
+
+# ===== 英文描述同步（与中文改动一致）=====
+_ROLE_DESC_EN = {
+    "Assassin": ("Shadow Backstab",
+                 "Blinks behind the target (opposite its facing) and deals 3 hits of (15 + 60% ATK) physical damage; "
+                 "the target is Weakened for 3s: -50% ATK, -20% attack speed, non-stacking."),
+    "Vampire": ("Blood Thirst",
+                "For 10s gain +50% move speed and every 0.5s deal ceil(10 + 33% ATK) spell damage to the nearest enemy, "
+                "healing 200% of the damage dealt."),
+    "Sniper": ("Piercing Ray",
+               "Aims at the farthest enemy for 4s, then fires a ray across the arena dealing (50 + 200% ATK) physical damage "
+               "to every enemy on its path."),
+    "Berserker": ("Whirlwind Rage",
+                  "Gain +20% ATK; every 0.25s deal (6 + 50% ATK) physical damage around you, healing (8 + 10% ATK) per hit, "
+                  "and basic attack damage +50%."),
+    "Ninja": ("Shadow Clone",
+              "Leaves a fragile clone to draw fire and dashes away; when the clone is destroyed it explodes for "
+              "(30 + 150% ATK) physical damage in a 100 radius."),
+    "Bomber": ("Scatter Mines",
+               "Throws 3 mines in a fan toward the nearest enemy; each explodes on contact for (50 + 80% ATK) physical damage."),
+    "Illusionist": ("Mirror Clones",
+                    "Summons pink mirror clones with 60% of your HP that only basic attack for 20% ATK spell damage, "
+                    "wander randomly, and last 20s."),
+    "Toxicologist": ("Toxic Flask",
+                     "Throws a flask at the nearest enemy for 40 physical damage and creates a poison field under it; "
+                     "enemies inside take (5 + 50% ATK) true damage per second and gain 1 poison stack."),
+    "Frost Mage": ("Frost Cone",
+                   "Fires a giant ice cone at the nearest enemy for (40 + 20% ATK) physical damage and applies 5s Freezing "
+                   "(move/attack speed -50%, halved vs bosses); snow falls in a 150 radius for (20 + 50% ATK) spell damage "
+                   "per second for 5s."),
+    "Pyro": ("Fan Flame",
+             "Breathes fire in a 250 radius, 40 degree cone for 5s, dealing (20 + 50% ATK) spell damage per second "
+             "and applying 1 burn stack."),
+    "Monk": ("Shockwave Palm",
+             "Strikes an enemy within 50 range for (30 + 50% ATK + 5% max HP) physical damage, knocking it back 100 and "
+             "stunning for 5s; if it collides with another enemy both take (5% of the target's current HP) true damage."),
+    "Electro Trooper": ("Chain Lightning",
+                        "Fires lightning that bounces 5 times, dealing (40 + 50% ATK) spell damage per bounce and applying "
+                        "10s Doom: lose 50 HP per second, executed instantly below 10% max HP."),
+}
+for _job_en, (_en_name, _en_desc) in _ROLE_DESC_EN.items():
+    if _job_en in CHARACTER_DATA:
+        CHARACTER_DATA[_job_en]["skill_name"] = _en_name
+        CHARACTER_DATA[_job_en]["skill_description"] = _en_desc
+        CHARACTER_DATA[_job_en].setdefault("passive_name", "")
+
+
 def get_pokedex_data(key):
     data = CHARACTER_DATA[key]
     localized = POKEDEX_LOCALIZATION.get(key, {})
