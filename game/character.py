@@ -7243,9 +7243,11 @@ class Character:
             self.vampire_ult_tick = 0.0
             self.vampire_channel_target_id = None
         elif skill_id == "illusion_twins":
-            clone_count = 2 + (1 if self.illusion_mirror_stacks >= ILLUSION_MIRROR_STACK_MAX else 0)
-            clone_duration = ILLUSION_CLONE_DURATION + self.illusion_mirror_stacks * 0.5
-            spread_angles = (-0.65, 0.65, 1.15)
+            # 基础 1 个分身；每 5 层镜影额外 +1 个，并延长 5 秒
+            tiers = int(self.illusion_mirror_stacks) // ILLUSION_CLONE_PER_STACK
+            clone_count = 1 + tiers
+            clone_duration = ILLUSION_CLONE_DURATION + tiers * ILLUSION_CLONE_DURATION_PER_TIER
+            spread_angles = (-0.65, 0.0, 0.65, 1.15, -1.15, 1.9)
             for angle in spread_angles[:clone_count]:
                 direction = self.recent_move_dir.rotate_rad(angle) if self.recent_move_dir.length_squared() > 0 else random_unit_vector()
                 direction = direction.normalize() if direction.length_squared() > 0 else random_unit_vector()
