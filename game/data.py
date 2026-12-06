@@ -308,12 +308,27 @@ SNIPER_BEAM_DAMAGE = 55.0
 PALADIN_BUFF_DURATION = 8.0
 PALADIN_HEAL_TICK = 2.0
 
-VAMPIRE_CHARGE_INTERVAL = 4.0
-VAMPIRE_CHARGE_AMOUNT = 30.0
-VAMPIRE_CHANNEL_DURATION = 3.0
-VAMPIRE_CHANNEL_DAMAGE = 20.0
-VAMPIRE_REGEN_DURATION = 5.0
-VAMPIRE_REGEN_TOTAL = 20.0
+# 吸血鬼：每 3 秒自动攻击最近敌人（150% 攻击力）并回复该次伤害 100% 的生命
+VAMPIRE_AUTO_INTERVAL = 3.0
+VAMPIRE_AUTO_RATIO = 1.50
+VAMPIRE_AUTO_LIFESTEAL = 1.00
+# 普攻命中回复该次伤害 50%
+VAMPIRE_BASIC_LIFESTEAL = 0.50
+# 回血充能：每回复 1 点生命获得 5 点充能
+VAMPIRE_MP_PER_HEAL = 5.0
+VAMPIRE_CHARGE_INTERVAL = 3.0
+VAMPIRE_CHARGE_AMOUNT = 0.0
+VAMPIRE_CHANNEL_DURATION = 10.0
+VAMPIRE_CHANNEL_DAMAGE = 10.0
+VAMPIRE_REGEN_DURATION = 0.0
+VAMPIRE_REGEN_TOTAL = 0.0
+# 大招：10 秒内移速 +50%，每 0.5 秒对最近敌人造成 ceil(10 + 33% 攻击力) 法术伤害，回复伤害 200%
+VAMPIRE_ULT_DURATION = 10.0
+VAMPIRE_ULT_INTERVAL = 0.5
+VAMPIRE_ULT_BASE = 10.0
+VAMPIRE_ULT_RATIO = 0.33
+VAMPIRE_ULT_HEAL_RATIO = 2.00
+VAMPIRE_ULT_MOVE_BONUS = 0.50
 ILLUSION_CLONE_DURATION = 5.0
 ILLUSION_CLONE_HP_PORTION = 0.60
 ILLUSION_CLONE_DAMAGE_PORTION = 0.20
@@ -1418,7 +1433,7 @@ JOB_DEFS = {
         "color": (225, 60, 60),
         "max_hp": 1200,
         "mp_mode": "damage_taken",
-        "mp_rate": 0.0,
+        "mp_rate": 5.0,
         "attack_type": "melee",
         "attack_damage": 11,
         "attack_range": 48,
@@ -1501,8 +1516,8 @@ JOB_DEFS = {
         "shape": "circle",
         "color": (184, 26, 46),
         "max_hp": 800,
-        "mp_mode": "timed",
-        "mp_rate": 0.0,
+        "mp_mode": "healing",
+        "mp_rate": 5.0,
         "attack_type": "ranged",
         "attack_damage": 8,
         "attack_range": 240,

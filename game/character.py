@@ -396,6 +396,9 @@ class Character:
         self.paladin_buff_timer = 0.0
         self.paladin_tick_accumulator = 0.0
         self.vampire_charge_timer = VAMPIRE_CHARGE_INTERVAL
+        self.vampire_auto_timer = VAMPIRE_AUTO_INTERVAL
+        self.vampire_ult_timer = 0.0
+        self.vampire_ult_tick = 0.0
         self.vampire_channel_timer = 0.0
         self.vampire_channel_target_id = None
         self.vampire_regen_timer = 0.0
@@ -1295,6 +1298,13 @@ class Character:
         if self.is_dragon():
             return "melee" if self.design_dragon_form == "thunder" else "ranged"
         return self.base_attack_type
+
+    def get_current_move_speed(self):
+        _speed = float(self.move_speed)
+        # 吸血鬼【血之渴求】：大招期间移速 +50%
+        if self.is_vampire() and getattr(self, "vampire_ult_timer", 0.0) > 0:
+            _speed *= 1.0 + VAMPIRE_ULT_MOVE_BONUS
+        return _speed
 
     def get_current_basic_damage(self):
         _base = self._get_current_basic_damage_impl()
@@ -4316,6 +4326,50 @@ class Character:
         self.design_cold_timer = TRIAD_COLD_DURATION
         self.apply_slow(self.design_cold_stacks * TRIAD_COLD_SLOW_PER, 1.2)
 
+    def update_vampire(self, dt, game_state=None):
+        """吸血鬼：大招持续伤害 + 每 3 秒自动吸血攻击。"""
+        if not self.is_vampire() or not self.alive or game_state is None:
+            return
+
+        # ---- 大招：10 秒内移速 +50%，每 0.5 秒造成一次法术伤害并回复 200% ----
+        if self.vampire_ult_timer > 0:
+            self.vampire_ult_timer = max(0.0, self.vampire_ult_timer - dt)
+            # 移速加成（直接作用于 move_speed，结束时还原）
+            if not getattr(self, "_vampire_speed_applied", False):
+                self._vampire_base_move = float(self.move_speed)
+                self.move_speed = self._vampire_base_move * (1.0 + VAMPIRE_ULT_MOVE_BONUS)
+                self._vampire_speed_applied = True
+            # 每 0.5 秒一跳
+            self.vampire_ult_tick += dt
+            while self.vampire_ult_tick >= VAMPIRE_ULT_INTERVAL:
+                self.vampire_ult_tick -= VAMPIRE_ULT_INTERVAL
+                prey = select_nearest_enemy(self, game_state["characters"])
+                if prey is not None:
+                    raw = VAMPIRE_ULT_BASE + self.get_current_basic_damage() * VAMPIRE_ULT_RATIO
+                    amount = math.ceil(raw)
+                    dealt = prey.take_damage(
+                        amount, source=self, damage_type="design_spell_vampire_ult", game_state=game_state
+                    )
+                    if dealt > 0:
+                        self.hp = min(self.max_hp, self.hp + dealt * VAMPIRE_ULT_HEAL_RATIO)
+            if self.vampire_ult_timer <= 0 and getattr(self, "_vampire_speed_applied", False):
+                self.move_speed = getattr(self, "_vampire_base_move", self.move_speed)
+                self._vampire_speed_applied = False
+                self.vampire_ult_tick = 0.0
+
+        # ---- 被动：每 3 秒自动攻击最近敌人（150% 攻击力）并回复该次伤害 100% ----
+        self.vampire_auto_timer -= dt
+        if self.vampire_auto_timer <= 0:
+            self.vampire_auto_timer = VAMPIRE_AUTO_INTERVAL
+            prey = select_nearest_enemy(self, game_state["characters"])
+            if prey is not None:
+                amount = self.get_current_basic_damage() * VAMPIRE_AUTO_RATIO
+                dealt = prey.take_damage(
+                    amount, source=self, damage_type="design_physical_vampire_auto", game_state=game_state
+                )
+                if dealt > 0:
+                    self.hp = min(self.max_hp, self.hp + dealt * VAMPIRE_AUTO_LIFESTEAL)
+
     def apply_weak(self, duration=None):
         """【虚弱】：攻击力 -50%、攻击速度 -20%，持续期间刷新但不叠加。"""
         if not self.alive:
@@ -6172,6 +6226,13 @@ class Character:
                     self.design_corrupted_blood = 0.0
         else:
             self.hp -= damage
+        # 吸血鬼【血之滋味】：普攻命中回复该次伤害的 50%
+        if source is not None and getattr(source, "job_name", None) == "Vampire" and not is_true_damage:
+            if str(damage_type).startswith("basic") or str(damage_type) == "design_spell_basic":
+                try:
+                    source.hp = min(source.max_hp, source.hp + damage * VAMPIRE_BASIC_LIFESTEAL)
+                except (TypeError, ValueError):
+                    pass
         # 【不屈】：致命伤害保留 1 点血并消耗一次
         if self.hp <= 0 and getattr(self, "campaign_undying", 0) > 0:
             self.hp = 1.0
@@ -7161,12 +7222,11 @@ class Character:
                 placement.y = clamp(placement.y, ARENA_RECT.top + 10, ARENA_RECT.bottom - 10)
                 game_state["mines"].append(Mine(self, placement))
         elif skill_id == "vampire_drain":
-            target = select_nearest_enemy(self, game_state["characters"])
-            if target is not None:
-                self.vampire_channel_target_id = target.owner_id
-                self.vampire_channel_timer = VAMPIRE_CHANNEL_DURATION
-                self.vampire_regen_timer = VAMPIRE_REGEN_DURATION
-                self.heal(10)
+            # 【血之渴求】：10 秒内移速 +50%，每 0.5 秒对最近敌人造成
+            # ceil(10 + 33% 攻击力) 法术伤害并回复伤害 200%（不触发充能）
+            self.vampire_ult_timer = VAMPIRE_ULT_DURATION
+            self.vampire_ult_tick = 0.0
+            self.vampire_channel_target_id = None
         elif skill_id == "illusion_twins":
             clone_count = 2 + (1 if self.illusion_mirror_stacks >= ILLUSION_MIRROR_STACK_MAX else 0)
             clone_duration = ILLUSION_CLONE_DURATION + self.illusion_mirror_stacks * 0.5
@@ -8384,6 +8444,7 @@ class Character:
         self.update_hex_warlock(dt, game_state)
         self.update_campaign_effects(dt, game_state)
         self.update_weak(dt)
+        self.update_vampire(dt, game_state)
         self.update_campaign_boss(dt, game_state)
         self.update_triad(dt)
         if self.design_cast_retry_cooldown > 0:
