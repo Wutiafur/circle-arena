@@ -676,6 +676,7 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
 
     reset_units(True)
     dragging = None
+    info_scroll = 0
     scene = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
 
     while True:
@@ -686,6 +687,9 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
         back_rect = pygame.Rect(572, 734, 140, 40)
 
         for event in pygame.event.get():
+            if event.type == pygame.MOUSEWHEEL:
+                info_scroll = max(0, info_scroll - event.y * 40)
+                continue
             if event.type == pygame.QUIT:
                 return None
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
@@ -735,31 +739,39 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
             name_surface = subtitle_font.render(data.get("display_name", unit["job"]), True, (220, 232, 240))
             scene.blit(name_surface, name_surface.get_rect(center=(round(unit["pos"].x), round(unit["pos"].y) + 30)))
 
-        # 右侧：当关敌人数值卡片
+                # 右侧：当关敌人 + 我方队伍（可滚动，悬浮显示完整信息）
         if enemy_jobs:
             scale = 1.0 + 0.07 * max(0, stage_index - 1)
             card_x = int(mid_x) + 16
             card_w = int(ARENA_RECT.right - card_x - 16)
-            head_rect = pygame.Rect(card_x, ARENA_RECT.top + 42, card_w, 30)
+            info_top = ARENA_RECT.top + 42
+            info_bottom = ARENA_RECT.bottom - 6
+            info_rect = pygame.Rect(card_x, info_top, card_w, info_bottom - info_top)
+            previous_clip = scene.get_clip()
+            scene.set_clip(info_rect)
+            y = info_top - info_scroll
+
+            head_rect = pygame.Rect(card_x, y, card_w, 30)
             draw_panel(scene, head_rect, (40, 26, 28), accent_color=(224, 96, 96), radius=8, shadow_offset=(1, 1))
             head_text = subtitle_font.render("敌方阵容 · 强化 x%.2f" % scale, True, (255, 168, 168))
             scene.blit(head_text, head_text.get_rect(center=head_rect.center))
-            row_y = head_rect.bottom + 8
+            y = head_rect.bottom + 8
+
+            hover_info = None
             for enemy_job in enemy_jobs[:7]:
                 data = get_pokedex_data(enemy_job)
                 is_boss = str(enemy_job).startswith("CampaignBoss_")
                 row_h = 92 if is_boss else 70
-                row = pygame.Rect(card_x, row_y, card_w, row_h)
+                row = pygame.Rect(card_x, y, card_w, row_h)
                 border = (232, 120, 96) if is_boss else (84, 92, 104)
                 draw_panel(scene, row, (26, 30, 38), border_color=border, radius=8, shadow_offset=(1, 1))
                 draw_shape_icon(scene, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
-                                (row.left + 16, row.centery), 8)
+                                (row.left + 16, row.centery - 10), 8)
                 name_color = (255, 180, 150) if is_boss else (216, 226, 236)
                 name_surface = subtitle_font.render(data.get("display_name", enemy_job), True, name_color)
                 scene.blit(name_surface, (row.left + 30, row.top + 5))
                 hp_value = data.get("max_hp", 0) * scale
-                stat_line = "HP %d" % int(hp_value)
-                stats_surface = subtitle_font.render(stat_line, True, (150, 210, 170))
+                stats_surface = subtitle_font.render("HP %d" % int(hp_value), True, (150, 210, 170))
                 scene.blit(stats_surface, (row.right - stats_surface.get_width() - 10, row.top + 5))
                 detail = "攻 %d / 间 %.2fs / %s" % (
                     data.get("attack_damage", 0) * scale,
@@ -775,8 +787,6 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                     pygame.draw.rect(scene, (232, 96, 84), badge, border_radius=4)
                     badge_text = subtitle_font.render("BOSS", True, (255, 236, 230))
                     scene.blit(badge_text, badge_text.get_rect(center=badge.center))
-                if is_boss:
-                    # BOSS：逐条列出机制与具体数值
                     detail_lines = campaign.BOSS_MECHANIC_DETAIL.get(enemy_job, [])
                     if not detail_lines:
                         detail_lines = [data.get("skill_description", "").replace("BOSS：", "")]
@@ -787,25 +797,24 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                             scene.blit(line_surface, (row.left + 30, line_y))
                         line_y += 20
                 else:
-                    # 小兵：类型说明
                     tidbit = data.get("skill_description", "").replace("闯关小兵：", "")
                     for line in wrap_text(tidbit, body_font, card_w - 44)[:1]:
                         line_surface = body_font.render(line, True, (156, 176, 196))
                         scene.blit(line_surface, (row.left + 30, row.top + 47))
-                row_y += row_h + 6
+                if mouse_pos is not None and row.collidepoint(mouse_pos):
+                    hover_info = (data, is_boss, scale)
+                y += row_h + 6
 
-            # 我方队伍数值对照
-            if my_jobs and row_y < ARENA_RECT.bottom - 70:
-                team_head = pygame.Rect(card_x, row_y + 4, card_w, 26)
+            # 我方队伍
+            if my_jobs:
+                team_head = pygame.Rect(card_x, y + 4, card_w, 26)
                 draw_panel(scene, team_head, (24, 38, 30), accent_color=(120, 214, 150), radius=8, shadow_offset=(1, 1))
                 team_text = subtitle_font.render("我方队伍", True, (176, 236, 190))
                 scene.blit(team_text, team_text.get_rect(center=team_head.center))
-                row_y = team_head.bottom + 4
+                y = team_head.bottom + 4
                 for my_job in my_jobs[:5]:
-                    if row_y + 46 > ARENA_RECT.bottom - 6:
-                        break
                     mine = get_pokedex_data(my_job)
-                    mini = pygame.Rect(card_x, row_y, card_w, 44)
+                    mini = pygame.Rect(card_x, y, card_w, 44)
                     draw_panel(scene, mini, (22, 34, 26), border_color=(84, 124, 92), radius=6, shadow_offset=(1, 1))
                     draw_shape_icon(scene, mine.get("shape", "circle"), mine.get("color", (180, 180, 180)),
                                     (mini.left + 14, mini.top + 14), 7)
@@ -840,7 +849,59 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                     if sub_parts:
                         sub_surface = body_font.render(" ".join(sub_parts), True, (140, 168, 150))
                         scene.blit(sub_surface, (mini.left + 26, mini.top + 23))
-                    row_y += 48
+                    if mouse_pos is not None and mini.collidepoint(mouse_pos):
+                        hover_info = (mine, False, 1.0)
+                    y += 48
+            content_bottom = y + info_scroll
+
+            scene.set_clip(previous_clip)
+
+            # 滚动条
+            info_max_scroll = max(0, content_bottom - info_bottom)
+            info_scroll = min(info_scroll, info_max_scroll)
+            if info_max_scroll > 0:
+                bar_x = ARENA_RECT.right - 10
+                track = pygame.Rect(bar_x, info_top, 8, info_bottom - info_top)
+                pygame.draw.rect(scene, (30, 38, 48), track, border_radius=4)
+                thumb_h = max(30, round(track.height * (info_bottom - info_top) / max(1, content_bottom - info_top)))
+                ratio = info_scroll / max(1, info_max_scroll)
+                thumb = pygame.Rect(track.left, track.top + round((track.height - thumb_h) * ratio), 8, thumb_h)
+                pygame.draw.rect(scene, (110, 170, 220), thumb, border_radius=4)
+
+            # 悬浮完整信息
+            if hover_info is not None and mouse_pos is not None:
+                info_data, info_is_boss, info_scale = hover_info
+                tip_w = 300
+                tip_x = card_x - tip_w - 12
+                if tip_x < ARENA_RECT.left + 8:
+                    tip_x = ARENA_RECT.left + 8
+                lines = []
+                lines.append(info_data.get("display_name", ""))
+                lines.append("HP %d  攻 %d  间 %.2fs"
+                             % (int(info_data.get("max_hp", 0) * info_scale),
+                                info_data.get("attack_damage", 0) * info_scale,
+                                info_data.get("attack_interval", 1.0)))
+                skill_name = info_data.get("display_skill_name", "")
+                if skill_name:
+                    lines.append("技能：" + skill_name)
+                desc = info_data.get("display_skill_description", "")
+                for line in wrap_text(desc, body_font, tip_w - 24)[:6]:
+                    lines.append(line)
+                passive_name = info_data.get("display_passive_name", "")
+                if passive_name:
+                    lines.append("被动：" + passive_name)
+                    for line in wrap_text(info_data.get("display_passive_description", ""), body_font, tip_w - 24)[:3]:
+                        lines.append(line)
+                tip_h = 16 + len(lines) * 20
+                tip_y = min(max(ARENA_RECT.top + 8, mouse_pos[1] - tip_h // 2), ARENA_RECT.bottom - tip_h - 8)
+                tip_rect = pygame.Rect(tip_x, tip_y, tip_w, tip_h)
+                draw_panel(scene, tip_rect, (12, 16, 24), border_color=(120, 170, 220), radius=8, shadow_offset=(2, 3))
+                line_y = tip_rect.top + 8
+                for index, text in enumerate(lines):
+                    color = (255, 224, 150) if index == 0 else (206, 216, 230)
+                    line_surface = body_font.render(text, True, color)
+                    scene.blit(line_surface, (tip_rect.left + 12, line_y))
+                    line_y += 20
 
         title_text = campaign.stage_label(stage_index) + " · 部署站位"
         if campaign.is_layer_boss_stage(stage_index):
