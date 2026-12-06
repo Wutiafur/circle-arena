@@ -1424,6 +1424,36 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
             (255, 214, 120) if campaign.is_layer_boss_stage(stage_index) else (196, 232, 204),
         )
         scene_surface.blit(stage_label, stage_label.get_rect(center=stage_rect.center))
+        # BOSS 关：顶部显示 BOSS 血条与数值
+        boss_units = [
+            unit for unit in gs["characters"]
+            if getattr(unit, "alive", False) and str(getattr(unit, "job_name", "")).startswith("CampaignBoss_")
+        ]
+        if boss_units:
+            boss = max(boss_units, key=lambda unit: unit.max_hp)
+            bar_w, bar_h = 420, 16
+            bar_rect = pygame.Rect(ARENA_RECT.centerx - bar_w // 2, 104, bar_w, bar_h)
+            pygame.draw.rect(scene_surface, (28, 22, 26), bar_rect, border_radius=6)
+            ratio = max(0.0, min(1.0, boss.hp / max(1.0, boss.max_hp)))
+            if ratio > 0:
+                pygame.draw.rect(
+                    scene_surface,
+                    (214, 84, 84),
+                    pygame.Rect(bar_rect.left + 1, bar_rect.top + 1, max(1, int((bar_w - 2) * ratio)), bar_h - 2),
+                    border_radius=5,
+                )
+            pygame.draw.rect(scene_surface, (232, 150, 150), bar_rect, 1, border_radius=6)
+            boss_name = get_pokedex_data(boss.job_name).get("display_name", boss.job_name)
+            label = body_font.render(
+                "%s  %d / %d  (%d%%)" % (boss_name, int(boss.hp), int(boss.max_hp), round(ratio * 100)),
+                True,
+                (255, 232, 232),
+            )
+            scene_surface.blit(label, label.get_rect(center=bar_rect.center))
+            if len(boss_units) > 1:
+                extra = body_font.render("+%d BOSS" % (len(boss_units) - 1), True, (255, 180, 180))
+                scene_surface.blit(extra, (bar_rect.right + 8, bar_rect.centery - extra.get_height() // 2))
+
         for owner, color, offset in ((1, my_color, ARENA_RECT.left + 8), (2, foe_color, ARENA_RECT.right - 118)):
             badge = pygame.Rect(offset, 72, 110, 26)
             draw_panel(scene_surface, badge, (24, 32, 28), border_color=color, radius=8, shadow_offset=(1, 1))
