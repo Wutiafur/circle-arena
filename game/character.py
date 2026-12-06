@@ -196,6 +196,9 @@ class Character:
         self.config = config
         self.monk_shi_stacks = 0
         self.monk_shi_timer = MONK_SHI_INTERVAL
+        self.giant_arms_lost = 0
+        self.giant_enraged = False
+        self.giant_laser_angle = 0.0
         self.shape = config["shape"]
         self.color = config["color"]
         self.base_radius = CHARACTER_RADIUS * config.get("radius_scale", 1.0)
@@ -4604,10 +4607,14 @@ class Character:
         elif name == "CampaignBoss_GiantHead":
             # 不可移动；周期性射出宽 100 的无限长激光，以角速度 5 旋转
             self.giant_laser_angle = float(getattr(self, "giant_laser_angle", 0.0))
-            if self.boss_timer >= GIANT_LASER_COOLDOWN and not getattr(self, "_giant_firing", False):
+            enraged = bool(getattr(self, "giant_enraged", False))
+            cooldown = GIANT_ENRAGED_COOLDOWN if enraged else GIANT_LASER_COOLDOWN
+            duration = GIANT_ENRAGED_DURATION if enraged else GIANT_LASER_DURATION
+            laser_damage = GIANT_ENRAGED_DAMAGE if enraged else GIANT_LASER_DAMAGE
+            if self.boss_timer >= cooldown and not getattr(self, "_giant_firing", False):
                 self.boss_timer = 0.0
                 self._giant_firing = True
-                self.giant_laser_timer = GIANT_LASER_DURATION
+                self.giant_laser_timer = duration
             if getattr(self, "_giant_firing", False):
                 self.giant_laser_timer = max(0.0, self.giant_laser_timer - dt)
                 self.giant_laser_angle += GIANT_LASER_ANGULAR_SPEED * dt
@@ -4623,7 +4630,7 @@ class Character:
                     perpendicular = abs(offset.x * direction.y - offset.y * direction.x)
                     if perpendicular <= GIANT_LASER_WIDTH * 0.5 + getattr(unit, "radius", 0.0):
                         unit.take_damage(
-                            GIANT_LASER_DAMAGE * dt, source=self,
+                            laser_damage * dt, source=self,
                             damage_type="design_spell_giant_laser", game_state=game_state,
                         )
                 if game_state is not None:
@@ -5355,6 +5362,11 @@ class Character:
     def on_character_death(self, fallen, game_state):
         if not self.alive or fallen is self:
             return
+        # 巨型 BOSS：手臂被摧毁后头部进入狂暴
+        if self.job_name == "CampaignBoss_GiantHead" and str(getattr(fallen, "job_name", "")).startswith("CampaignBoss_GiantArm"):
+            self.giant_arms_lost = int(getattr(self, "giant_arms_lost", 0)) + 1
+            if self.giant_arms_lost >= 2:
+                self.giant_enraged = True
         # 闯关【猎杀者】：击杀敌人时全队回复
         if getattr(self, "campaign_kill_heal", 0.0) > 0 and fallen.owner_id != self.owner_id and self.alive:
             self.hp = min(self.max_hp, self.hp + self.max_hp * self.campaign_kill_heal)
@@ -9871,6 +9883,34 @@ class Character:
             entries.append(("empower", 1))
         return entries
 
+    def draw_giant_laser(self, surface):
+        """巨型头颅的激光：宽 100、长度贯穿全场的矩形光束。"""
+        if self.job_name != "CampaignBoss_GiantHead" or not getattr(self, "_giant_firing", False):
+            return
+        import math as _math
+        angle = float(getattr(self, "giant_laser_angle", 0.0))
+        dir_x, dir_y = _math.cos(angle), _math.sin(angle)
+        half_w = GIANT_LASER_WIDTH * 0.5
+        nx, ny = -dir_y, dir_x
+        length = 2400.0
+        start = self.pos
+        end = self.pos + pygame.Vector2(dir_x, dir_y) * length
+        points = [
+            (start.x + nx * half_w, start.y + ny * half_w),
+            (end.x + nx * half_w, end.y + ny * half_w),
+            (end.x - nx * half_w, end.y - ny * half_w),
+            (start.x - nx * half_w, start.y - ny * half_w),
+        ]
+        enraged = bool(getattr(self, "giant_enraged", False))
+        core = (255, 120, 70) if enraged else (255, 190, 110)
+        try:
+            overlay = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+            pygame.draw.polygon(overlay, (*core, 70), points)
+            pygame.draw.polygon(overlay, (*core, 170), points, 3)
+            surface.blit(overlay, (0, 0))
+        except (pygame.error, TypeError, ValueError):
+            pygame.draw.polygon(surface, core, points, 2)
+
     def draw_status_row(self, surface):
         """头顶统一状态行：图标 + 层数，最多 6 个，溢出显示 +N。"""
         entries = self.get_status_entries()
@@ -9913,6 +9953,7 @@ class Character:
         self.draw_shape(surface)
         self.draw_bars(surface, label_font)
         self.draw_status_row(surface)
+        self.draw_giant_laser(surface)
         self.draw_skill_fx(surface)
         # 充能师过载受益者：头顶悬浮金色「充」字铭文（充能师本人已用充能核表示，不重复）
         if self.job_name != CHARGE_MASTER_JOB_NAME and self.design_overload_timer > 0:
