@@ -3780,6 +3780,36 @@ MD_SKILL_DAMAGE = {
     "DesignRole151_star_piercer": [18.0],
 }
 
+# 技能定性特征：按关键词从技能描述中提取（用于无精确数值的角色）
+SKILL_QUALITY_KEYWORDS = [
+    ("多段伤害", ("多段", "连击", "段", "连续", "逐段", "times", "multi", "hits")),
+    ("范围伤害", ("范围", "半径", "区域", "周身", "周围", "环形", "area", "radius", "nearby", "around")),
+    ("真实伤害", ("真实伤害", "无视抗性", "无视护盾", "true damage", "ignores")),
+    ("随层数成长", ("层", "叠加", "累积", "堆叠", "stack", "per stack")),
+    ("周期性触发", ("每", "周期", "间隔", "秒", "every", "seconds", "periodic")),
+    ("附带控制", ("眩晕", "冰冻", "定身", "减速", "沉默", "缴械", "嘲讽", "禁锢",
+                  "stun", "freeze", "root", "slow", "silence", "disarm", "taunt")),
+    ("附带治疗/护盾", ("治疗", "回复", "护盾", "护罩", "减免", "heal", "shield", "restore")),
+    ("召唤单位", ("召唤", "分身", "仆从", "尸偶", "狼", "summon", "clone", "minion")),
+    ("位移", ("冲刺", "突进", "瞬移", "位移", "跳跃", "冲锋", "dash", "blink", "teleport", "leap", "charge")),
+    ("按已损生命计算", ("已损", "损失生命", "当前生命", "最大生命", "missing", "current hp", "max hp")),
+]
+
+
+def get_skill_quality_rows(job_name):
+    """按技能描述提取定性特征，返回 [(标签, 说明)]。"""
+    localized = POKEDEX_LOCALIZATION.get(job_name, {})
+    text = localized.get("skill_description") or CHARACTER_DATA.get(job_name, {}).get("skill_description", "")
+    text = str(text)
+    tags = []
+    for tag, keywords in SKILL_QUALITY_KEYWORDS:
+        if any(keyword in text for keyword in keywords):
+            tags.append(tag)
+    if not tags:
+        return []
+    # 最多展示 4 个特征，避免过长
+    return [("技能特征", " · ".join(tags[:4]))]
+
 def get_skill_damage_rows(job_name):
     """返回该角色技能的 (标签, 数值/公式) 列表；无法确定时返回空列表。"""
     token = DESIGN_ROLE_METADATA.get(job_name, {}).get("skill_token")

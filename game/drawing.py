@@ -1028,7 +1028,12 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
     for label, value in skill_damage_rows:
         details.append((label, value))
     if not skill_damage_rows:
-        details.append(("技能数值", "详见下方技能描述"))
+        quality_rows = get_skill_quality_rows(job_name)
+        if quality_rows:
+            for label, value in quality_rows:
+                details.append((label, value))
+        else:
+            details.append(("技能数值", "详见下方技能描述"))
     if passive_name:
         details.append((i18n.t("pokedex.passive"), passive_name))
     formula_rows = list(DAMAGE_FORMULA_LINES)
