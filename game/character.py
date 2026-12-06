@@ -7025,6 +7025,10 @@ class Character:
         return WEAPON_DEFS[self.held_weapon["weapon_id"]]["range"]
 
     def fire_basic_attack(self, target, game_state):
+        # 【涌泉祭司】普攻改为群体治疗：治疗 3 名生命比例最低的队友，每人 60% 攻击力
+        if self.config.get("basic_heals"):
+            self.perform_group_heal(game_state)
+            return
         if self.is_design_role():
             fire_design_basic_attack(self, target, game_state)
             return
@@ -7032,6 +7036,33 @@ class Character:
             self.fire_melee_attack(target, game_state)
         else:
             self.fire_ranged_basic_attack(target, game_state)
+
+    def perform_group_heal(self, game_state, max_targets=3, ratio=0.60):
+        """群体治疗：治疗生命比例最低的至多 3 名队友，每人为 60% 攻击力。"""
+        if game_state is None:
+            return 0
+        allies = [
+            unit for unit in game_state.get("characters", [])
+            if getattr(unit, "alive", False)
+            and getattr(unit, "owner_id", None) == self.owner_id
+            and unit.hp < unit.max_hp - 0.01
+        ]
+        if not allies:
+            return 0
+        allies.sort(key=lambda unit: unit.hp / max(1.0, unit.max_hp))
+        amount = max(1.0, self.get_current_basic_damage() * ratio)
+        healed = 0
+        for unit in allies[:max_targets]:
+            before = unit.hp
+            unit.hp = min(unit.max_hp, unit.hp + amount)
+            if unit.hp > before:
+                healed += 1
+                if game_state is not None:
+                    try:
+                        game_state["heal_events"].append((pygame.Vector2(unit.pos), amount))
+                    except (KeyError, AttributeError, TypeError):
+                        pass
+        return healed
 
     def fire_melee_attack(self, target, game_state):
         direction = target.pos - self.pos

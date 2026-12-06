@@ -1893,6 +1893,14 @@ JOB_DEFS.update(
             "use_design_attack_speed": True, "projectile_speed": 420.0,
             "move_speed": 92.0, "skill_id": "none", "hidden": True,
         },
+        "DesignRole200_spring_acolyte": {
+            "shape": "cross", "color": (96, 214, 168),
+            "max_hp": 720, "mp_mode": "healing", "mp_rate": 3.0,
+            "attack_type": "ranged", "attack_damage": 20, "attack_range": 280,
+            "attack_interval": 1.2, "use_design_attack_speed": True,
+            "projectile_speed": 320.0, "move_speed": 114.0,
+            "skill_id": "none", "basic_heals": True,
+        },
         "CampaignBoss_GiantHead": {
             "shape": "square", "color": (196, 150, 96), "radius_scale": 2.6,
             "max_hp": 12000, "mp_mode": "passive", "mp_rate": 0.0,
@@ -4185,6 +4193,24 @@ def _apply_tide_sprite_appearance():
 
 _apply_tide_sprite_appearance()
 
+CHARACTER_DATA["DesignRole200_spring_acolyte"] = {
+    "name": "涌泉祭司",
+    "shape": "cross",
+    "color": (96, 214, 168),
+    "max_hp": JOB_DEFS["DesignRole200_spring_acolyte"]["max_hp"],
+    "move_speed": JOB_DEFS["DesignRole200_spring_acolyte"]["move_speed"],
+    "attack_type": "ranged",
+    "attack_range": JOB_DEFS["DesignRole200_spring_acolyte"]["attack_range"],
+    "attack_damage": JOB_DEFS["DesignRole200_spring_acolyte"]["attack_damage"],
+    "attack_interval": JOB_DEFS["DesignRole200_spring_acolyte"]["attack_interval"],
+    "skill_name": "涌泉之愈",
+    "skill_description": "普攻不造成伤害，改为治疗 3 名生命比例最低的队友，治疗量为 60% 攻击力。",
+    "mp_charge_style": "治疗量",
+}
+JOB_RESISTANCE_PROFILES.setdefault("DesignRole200_spring_acolyte",
+                                   {"physical_resistance": 0.94, "spell_resistance": 0.88})
+
+
 def get_pokedex_data(key):
     data = CHARACTER_DATA[key]
     localized = POKEDEX_LOCALIZATION.get(key, {})
@@ -4422,6 +4448,7 @@ POKEDEX_CATEGORY_TANK = [
     "DesignRole146_oathwarden", "DesignRole152_rampart_breaker", "DesignRole160_leywarden",
 ]
 POKEDEX_CATEGORY_SUPPORT = [
+    "DesignRole200_spring_acolyte",
     "Paladin", "Druid", "DesignRole56_oracle", "DesignRole89_acoustician",
     "DesignRole104_ghost_priest", "DesignRole112_bannerbearer", "DesignRole113_soul_alchemist",
     "DesignRole114_squad_commander", "DesignRole118_tide_sprite", "DesignRole122_zashiki",
