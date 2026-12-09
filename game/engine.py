@@ -1642,16 +1642,64 @@ class DesignEffect:
             if predicate(target):
                 callback(target)
 
+    def draw(self, surface):
+        """特效绘制：陷阱显形为一个带齿的警示圆环。"""
+        if not self.alive or self.effect_type != "trap":
+            return
+        cx, cy = int(self.pos.x), int(self.pos.y)
+        radius = int(self.radius)
+        pulse = 0.75 + 0.25 * ((self.timer * 3.0) % 1.0)
+        body = pygame.Surface((radius * 2 + 8, radius * 2 + 8), pygame.SRCALPHA)
+        center = (radius + 4, radius + 4)
+        pygame.draw.circle(body, (255, 96, 96, int(70 * pulse)), center, radius)
+        pygame.draw.circle(body, (255, 140, 120, 220), center, radius, 2)
+        for step in range(8):
+            angle = step * 0.785398
+            inner = (center[0] + math.cos(angle) * radius * 0.55, center[1] + math.sin(angle) * radius * 0.55)
+            outer = (center[0] + math.cos(angle) * radius * 1.0, center[1] + math.sin(angle) * radius * 1.0)
+            pygame.draw.line(body, (255, 200, 160, 200), inner, outer, 2)
+        surface.blit(body, (cx - center[0], cy - center[1]))
+
     def update(self, dt, game_state):
         if not self.alive:
             return
         self.timer += dt
         self.lifetime -= dt
         if self.effect_type == "trap":
+            # 陷阱显形后缓慢追踪最近敌人（每秒 10 距离）
+            nearest = None
+            best_dist = None
+            for unit in get_targetables(game_state):
+                if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
+                    continue
+                dist = (unit.pos - self.pos).length_squared()
+                if best_dist is None or dist < best_dist:
+                    best_dist = dist
+                    nearest = unit
+            if nearest is not None and self.data.get("chase", True):
+                offset = nearest.pos - self.pos
+                if offset.length_squared() > 1e-6:
+                    self.pos += offset.normalize() * self.data.get("chase_speed", 10.0) * dt
+
             def on_touch(target):
-                target.take_damage(self.data.get("damage", 40.0), source=self.owner, damage_type="design_physical_trap", game_state=game_state)
-                if hasattr(target, "apply_disarm"):
-                    target.apply_disarm(self.data.get("disarm_duration", 3.0))
+                owner = self.owner
+                try:
+                    attack = float(owner.get_current_basic_damage())
+                except (AttributeError, TypeError, ValueError):
+                    attack = 0.0
+                trap_damage = self.data.get("damage")
+                if trap_damage is None:
+                    trap_damage = 30.0 + attack * 0.20
+                target.take_damage(trap_damage, source=owner, damage_type="design_physical_trap", game_state=game_state)
+                # 眩晕 3 秒，BOSS 减半
+                stun_time = self.data.get("stun_duration", 3.0)
+                is_boss = str(getattr(target, "job_name", "")).startswith("CampaignBoss_") or float(
+                    getattr(target, "max_hp", 0.0)
+                ) >= 4000.0
+                if is_boss:
+                    stun_time *= 0.5
+                if hasattr(target, "apply_stun"):
+                    target.apply_stun(stun_time)
                 self.alive = False
 
             self.affect_targets(
