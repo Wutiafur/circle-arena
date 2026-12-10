@@ -85,6 +85,7 @@ _DISABLED_ROLE_MAX = 3
 
 def pokedex_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
     global _POKEDEX_LAST_SELECTED
+    pokedex_sort_mode = "number"  # number = 按编号；job = 按职位
     ordered_names = get_pokedex_ordered_names()
     stats = load_win_rate_stats()
     search_query = ""
@@ -107,6 +108,7 @@ def pokedex_loop(screen, clock, title_font, subtitle_font, body_font, button_fon
     row_h = 44
     header_h = 22
     detail_cache = {}
+    pokedex_sort_rect = pygame.Rect(36, 120, 240, 28)
 
     def build_detail(name):
         item = detail_cache.get(name)
@@ -135,6 +137,16 @@ def pokedex_loop(screen, clock, title_font, subtitle_font, body_font, button_fon
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mapped = map_window_pos_to_canvas(event.pos, canvas_rect, device_pixel_ratio)
+                if mapped is not None and pokedex_sort_rect and pokedex_sort_rect.collidepoint(mapped):
+                    pokedex_sort_mode = "job" if pokedex_sort_mode == "number" else "number"
+                    ordered_names = (
+                        get_pokedex_job_ordered_names() if pokedex_sort_mode == "job" else get_pokedex_ordered_names()
+                    )
+                    filtered = filter_pokedex_names(ordered_names, search_query)
+                    max_scroll = compute_list_max_scroll(filtered)
+                    list_scroll_offset = 0
+                    continue
                 mapped_pos = map_window_pos_to_canvas(event.pos, canvas_rect, device_pixel_ratio)
                 if mapped_pos is None:
                     continue
@@ -243,6 +255,7 @@ def pokedex_loop(screen, clock, title_font, subtitle_font, body_font, button_fon
             ordered_names,
             build_detail(selected_name),
             list_thumb_dragging=list_dragging,
+            sort_mode=pokedex_sort_mode,
         )
         present_canvas(screen, canvas_surface, canvas_rect)
         detail_scroll_offset = int(clamp(detail_scroll_offset, 0, detail_max_scroll))

@@ -4553,6 +4553,18 @@ def get_pokedex_ordered_names():
     return sorted((name for name in CHARACTER_DATA.keys() if not is_hidden_job(name)), key=sort_key)
 
 
+def get_pokedex_job_ordered_names():
+    """按职位排序：输出 → 坦克 → 支援，同职位内再按编号。"""
+    category_rank = {category: index for index, category in enumerate(POKEDEX_CATEGORY_ORDER)}
+
+    def sort_key(name):
+        category = get_pokedex_category(name)
+        num = get_role_display_number(name)
+        return (category_rank.get(category, 99), 0 if num is not None else 1, num or 0)
+
+    return sorted((name for name in CHARACTER_DATA.keys() if not is_hidden_job(name)), key=sort_key)
+
+
 def get_role_attack_tag(job_name, data):
     melee = data.get("attack_type") == "melee"
     if i18n.is_english():
