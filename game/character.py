@@ -197,6 +197,9 @@ class Character:
         self.monk_shi_stacks = 0
         self.monk_shi_timer = MONK_SHI_INTERVAL
         self.design_spring_guard_timer = 0.0
+        self.knight_valor_stacks = 0
+        self.knight_shield_timer = KNIGHT_SHIELD_INTERVAL
+        self.knight_shield_gained = 0.0
         self.giant_arms_lost = 0
         self.giant_enraged = False
         self.giant_laser_angle = 0.0
@@ -6388,6 +6391,9 @@ class Character:
                     self.design_corrupted_blood = 0.0
         else:
             self.hp -= damage
+        # 骑士【英勇】：受击后消耗 1 层并回血
+        if getattr(self, "knight_valor_stacks", 0) > 0:
+            self.consume_knight_valor()
         # 电磁兵【静电传导】：普攻命中后向其他敌人弹射
         if (source is not None and getattr(source, "job_name", None) == "Electro Trooper"
                 and not is_true_damage and not getattr(self, "is_decoy", False)):
@@ -6406,6 +6412,10 @@ class Character:
         # 武僧【势】：受到伤害时转化为护盾
         if self.job_name == "Monk":
             self.convert_monk_shi_to_shield()
+        # 骑士【英勇】：每层受到伤害 -2%，受击后掉 1 层并回血
+        _valor = int(getattr(self, "knight_valor_stacks", 0))
+        if _valor > 0 and not is_true_damage:
+            damage *= max(0.0, 1.0 - _valor * KNIGHT_VALOR_REDUCTION)
         # 涌泉祭司【甘泉涌动】：减伤 30%
         if getattr(self, "design_spring_guard_timer", 0.0) > 0 and not is_true_damage:
             damage *= (1.0 - SPRING_SURGE_GUARD_REDUCTION)
@@ -7041,6 +7051,38 @@ class Character:
         else:
             self.fire_ranged_basic_attack(target, game_state)
 
+    def update_knight_valor(self, dt):
+        """骑士：每 10 秒累积护盾（上限 50% 最大生命）。"""
+        if self.job_name != "Knight" or not self.alive:
+            return
+        # 【开战壁垒】：本场战斗首次生效，最大生命 +15%（战斗结束重置）
+        if not getattr(self, "_knight_opening_applied", False):
+            self.max_hp = self.max_hp * (1.0 + KNIGHT_OPENING_HP_BONUS)
+            self.hp = min(self.max_hp, self.hp * (1.0 + KNIGHT_OPENING_HP_BONUS))
+            self._knight_opening_applied = True
+        self.knight_shield_timer -= dt
+        while self.knight_shield_timer <= 0:
+            self.knight_shield_timer += KNIGHT_SHIELD_INTERVAL
+            cap = self.max_hp * KNIGHT_SHIELD_CAP_RATIO
+            grant = KNIGHT_SHIELD_BASE + self.max_hp * KNIGHT_SHIELD_HP_RATIO
+            room = max(0.0, cap - getattr(self, "true_shield", 0.0))
+            if room > 0:
+                amount = min(grant, room)
+                self.true_shield = float(getattr(self, "true_shield", 0.0)) + amount
+                self.knight_shield_gained += amount
+
+    def consume_knight_valor(self):
+        """受到伤害后消耗 1 层英勇并回血。"""
+        if self.job_name != "Knight" or self.knight_valor_stacks <= 0:
+            return
+        self.knight_valor_stacks -= 1
+        heal_amount = (
+            KNIGHT_VALOR_HEAL_BASE
+            + self.get_current_basic_damage() * KNIGHT_VALOR_HEAL_ATTACK_RATIO
+            + self.max_hp * KNIGHT_VALOR_HEAL_HP_RATIO
+        )
+        self.hp = min(self.max_hp, self.hp + heal_amount)
+
     def perform_group_heal(self, game_state, max_targets=3, ratio=0.60):
         """群体治疗：治疗生命比例最低的至多 3 名队友，每人为 60% 攻击力。"""
         if game_state is None:
@@ -7335,6 +7377,7 @@ class Character:
         self.apply_builder_self_interrupt()
         self.apply_sanctuary_ally_shield(game_state)
         if skill_id == "knight_guard":
+            self.knight_valor_stacks = KNIGHT_VALOR_LAYERS
             self.shield_timer = KNIGHT_SHIELD_DURATION
             self.guard_timer = KNIGHT_GUARD_DURATION
             self.knight_recorded_damage = 0.0
@@ -8776,6 +8819,7 @@ class Character:
         if self.design_spring_guard_timer > 0:
             self.design_spring_guard_timer = max(0.0, self.design_spring_guard_timer - dt)
         self.update_monk_shi(dt)
+        self.update_knight_valor(dt)
         # 毒师【炼制】：每存活 5 秒 +1 层
         if self.job_name == "Toxicologist" and self.alive:
             self.toxicologist_corrosion_progress += dt
