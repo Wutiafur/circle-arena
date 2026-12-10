@@ -570,7 +570,7 @@ class ThrustEffect:
         self.start_pos = pygame.Vector2(start_pos)
         self.end_pos = pygame.Vector2(end_pos)
         self.color = color
-        self.timer = 0.14
+        self.timer = 0.20
         self.total_timer = self.timer
         self.alive = True
 
@@ -592,7 +592,7 @@ class ThrustEffect:
         # 伸出→回收：前半程刺出到全长，后半程略微回收
         reach = length * (1.0 if progress > 0.45 else progress / 0.45)
         tip = self.start_pos + direction * reach
-        width = max(3.0, length * 0.10) * (0.6 + 0.4 * alpha_ratio)
+        width = max(5.0, length * 0.17) * (0.65 + 0.35 * alpha_ratio)
 
         pad = int(width * 4 + 12)
         min_x = min(self.start_pos.x, tip.x) - pad
@@ -611,15 +611,16 @@ class ThrustEffect:
         mid = (self.start_pos + direction * (reach * 0.45)) - offset
         mid_l = mid + normal * width * 1.35
         mid_r = mid - normal * width * 1.35
-        pygame.draw.polygon(
-            overlay,
-            (*self.color, int(alpha * 0.55)),
-            [(s.x, s.y), (mid_l.x, mid_l.y), (t.x, t.y),
-             (mid_r.x, mid_r.y), (base_l.x, base_l.y), (base_r.x, base_r.y)],
-        )
+        # 外层辉光（更宽更透）+ 内层刀锋（亮）
+        glow = [(s.x, s.y), (mid_l.x, mid_l.y), (t.x, t.y), (mid_r.x, mid_r.y)]
+        pygame.draw.polygon(overlay, (*self.color, int(alpha * 0.30)),
+                            [(s.x, s.y), (mid_l.x, mid_l.y), (t.x, t.y),
+                             (mid_r.x, mid_r.y), (base_l.x, base_l.y), (base_r.x, base_r.y)])
+        bright = tuple(min(255, int(c * 0.5 + 128)) for c in self.color)
+        pygame.draw.polygon(overlay, (*bright, int(alpha * 0.85)), glow)
         pygame.draw.line(
             overlay, (255, 255, 255, alpha),
-            (s.x, s.y), (t.x, t.y), max(1, int(width * 0.6)),
+            (s.x, s.y), (t.x, t.y), max(2, int(width * 0.55)),
         )
         surface.blit(overlay, (int(min_x), int(min_y)))
 

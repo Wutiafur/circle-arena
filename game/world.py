@@ -430,8 +430,6 @@ def draw_world(surface, game_state, label_font):
         summon.draw(surface)
     for summon in game_state["design_summons"]:
         summon.draw(surface)
-    for melee_effect in game_state["melee_effects"]:
-        melee_effect.draw(surface)
     for frost_comet in game_state["frost_comets"]:
         frost_comet.draw(surface)
     for projectile in game_state["projectiles"]:
@@ -629,6 +627,10 @@ def draw_world(surface, game_state, label_font):
                 pygame.draw.circle(surface, OATH_COLOR, (round(point.x), round(point.y)), 5, 1)
                 along += step
 
+
+    # 近战特效置顶绘制（避免被角色覆盖）
+    for melee_effect in game_state["melee_effects"]:
+        melee_effect.draw(surface)
 
 def apply_faction_bonuses(game_state):
     """结算阵营羁绊：同队同阵营存活 ≥2 人一阶、≥3 人二阶，写入每个角色的 faction_bonus。
