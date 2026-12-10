@@ -350,7 +350,7 @@ def draw_pokedex(screen, title_font, subtitle_font, body_font, button_font, sele
 
     ordered = ordered_names if ordered_names is not None else get_pokedex_ordered_names()
     filtered = filter_pokedex_names(ordered, search_query)
-    entries = pokedex_layout_entries(filtered)
+    entries = pokedex_layout_entries(filtered, grouped=(sort_mode == "job"))
 
     search_rect = pygame.Rect(36, 112, 240, 34)
     sort_rect = pygame.Rect(36, 150, 240, 26)

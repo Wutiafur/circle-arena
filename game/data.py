@@ -4634,8 +4634,10 @@ def filter_pokedex_names(ordered_names, query):
     return out
 
 
-def pokedex_layout_entries(filtered_names):
+def pokedex_layout_entries(filtered_names, grouped=True):
     """按定位（输出 / 辅助 / 坦克）分组，组内保持原有顺序。"""
+    if not grouped:
+        return [("row", name) for name in filtered_names]
     entries = []
     buckets = {category: [] for category in POKEDEX_CATEGORY_ORDER}
     for name in filtered_names:

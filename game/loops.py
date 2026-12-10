@@ -90,7 +90,7 @@ def pokedex_loop(screen, clock, title_font, subtitle_font, body_font, button_fon
     stats = load_win_rate_stats()
     search_query = ""
     filtered = filter_pokedex_names(ordered_names, search_query)
-    first_rows = [value for kind, value in pokedex_layout_entries(filtered) if kind == "row"]
+    first_rows = [value for kind, value in pokedex_layout_entries(filtered, grouped=(pokedex_sort_mode == "job")) if kind == "row"]
     if _POKEDEX_LAST_SELECTED in filtered:
         selected_name = _POKEDEX_LAST_SELECTED
     elif first_rows:
