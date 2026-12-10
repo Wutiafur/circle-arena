@@ -353,17 +353,16 @@ def draw_pokedex(screen, title_font, subtitle_font, body_font, button_font, sele
     entries = pokedex_layout_entries(filtered)
 
     search_rect = pygame.Rect(36, 112, 240, 34)
-    # 排序切换按钮（按编号 / 按职位）
-    sort_rect = pygame.Rect(36, 120, 240, 28)
-    draw_panel(screen, sort_rect, (22, 28, 36), border_color=(70, 88, 108), radius=6, shadow_offset=(1, 1))
-    sort_label = "排序：按编号（点击切换）" if sort_mode == "number" else "排序：按职位（点击切换）"
-    sort_text = subtitle_font.render(sort_label, True, (196, 214, 232))
-    screen.blit(sort_text, sort_text.get_rect(center=sort_rect.center))
-
-    list_panel = pygame.Rect(36, 154, 240, 556)
+    sort_rect = pygame.Rect(36, 150, 240, 26)
+    list_panel = pygame.Rect(36, 182, 240, 528)
     detail_panel = pygame.Rect(300, 104, 464, 668)
     return_rect = pygame.Rect(36, 722, 220, 40)
     draw_panel(screen, search_rect, MENU_PANEL, border_color=(74, 82, 92), radius=10, shadow_offset=(1, 1))
+    # 排序切换按钮（按编号 / 按职位）
+    draw_panel(screen, sort_rect, (26, 34, 44), border_color=(96, 132, 168), radius=8, shadow_offset=(1, 1))
+    sort_label = "排序：按编号（点击切换）" if sort_mode == "number" else "排序：按职位（点击切换）"
+    sort_text = subtitle_font.render(sort_label, True, (208, 224, 240))
+    screen.blit(sort_text, sort_text.get_rect(center=sort_rect.center))
     draw_panel(screen, list_panel, MENU_PANEL, radius=16)
     draw_panel(screen, detail_panel, (18, 24, 32), accent_color=(84, 128, 184), radius=16)
     draw_panel(screen, return_rect, MENU_BUTTON_HOVER if hover_name == "return" else MENU_BUTTON, radius=12, shadow_offset=(2, 2))

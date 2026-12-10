@@ -103,12 +103,12 @@ def pokedex_loop(screen, clock, title_font, subtitle_font, body_font, button_fon
     list_drag_offset = 0.0
     list_track_rect = None
     list_thumb_rect = None
-    list_panel = pygame.Rect(36, 154, 240, 556)
+    list_panel = pygame.Rect(36, 182, 240, 528)
     detail_panel = pygame.Rect(300, 104, 464, 668)
     row_h = 44
     header_h = 22
     detail_cache = {}
-    pokedex_sort_rect = pygame.Rect(36, 120, 240, 28)
+    pokedex_sort_rect = pygame.Rect(36, 150, 240, 26)
 
     def build_detail(name):
         item = detail_cache.get(name)
