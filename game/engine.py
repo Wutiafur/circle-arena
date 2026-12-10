@@ -563,6 +563,67 @@ class SpellTrailParticle:
         surface.blit(overlay, (round(self.pos.x - center[0]), round(self.pos.y - center[1])))
 
 
+class ThrustEffect:
+    """戳刺特效：一道快速伸出并回收的尖长刀锋。"""
+
+    def __init__(self, start_pos, end_pos, color=TEXT_COLOR):
+        self.start_pos = pygame.Vector2(start_pos)
+        self.end_pos = pygame.Vector2(end_pos)
+        self.color = color
+        self.timer = 0.14
+        self.total_timer = self.timer
+        self.alive = True
+
+    def update(self, dt):
+        self.timer -= dt
+        if self.timer <= 0:
+            self.alive = False
+
+    def draw(self, surface):
+        progress = 1.0 - clamp(self.timer / self.total_timer, 0.0, 1.0)
+        alpha_ratio = clamp(self.timer / self.total_timer, 0.0, 1.0)
+        alpha = int(255 * alpha_ratio)
+        direction = self.end_pos - self.start_pos
+        if direction.length_squared() == 0:
+            return
+        length = direction.length()
+        direction = direction.normalize()
+        normal = pygame.Vector2(-direction.y, direction.x)
+        # 伸出→回收：前半程刺出到全长，后半程略微回收
+        reach = length * (1.0 if progress > 0.45 else progress / 0.45)
+        tip = self.start_pos + direction * reach
+        width = max(3.0, length * 0.10) * (0.6 + 0.4 * alpha_ratio)
+
+        pad = int(width * 4 + 12)
+        min_x = min(self.start_pos.x, tip.x) - pad
+        min_y = min(self.start_pos.y, tip.y) - pad
+        max_x = max(self.start_pos.x, tip.x) + pad
+        max_y = max(self.start_pos.y, tip.y) + pad
+        size_w = max(8, int(max_x - min_x))
+        size_h = max(8, int(max_y - min_y))
+        overlay = pygame.Surface((size_w, size_h), pygame.SRCALPHA)
+        offset = pygame.Vector2(min_x, min_y)
+
+        s = self.start_pos - offset
+        t = tip - offset
+        base_l = s + normal * width
+        base_r = s - normal * width
+        mid = (self.start_pos + direction * (reach * 0.45)) - offset
+        mid_l = mid + normal * width * 1.35
+        mid_r = mid - normal * width * 1.35
+        pygame.draw.polygon(
+            overlay,
+            (*self.color, int(alpha * 0.55)),
+            [(s.x, s.y), (mid_l.x, mid_l.y), (t.x, t.y),
+             (mid_r.x, mid_r.y), (base_l.x, base_l.y), (base_r.x, base_r.y)],
+        )
+        pygame.draw.line(
+            overlay, (255, 255, 255, alpha),
+            (s.x, s.y), (t.x, t.y), max(1, int(width * 0.6)),
+        )
+        surface.blit(overlay, (int(min_x), int(min_y)))
+
+
 class MeleeSwingEffect:
     def __init__(self, start_pos, end_pos, color=TEXT_COLOR):
         self.start_pos = pygame.Vector2(start_pos)

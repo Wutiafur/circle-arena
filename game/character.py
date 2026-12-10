@@ -7076,7 +7076,11 @@ class Character:
             direction = direction.normalize()
         swing_start = self.pos + direction * (self.radius + 2)
         swing_end = self.pos + direction * (self.get_current_attack_range() + 10)
-        game_state["melee_effects"].append(MeleeSwingEffect(swing_start, swing_end, self.get_visual_color()))
+        if self.job_name == "Assassin":
+            # 刺客普攻为「戳刺」：细长刀锋快速刺出并回收
+            game_state["melee_effects"].append(ThrustEffect(swing_start, swing_end, self.get_visual_color()))
+        else:
+            game_state["melee_effects"].append(MeleeSwingEffect(swing_start, swing_end, self.get_visual_color()))
         damage = self.get_current_basic_damage() * self.get_target_attack_bonus(target)
         if self.job_name == "Smasher":
             apply_aoe_damage(
