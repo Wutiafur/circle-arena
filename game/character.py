@@ -222,6 +222,9 @@ class Character:
         self.pos = pygame.Vector2(pos)
         self.vel = random_unit_vector() * random.uniform(35.0, 75.0)
         self.move_speed = config["move_speed"]
+        # 【疾风】：被动移速 +50
+        if self.job_name == "Windrunner":
+            self.move_speed += WINDRUNNER_PASSIVE_SPEED
         self.base_attack_type = config["attack_type"]
         self.base_attack_damage = config["attack_damage"]
         self.base_attack_range = config["attack_range"]
@@ -6453,7 +6456,13 @@ class Character:
         # 骑士【英勇】：受击后消耗 1 层并回血
         if getattr(self, "knight_valor_stacks", 0) > 0:
             self.consume_knight_valor()
-                # 【法术脆弱】：受到的法术伤害提高（魅魔魅惑之吻附加，与通用脆弱不叠加）
+                # 风行者【疾风】：移速每超出 100 的 10 点，获得 1% 闪避
+        if self.job_name == "Windrunner" and not is_true_damage:
+            _speed_now = float(getattr(self, "move_speed", 0.0))
+            _dodge = max(0.0, (_speed_now - WINDRUNNER_DODGE_BASE_SPEED) / WINDRUNNER_DODGE_STEP) * WINDRUNNER_DODGE_PER_STEP
+            if _dodge > 0 and random.random() < _dodge:
+                return 0.0
+        # 【法术脆弱】：受到的法术伤害提高（魅魔魅惑之吻附加，与通用脆弱不叠加）
         if getattr(self, "design_spell_vulnerable_timer", 0.0) > 0 and not is_true_damage:
             _amp = float(getattr(self, "design_spell_vulnerable_amp", 0.0))
             if _amp > 0 and str(damage_type).startswith("design_spell"):
@@ -6931,7 +6940,7 @@ class Character:
         if self.swordmaster_haste_timer > 0:
             modifier *= 1.12
         if self.windrunner_storm_timer > 0:
-            modifier *= 1.5
+            modifier *= 1.5 * (1.0 + WINDRUNNER_STORM_SPEED_BONUS)
         if self.bard_song_timer > 0:
             modifier *= BARD_SONG_SPEED_MULTIPLIER
         if self.is_sunfire_blademaster() and self.sunfire_fire_timer > 0:
@@ -7147,6 +7156,25 @@ class Character:
             self.fire_melee_attack(target, game_state)
         else:
             self.fire_ranged_basic_attack(target, game_state)
+
+    def update_windrunner_shell(self, dt, game_state=None):
+        """风行者【飓风风暴】：10 半径风暴外壳持续弹开敌方子弹。"""
+        if self.job_name != "Windrunner" or not self.alive or self.windrunner_storm_timer <= 0:
+            return
+        if game_state is None:
+            return
+        shell = self.radius + WINDRUNNER_SHELL_RADIUS
+        for projectile in game_state.get("projectiles", []):
+            if not getattr(projectile, "alive", True):
+                continue
+            if getattr(projectile, "owner_id", self.owner_id) == self.owner_id:
+                continue
+            if (projectile.pos - self.pos).length() <= shell:
+                projectile.alive = False
+                try:
+                    spawn_attack_impact(game_state, projectile.pos, (170, 230, 255), radius=10, thickness=2, burst_count=5)
+                except (NameError, TypeError):
+                    pass
 
     def update_gunslinger_barrage(self, dt, game_state=None):
         """枪神【枪林弹雨】：3 秒内不可移动，均匀喷出 40 发随机方向子弹。"""
@@ -9063,6 +9091,7 @@ class Character:
         self.update_paladin_hot(dt)
         self.update_druid_sprite(dt, game_state)
         self.update_gunslinger_barrage(dt, game_state)
+        self.update_windrunner_shell(dt, game_state)
         # 毒师【炼制】：每存活 5 秒 +1 层
         if self.job_name == "Toxicologist" and self.alive:
             self.toxicologist_corrosion_progress += dt

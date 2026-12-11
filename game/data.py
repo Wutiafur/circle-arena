@@ -597,8 +597,17 @@ SWORDMASTER_INVULN_DURATION = 1.2
 SWORDMASTER_SLASH_COUNT = 5
 SWORDMASTER_SLASH_DAMAGE_MULTIPLIER = 1.35
 SWORDMASTER_HASTE_DURATION = 5.0
-WINDRUNNER_STORM_DURATION = 4.0
-WINDRUNNER_REPEL_RADIUS = 70.0
+WINDRUNNER_STORM_DURATION = 10.0
+# 【飓风风暴】：移速 +50%%（叠乘既有 1.5），击退 30 半径敌人，
+# 10 半径风暴外壳持续弹开敌方子弹
+WINDRUNNER_STORM_SPEED_BONUS = 0.50
+WINDRUNNER_SHELL_RADIUS = 10.0
+# 被动【疾风】：移速 +50；每超出 100 的 10 点移速提供 1%% 闪避
+WINDRUNNER_PASSIVE_SPEED = 50.0
+WINDRUNNER_DODGE_BASE_SPEED = 100.0
+WINDRUNNER_DODGE_PER_STEP = 0.01
+WINDRUNNER_DODGE_STEP = 10.0
+WINDRUNNER_REPEL_RADIUS = 30.0
 WINDRUNNER_REPEL_DISTANCE = 55.0
 WINDRUNNER_MP_PER_PIXEL = 0.08
 HEX_CURSE_DURATION = 5.0
@@ -2051,11 +2060,12 @@ JOB_DEFS.update(
             "mp_mode": "distance_moved",
             "mp_rate": 0.0,
             "attack_type": "ranged",
-            "attack_damage": 7,
+            "attack_damage": 20,
             "attack_range": 290,
-            "attack_interval": 0.70,
+            "attack_interval": 1.0,
             "projectile_speed": 330.0,
-            "move_speed": 168.0,
+            "move_speed": 120.0,
+            "use_design_attack_damage": True, "use_design_attack_speed": True,
             "skill_id": "hurricane_storm",
         },
         "Hexer": {
