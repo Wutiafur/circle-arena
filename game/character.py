@@ -648,6 +648,8 @@ class Character:
         self.design_ammo_idle = 0.0
         # 追击阵营【脆弱】标记
         self.design_vulnerable_timer = 0.0
+        self.design_spell_vulnerable_timer = 0.0
+        self.design_spell_vulnerable_amp = 0.0
         # 158 破片枪手：弹匣 / 装填 / 碎甲 / 全弹倾泻
         self.design_scatter_shells = SCATTER_SHELLS
         self.design_scatter_reload = 0.0
@@ -3792,6 +3794,8 @@ class Character:
     def update_vulnerable(self, dt):
         if self.design_vulnerable_timer > 0:
             self.design_vulnerable_timer = max(0.0, self.design_vulnerable_timer - dt)
+        if getattr(self, "design_spell_vulnerable_timer", 0.0) > 0:
+            self.design_spell_vulnerable_timer = max(0.0, self.design_spell_vulnerable_timer - dt)
 
     def update_needle_pinhole(self, dt):
         if self.design_needle_pinhole_timer > 0:
@@ -6447,7 +6451,12 @@ class Character:
         # 骑士【英勇】：受击后消耗 1 层并回血
         if getattr(self, "knight_valor_stacks", 0) > 0:
             self.consume_knight_valor()
-        # 电磁兵【静电传导】：普攻命中后向其他敌人弹射
+                # 【法术脆弱】：受到的法术伤害提高（魅魔魅惑之吻附加，与通用脆弱不叠加）
+        if getattr(self, "design_spell_vulnerable_timer", 0.0) > 0 and not is_true_damage:
+            _amp = float(getattr(self, "design_spell_vulnerable_amp", 0.0))
+            if _amp > 0 and str(damage_type).startswith("design_spell"):
+                damage *= 1.0 + _amp
+# 电磁兵【静电传导】：普攻命中后向其他敌人弹射
         if (source is not None and getattr(source, "job_name", None) == "Electro Trooper"
                 and not is_true_damage and not getattr(self, "is_decoy", False)):
             if str(damage_type).startswith("basic") or str(damage_type) == "design_spell_basic":
@@ -7887,6 +7896,24 @@ class Character:
             self.smasher_leap_timer = SMASHER_LEAP_DURATION
             self.vel *= 0.0
         elif skill_id == "charm_kiss":
+            # 【魅惑之吻】：最近敌人受 (40 + 150% 攻击力) 法术伤害，魅惑 3 秒，
+            # 并施加 5 秒法术脆弱（受到法术伤害 +50%）
+            prey = select_nearest_enemy(self, game_state["characters"])
+            if prey is not None:
+                kiss_damage = SUCCUBUS_KISS_BASE + self.get_current_basic_damage() * SUCCUBUS_KISS_ATTACK_RATIO
+                prey.take_damage(
+                    kiss_damage, source=self,
+                    damage_type="design_spell_charm_kiss", game_state=game_state,
+                )
+                if hasattr(prey, "apply_charm"):
+                    prey.apply_charm(self.owner_id, SUCCUBUS_CHARM_DURATION)
+                prey.design_spell_vulnerable_timer = SUCCUBUS_VULNERABLE_DURATION
+                prey.design_spell_vulnerable_amp = SUCCUBUS_VULNERABLE_AMP
+                try:
+                    spawn_attack_impact(game_state, prey.pos, (255, 140, 190), radius=22, thickness=3, burst_count=14)
+                except (NameError, TypeError):
+                    pass
+        elif False:
             target = select_nearest_enemy(self, game_state["characters"])
             if target is not None:
                 direction = target.pos - self.pos

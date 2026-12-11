@@ -572,6 +572,12 @@ SMASHER_SLAM_SLOW = 0.50
 SMASHER_HEAVY_HP_STEP = 1000.0
 SMASHER_HEAVY_ATTACK_BONUS = 0.20
 SUCCUBUS_CHARM_DURATION = 3.0
+# 【魅惑之吻】：命中造成 (40 + 150%% 攻击力) 法术伤害，魅惑 3 秒，
+# 并施加 5 秒法术脆弱（受到法术伤害 +50%%）
+SUCCUBUS_KISS_BASE = 40.0
+SUCCUBUS_KISS_ATTACK_RATIO = 1.50
+SUCCUBUS_VULNERABLE_DURATION = 5.0
+SUCCUBUS_VULNERABLE_AMP = 0.50
 SUCCUBUS_KISS_SPEED = 250.0
 SUCCUBUS_BARRAGE_SPREAD = 16.0
 SUCCUBUS_BARRAGE_PELLETS = 5
@@ -1866,15 +1872,16 @@ JOB_DEFS.update(
         "Succubus": {
             "shape": "heart_down",
             "color": (255, 66, 196),
-            "max_hp": 652,
+            "max_hp": 700,
             "mp_mode": "damage_dealt_flat",
             "mp_rate": 10.0,
             "attack_type": "ranged",
-            "attack_damage": 8,
+            "attack_damage": 30,
             "attack_range": 275,
-            "attack_interval": 0.72,
+            "attack_interval": 1.5,
             "projectile_speed": 310.0,
             "move_speed": 146.0,
+            "use_design_attack_damage": True, "use_design_attack_speed": True,
             "skill_id": "charm_kiss",
         },
         "Gunslinger": {
