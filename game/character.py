@@ -198,6 +198,10 @@ class Character:
         self.monk_shi_timer = MONK_SHI_INTERVAL
         self.design_spring_guard_timer = 0.0
         self.knight_valor_stacks = 0
+        self.paladin_hot_timer = 0.0
+        self.paladin_hot_accumulator = 0.0
+        self.paladin_empower_attacks = 0
+        self.paladin_heal_accumulator = 0.0
         self.knight_shield_timer = KNIGHT_SHIELD_INTERVAL
         self.knight_shield_gained = 0.0
         self.giant_arms_lost = 0
@@ -1333,6 +1337,9 @@ class Character:
         # 【虚弱】：攻击力降低 50%
         if getattr(self, "design_weak_timer", 0.0) > 0:
             damage *= ASSASSIN_WEAK_DAMAGE_MULT
+        # 圣骑士【神圣治愈】强化普攻：伤害 +150%（限 3 次）
+        if getattr(self, "paladin_empower_attacks", 0) > 0:
+            damage *= (1.0 + PALADIN_EMPOWER_BONUS)
         # 狂战士【旋风】：普攻伤害 +50%
         if getattr(self, "berserker_spin_timer", 0.0) > 0:
             damage *= (1.0 + BERSERKER_SPIN_BASIC_BONUS)
@@ -5521,6 +5528,7 @@ class Character:
     def heal(self, amount):
         if not self.alive or amount <= 0:
             return 0.0
+
         # 闯关藏品【献祭面具】：无法被治疗
         if getattr(self, "campaign_no_heal", False):
             return 0.0
@@ -5544,10 +5552,17 @@ class Character:
         self.hp = min(self.max_hp, self.hp + amount)
         healed = self.hp - previous
         if self.is_paladin() and healed > 0:
-            self.paladin_holy_progress += healed
-            while self.paladin_holy_progress >= 60.0 and self.paladin_holy_stacks < 5:
-                self.paladin_holy_progress -= 60.0
+            # 【圣辉誓约】：每累计回复 200 生命获得 1 层
+            self.paladin_heal_accumulator += healed
+            while self.paladin_heal_accumulator >= PALADIN_HOLY_HEAL_THRESHOLD:
+                self.paladin_heal_accumulator -= PALADIN_HOLY_HEAL_THRESHOLD
                 self.paladin_holy_stacks += 1
+                _prev_holy = int(getattr(self, "paladin_holy_speed_applied", 0))
+                if _prev_holy != self.paladin_holy_stacks:
+                    self.move_speed *= (1.0 + self.paladin_holy_stacks * PALADIN_HOLY_SPEED_BONUS) / (
+                        1.0 + _prev_holy * PALADIN_HOLY_SPEED_BONUS
+                    )
+                    self.paladin_holy_speed_applied = self.paladin_holy_stacks
             if self.paladin_holy_stacks > 0:
                 self.paladin_holy_timer = 8.0
         if healed >= 5 and runtime._LIVE_GAME_STATE is not None:
@@ -6151,8 +6166,9 @@ class Character:
             damage *= 1.0 - ENVY_LIQUIDATION_REDUCTION
         if self.job_name == "Behemoth" and self.behemoth_stone_stacks > 0 and not is_true_damage:
             damage *= max(0.82, 1.0 - self.behemoth_stone_stacks * BEHEMOTH_STONE_DAMAGE_REDUCTION)
+        # 【圣辉誓约】：每层减伤 2%（无硬性下限）
         if self.is_paladin() and self.paladin_holy_stacks > 0 and not is_true_damage:
-            damage *= max(0.80, 1.0 - self.paladin_holy_stacks * 0.04)
+            damage *= max(0.2, 1.0 - self.paladin_holy_stacks * PALADIN_HOLY_REDUCTION)
         if self.is_sea_sage() and not is_true_damage and self.sea_tide_reduction_timers:
             damage *= max(0.0, 1.0 - min(SEA_SAGE_REDUCTION_MAX_STACKS, len(self.sea_tide_reduction_timers)) * SEA_SAGE_REDUCTION_PER_STACK)
         if self.hex_curse_timer > 0:
@@ -6399,6 +6415,21 @@ class Character:
                     self.design_corrupted_blood = 0.0
         else:
             self.hp -= damage
+        # 圣骑士【神圣治愈】：强化普攻命中 → 20 半径范围伤害 + 50% 伤害转护盾
+        if (source is not None and getattr(source, "job_name", None) == "Paladin"
+                and getattr(source, "paladin_empower_attacks", 0) > 0 and not getattr(self, "is_decoy", False)):
+            if str(damage_type).startswith("basic") or str(damage_type) == "design_spell_basic":
+                try:
+                    attack = float(source.get_current_basic_damage())
+                except (AttributeError, TypeError, ValueError):
+                    attack = 0.0
+                smite = PALADIN_SMITE_BASE + attack * PALADIN_SMITE_ATTACK_RATIO
+                apply_aoe_damage(
+                    self.pos, PALADIN_SMITE_RADIUS, smite, source.owner_id, game_state,
+                    source=source, damage_type="design_physical_paladin_smite",
+                )
+                source.true_shield = float(getattr(source, "true_shield", 0.0)) + damage * PALADIN_HOLY_SHIELD_RATIO
+                source.paladin_empower_attacks = max(0, int(source.paladin_empower_attacks) - 1)
         # 骑士【英勇】：受击后消耗 1 层并回血
         if getattr(self, "knight_valor_stacks", 0) > 0:
             self.consume_knight_valor()
@@ -7059,6 +7090,17 @@ class Character:
         else:
             self.fire_ranged_basic_attack(target, game_state)
 
+    def update_paladin_hot(self, dt):
+        """圣骑士：神圣治愈的 5 秒持续回复。"""
+        if self.job_name != "Paladin" or not self.alive:
+            return
+        if self.paladin_hot_timer > 0:
+            self.paladin_hot_timer = max(0.0, self.paladin_hot_timer - dt)
+            self.paladin_hot_accumulator += dt
+            while self.paladin_hot_accumulator >= PALADIN_HOT_TICK:
+                self.paladin_hot_accumulator -= PALADIN_HOT_TICK
+                self.heal(PALADIN_HOT_BASE + self.max_hp * PALADIN_HOT_HP_RATIO)
+
     def update_knight_valor(self, dt):
         """骑士：每 10 秒累积护盾（上限 50% 最大生命）。"""
         if self.job_name != "Knight" or not self.alive:
@@ -7480,10 +7522,12 @@ class Character:
                 direction = self.recent_move_dir.rotate_rad(angle)
                 spawn_pos = self.pos + direction * 18
                 game_state["summons"].append(Summon(self, spawn_pos, summon_type="skeleton"))
-        elif skill_id == "paladin_heal":
-            self.heal(self.max_hp * 0.20)
-            if self.paladin_holy_stacks > 0:
-                self.add_true_shield(20.0 * self.paladin_holy_stacks)
+        if skill_id == "paladin_heal":
+            # 【神圣治愈】：立刻回复 + 5 秒持续回复 + 3 次强化普攻
+            self.heal(PALADIN_HEAL_INSTANT_BASE + self.max_hp * PALADIN_HEAL_INSTANT_HP_RATIO)
+            self.paladin_hot_timer = PALADIN_HOT_DURATION
+            self.paladin_hot_accumulator = 0.0
+            self.paladin_empower_attacks = PALADIN_EMPOWER_ATTACKS
             self.paladin_buff_timer = PALADIN_BUFF_DURATION
             self.paladin_tick_accumulator = 0.0
         elif skill_id == "ninja_decoy":
@@ -8826,6 +8870,7 @@ class Character:
             self.design_spring_guard_timer = max(0.0, self.design_spring_guard_timer - dt)
         self.update_monk_shi(dt)
         self.update_knight_valor(dt)
+        self.update_paladin_hot(dt)
         # 毒师【炼制】：每存活 5 秒 +1 层
         if self.job_name == "Toxicologist" and self.alive:
             self.toxicologist_corrosion_progress += dt
