@@ -8052,45 +8052,53 @@ class Character:
             # 被动【咒印护体】：施放技能获得 50% 最大生命护盾
             self.add_true_shield(self.max_hp * HEX_SHIELD_HP_RATIO)
         elif skill_id == "chaos_law":
+            # 【混沌法则】：五选一的完全随机效果，各 20%
             roll = random.uniform(0.0, 100.0)
             if roll < 20.0:
-                self.heal(self.max_hp * 0.25)
-            elif roll < 25.0:
+                # 回复 15% 最大生命
+                self.heal(self.max_hp * 0.15)
+            elif roll < 40.0:
+                # 混沌惩戒：(50 + 150% 攻击力) 真实伤害
                 target = select_random_targetable(self, game_state)
                 if target is not None:
-                    target.take_damage(240.0, source=self, damage_type="true_chaos_burst", game_state=game_state)
-            elif roll < 45.0:
+                    smite = 50.0 + self.get_current_basic_damage() * 1.50
+                    target.take_damage(smite, source=self, damage_type="true_chaos_smite", game_state=game_state)
+            elif roll < 60.0:
+                # 混沌重击：(30 + 100% 攻击力) 物理伤害 + 1.5 秒眩晕
                 target = select_nearest_enemy(self, game_state["characters"])
                 if target is not None:
-                    target.take_damage(180.0, source=self, damage_type="chaos_bolt", game_state=game_state)
+                    heavy = 30.0 + self.get_current_basic_damage() * 1.00
+                    target.take_damage(heavy, source=self, damage_type="design_physical_chaos_heavy", game_state=game_state)
                     if hasattr(target, "apply_stun"):
                         target.apply_stun(1.5)
-            elif roll < 65.0:
+            elif roll < 80.0:
+                # 全屏震荡：所有敌人眩晕 1.5 秒
                 for target in get_targetables(game_state):
                     if target.alive and target.owner_id != self.owner_id and hasattr(target, "apply_stun"):
                         target.apply_stun(1.5)
             else:
+                # 追踪弹幕：10 发，每发 30% 攻击力
                 target = select_nearest_enemy(self, game_state["characters"])
                 if target is not None:
+                    bolt_damage = self.get_current_basic_damage() * 0.30
                     for index in range(10):
                         angle_offset = random.uniform(-18.0, 18.0)
-                        direction = (target.pos - self.pos)
+                        direction = target.pos - self.pos
                         if direction.length_squared() == 0:
                             direction = random_unit_vector()
-                        direction = direction.normalize().rotate(angle_offset)
-                        velocity = direction * 290.0
-                        start = self.pos + direction * (self.radius + 6)
+                        direction = direction.normalize().rotate_rad(math.radians(angle_offset))
+                        start = self.pos + direction * (self.radius + 4)
                         game_state["projectiles"].append(
                             Projectile(
                                 start,
-                                velocity,
+                                direction * 320.0,
                                 self,
-                                22.0,
-                                (218, 120, 255),
-                                source_kind="chaos_law",
-                                homing_strength=5.2,
-                                homing_target_id=id(target),
-                                max_range=WEAPON_RANGE_INFINITE,
+                                bolt_damage,
+                                self.color,
+                                source_kind="chaos_bolt",
+                                max_range=320.0,
+                                homing_strength=3.2,
+                                homing_target_id=target.owner_id,
                             )
                         )
         elif skill_id == "ultimate_bounty":
