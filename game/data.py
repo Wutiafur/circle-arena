@@ -327,6 +327,15 @@ BERSERKER_SPIN_RADIUS = 62.0
 # 期间攻击力 +20%、普攻伤害 +50%
 # 忍者【影分身】：脆弱分身被摧毁时，在 100 距离圆形范围造成 (30 + 150% 攻击力) 物理伤害
 # 忍者普攻：三连发，每发造成 60% 攻击力的物理伤害
+# 机械装甲：普攻为 8 连发，每发 20%% 攻击力，每次命中获得 2 MP
+MECH_PASSIVE_HITS = 8
+MECH_HIT_RATIO = 0.20
+MECH_MP_PER_HIT = 2.0
+# 【增压】：开启后 MP 不再积累，攻击力 +100%%，普攻改为 12 连发，持续到死亡
+MECH_OVERDRIVE_HITS = 12
+MECH_OVERDRIVE_ATTACK_BONUS = 1.00
+MECH_MAX_MP = 400.0
+
 NINJA_TRIPLE_HITS = 3
 NINJA_TRIPLE_RATIO = 0.60
 
@@ -1766,15 +1775,16 @@ JOB_DEFS = {
     "Mech Armor": {
         "shape": "wide",
         "color": (126, 132, 142),
-        "max_hp": 1300.8,
+        "max_hp": 1500,
         "mp_mode": "damage_taken_flat",
         "mp_rate": 5.0,
         "attack_type": "ranged",
-        "attack_damage": 9,
+        "attack_damage": 30,
         "attack_range": 285,
-        "attack_interval": 0.88,
+        "attack_interval": 2.0,
         "projectile_speed": 290.0,
         "move_speed": 96.0,
+        "use_design_attack_damage": True, "use_design_attack_speed": True,
         "skill_id": "missile_barrage",
     },
     "Druid": {
@@ -5652,6 +5662,7 @@ MP_CAP_BY_CHARGE = {
     "weapon_pickup": 100.0,
 }
 MP_CAP_ROLE_OVERRIDES = {
+    "Mech Armor": 400.0,
     # 150 电弧织者：以偷蓝为核心，自身池子不宜过大，否则会被同类克制得过弱
     "DesignRole150_arcweaver": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽

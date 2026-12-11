@@ -199,6 +199,7 @@ class Character:
         self.design_spring_guard_timer = 0.0
         self.knight_valor_stacks = 0
         self.paladin_hot_timer = 0.0
+        self.mech_overdrive = False
         self.paladin_hot_accumulator = 0.0
         self.paladin_empower_attacks = 0
         self.paladin_heal_accumulator = 0.0
@@ -5590,6 +5591,9 @@ class Character:
         self.gain_mp(amount * self.max_mp / MAX_MP, reason)
 
     def gain_mp(self, amount, reason):
+        # 【增压】开启后 MP 不再积累
+        if getattr(self, "mech_overdrive", False):
+            return 0.0
         if not self.alive or amount <= 0:
             return
         if self.design_banished:
@@ -7078,7 +7082,35 @@ class Character:
             return self.base_attack_range
         return WEAPON_DEFS[self.held_weapon["weapon_id"]]["range"]
 
+    def fire_mech_burst(self, target, game_state):
+        """机械装甲：普攻多段连发，每发 20% 攻击力；命中获得 MP。"""
+        overdrive = bool(getattr(self, "mech_overdrive", False))
+        hits = MECH_OVERDRIVE_HITS if overdrive else MECH_PASSIVE_HITS
+        damage_multiplier = 1.0 + (MECH_OVERDRIVE_ATTACK_BONUS if overdrive else 0.0)
+        per_hit = self.get_current_basic_damage() * MECH_HIT_RATIO * damage_multiplier
+        direction = target.pos - self.pos
+        if direction.length_squared() == 0:
+            direction = random_unit_vector()
+        else:
+            direction = direction.normalize()
+        for index in range(hits):
+            if not getattr(target, "alive", True):
+                break
+            offset = direction.rotate_rad((index - (hits - 1) * 0.5) * 0.09)
+            shot_start = self.pos + offset * (self.radius + 4)
+            shot_end = self.pos + offset * (self.get_current_attack_range() + 8)
+            game_state["melee_effects"].append(ThrustEffect(shot_start, shot_end, self.get_visual_color()))
+            target.take_damage(
+                per_hit, source=self,
+                damage_type="design_physical_mech_burst", game_state=game_state,
+            )
+            if not overdrive:
+                self.gain_mp(MECH_MP_PER_HIT, "mech_hit")
+
     def fire_basic_attack(self, target, game_state):
+        if self.job_name == "Mech Armor":
+            self.fire_mech_burst(target, game_state)
+            return
         # 【涌泉祭司】普攻改为群体治疗：治疗 3 名生命比例最低的队友，每人 60% 攻击力
         if self.config.get("basic_heals"):
             self.perform_group_heal(game_state)
@@ -7725,6 +7757,10 @@ class Character:
                 game_state["beam_events"].append(BeamEvent(old_pos, target.pos, (255, 230, 120)))
                 spawn_attack_impact(game_state, target.pos, (255, 220, 140), radius=26, thickness=3, burst_count=12)
         elif skill_id == "missile_barrage":
+            # 【增压】：攻击力 +100%、普攻改 12 连发，MP 停止积累，持续到死亡
+            self.mech_overdrive = True
+            return
+        elif False:
             enemies = [enemy for enemy in get_targetables(game_state) if enemy.alive and enemy.owner_id != self.owner_id]
             if enemies:
                 target_pool = random.sample(enemies, min(MECH_MISSILE_TARGETS, len(enemies)))
