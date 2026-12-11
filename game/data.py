@@ -1604,7 +1604,7 @@ JOB_DEFS = {
     "Paladin": {
         "shape": "cross",
         "color": (235, 190, 62),
-        "max_hp": 1000,
+        "max_hp": 2000,
         "mp_mode": "passive",
         "mp_rate": MP_RATE_MEDIUM,
         "attack_type": "melee",
