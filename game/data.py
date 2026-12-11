@@ -611,7 +611,9 @@ WINDRUNNER_REPEL_RADIUS = 30.0
 WINDRUNNER_REPEL_DISTANCE = 55.0
 WINDRUNNER_MP_PER_PIXEL = 0.08
 HEX_CURSE_DURATION = 5.0
-HEX_CURSE_DAMAGE_AMP = 1.5
+# 被动【咒印护体】：施放技能时获得 50% 最大生命的护盾
+HEX_SHIELD_HP_RATIO = 0.50
+HEX_CURSE_DAMAGE_AMP = 1.30
 CHAOS_CHARGE_INTERVAL = 5.0
 GEOMANCER_SPIKE_DAMAGE = 50.0
 GEOMANCER_ROOT_DURATION = 5.0
@@ -2071,15 +2073,16 @@ JOB_DEFS.update(
         "Hexer": {
             "shape": "circle",
             "color": (116, 36, 86),
-            "max_hp": 650.0,
+            "max_hp": 700,
             "mp_mode": "passive",
             "mp_rate": MP_RATE_MEDIUM,
             "attack_type": "melee",
-            "attack_damage": 8,
+            "attack_damage": 20,
             "attack_range": 40,
-            "attack_interval": 0.72,
+            "attack_interval": 1.0,
             "projectile_speed": 285.0,
             "move_speed": 116.0,
+            "use_design_attack_damage": True, "use_design_attack_speed": True,
             "skill_id": "doom_curse",
         },
         "Chaos Demon": {

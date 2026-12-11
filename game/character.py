@@ -8039,10 +8039,18 @@ class Character:
         elif skill_id == "hurricane_storm":
             self.windrunner_storm_timer = WINDRUNNER_STORM_DURATION
         elif skill_id == "doom_curse":
+            # 【厄运诅咒】：标记当前血量最高的敌人，5 秒内移速减半并多承受 30% 伤害
             target = select_highest_hp_enemy(self, game_state["characters"])
             if target is not None:
-                target.hex_curse_timer = max(target.hex_curse_timer, HEX_CURSE_DURATION)
-                target.apply_slow(0.5, HEX_CURSE_DURATION)
+                target.hex_curse_timer = max(getattr(target, "hex_curse_timer", 0.0), HEX_CURSE_DURATION)
+                if hasattr(target, "apply_slow"):
+                    target.apply_slow(0.5, HEX_CURSE_DURATION)
+                try:
+                    spawn_attack_impact(game_state, target.pos, (196, 132, 220), radius=20, thickness=3, burst_count=12)
+                except (NameError, TypeError):
+                    pass
+            # 被动【咒印护体】：施放技能获得 50% 最大生命护盾
+            self.add_true_shield(self.max_hp * HEX_SHIELD_HP_RATIO)
         elif skill_id == "chaos_law":
             roll = random.uniform(0.0, 100.0)
             if roll < 20.0:
