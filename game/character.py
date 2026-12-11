@@ -200,6 +200,8 @@ class Character:
         self.knight_valor_stacks = 0
         self.paladin_hot_timer = 0.0
         self.mech_overdrive = False
+        self.gunslinger_barrage_timer = 0.0
+        self.gunslinger_barrage_fired = 0
         self.paladin_hot_accumulator = 0.0
         self.paladin_empower_attacks = 0
         self.paladin_heal_accumulator = 0.0
@@ -7129,6 +7131,11 @@ class Character:
         if self.job_name == "Mech Armor":
             self.fire_mech_burst(target, game_state)
             return
+        if self.job_name == "Gunslinger" and getattr(target, "alive", True):
+            self.fire_ranged_basic_attack(target, game_state)
+            if random.random() < GUNSLINGER_DOUBLE_SHOT_CHANCE:
+                self.fire_ranged_basic_attack(target, game_state)
+            return
         # 【涌泉祭司】普攻改为群体治疗：治疗 3 名生命比例最低的队友，每人 60% 攻击力
         if self.config.get("basic_heals"):
             self.perform_group_heal(game_state)
@@ -7140,6 +7147,40 @@ class Character:
             self.fire_melee_attack(target, game_state)
         else:
             self.fire_ranged_basic_attack(target, game_state)
+
+    def update_gunslinger_barrage(self, dt, game_state=None):
+        """枪神【枪林弹雨】：3 秒内不可移动，均匀喷出 40 发随机方向子弹。"""
+        if self.job_name != "Gunslinger" or not self.alive:
+            return
+        if self.gunslinger_barrage_timer <= 0:
+            return
+        self.vel *= 0.0
+        self.gunslinger_barrage_timer = max(0.0, self.gunslinger_barrage_timer - dt)
+        if self.gunslinger_barrage_timer <= 1e-6:
+            target_fired = GUNSLINGER_BARRAGE_COUNT
+        else:
+            target_fired = int(
+                GUNSLINGER_BARRAGE_COUNT
+                * (1.0 - self.gunslinger_barrage_timer / GUNSLINGER_BARRAGE_DURATION)
+            )
+        bullet_damage = GUNSLINGER_BULLET_BASE + self.get_current_basic_damage() * GUNSLINGER_BULLET_ATTACK_RATIO
+        while self.gunslinger_barrage_fired < min(GUNSLINGER_BARRAGE_COUNT, target_fired):
+            self.gunslinger_barrage_fired += 1
+            angle = random.uniform(0.0, math.tau)
+            direction = pygame.Vector2(math.cos(angle), math.sin(angle))
+            start = self.pos + direction * (self.radius + 6)
+            if game_state is not None:
+                game_state["projectiles"].append(
+                    Projectile(
+                        start,
+                        direction * 300.0,
+                        self,
+                        bullet_damage,
+                        self.color,
+                        source_kind="bullet_rain",
+                        max_range=250.0,
+                    )
+                )
 
     def update_druid_sprite(self, dt, game_state=None):
         """德鲁伊【精灵之佑】：每 5 秒 30% 概率治疗自身与最近友方各 50 点。"""
@@ -7934,24 +7975,11 @@ class Character:
                     )
                 )
                 self.succubus_barrage_timer = SUCCUBUS_CHARM_DURATION
-        elif skill_id == "bullet_rain":
+        if skill_id == "bullet_rain":
+            # 【枪林弹雨】：3 秒内不可移动，随机 360 度喷 40 发子弹
             self.vel *= 0.0
-            for _ in range(GUNSLINGER_BARRAGE_COUNT):
-                angle = random.uniform(0.0, math.tau)
-                direction = pygame.Vector2(math.cos(angle), math.sin(angle))
-                velocity = direction * 300.0
-                start = self.pos + direction * (self.radius + 6)
-                game_state["projectiles"].append(
-                    Projectile(
-                        start,
-                        velocity,
-                        self,
-                        4.0,
-                        self.color,
-                        source_kind="bullet_rain",
-                        max_range=250.0,
-                    )
-                )
+            self.gunslinger_barrage_timer = GUNSLINGER_BARRAGE_DURATION
+            self.gunslinger_barrage_fired = 0
         elif skill_id == "energy_bulwark":
             facing = self.recent_move_dir if self.recent_move_dir.length_squared() > 0 else self.wander_dir
             if facing.length_squared() == 0:
@@ -9034,6 +9062,7 @@ class Character:
         self.update_knight_valor(dt)
         self.update_paladin_hot(dt)
         self.update_druid_sprite(dt, game_state)
+        self.update_gunslinger_barrage(dt, game_state)
         # 毒师【炼制】：每存活 5 秒 +1 层
         if self.job_name == "Toxicologist" and self.alive:
             self.toxicologist_corrosion_progress += dt

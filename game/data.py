@@ -582,7 +582,14 @@ SUCCUBUS_KISS_SPEED = 250.0
 SUCCUBUS_BARRAGE_SPREAD = 16.0
 SUCCUBUS_BARRAGE_PELLETS = 5
 SUCCUBUS_BARRAGE_DAMAGE_MULTIPLIER = 0.3
-GUNSLINGER_BARRAGE_COUNT = 20
+GUNSLINGER_BARRAGE_COUNT = 40
+# 【枪林弹雨】：3 秒内不可移动，360 度随机喷射 40 发子弹，
+# 每发命中造成 (40 + 100% 攻击力) 物理伤害
+GUNSLINGER_BARRAGE_DURATION = 3.0
+GUNSLINGER_BULLET_BASE = 40.0
+GUNSLINGER_BULLET_ATTACK_RATIO = 1.00
+# 被动【连击】：每次普攻 40% 概率额外攻击一次
+GUNSLINGER_DOUBLE_SHOT_CHANCE = 0.40
 SHIELD_WALL_DURATION = 5.0
 SHIELD_WALL_LENGTH = 160.0
 SHIELD_WALL_THICKNESS = 18.0
@@ -1887,15 +1894,16 @@ JOB_DEFS.update(
         "Gunslinger": {
             "shape": "cross_x",
             "color": (228, 228, 228),
-            "max_hp": 555,
+            "max_hp": 600,
             "mp_mode": "attack_count",
             "mp_rate": 5.0,
             "attack_type": "ranged",
-            "attack_damage": 8,
+            "attack_damage": 20,
             "attack_range": 285,
-            "attack_interval": 0.64,
+            "attack_interval": 1.0,
             "projectile_speed": 325.0,
             "move_speed": 142.0,
+            "use_design_attack_damage": True, "use_design_attack_speed": True,
             "skill_id": "bullet_rain",
         },
         "Shield Guard": {
