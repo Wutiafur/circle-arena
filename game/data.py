@@ -4230,6 +4230,67 @@ JOB_RESISTANCE_PROFILES.setdefault("DesignRole200_spring_acolyte",
                                    {"physical_resistance": 0.94, "spell_resistance": 0.88})
 
 
+# ===== 第二批角色描述同步（骑士 / 陷阱大师 / 涌泉祭司）=====
+_ROLE_DESC_UPDATES_2 = {
+    "Knight": (
+        "英勇壁垒",
+        "展开持续 6 秒的护盾，期间受到的伤害降低 30%，并以每秒 3% 最大生命的速率恢复；"
+        "护盾结束时把期间承受伤害的 25% 在 3 秒内分次反噬给敌人。"
+        "每次施放同时获得 20 层【英勇】：每层使受到的伤害 -2%，每次受击消耗 1 层，"
+        "每消耗 1 层回复（10 + 200% 攻击力 + 1% 最大生命）。",
+        "开战壁垒",
+        "每场战斗开始时最大生命 +15%，战斗结束或进入下一关即失效。"
+        "另外每 10 秒获得（20 + 5% 最大生命）的护盾，护盾总量上限为 50% 最大生命。",
+    ),
+    "DesignRole41_trapmaster": (
+        "显形陷阱",
+        "布置显形的陷阱（红色警示圆环），陷阱以每秒 10 距离缓慢追踪最近的敌人；"
+        "敌人踩中后受到（30 + 20% 攻击力）物理伤害并被眩晕 3 秒（对 BOSS 减半为 1.5 秒），陷阱随即消失。",
+        None,
+        None,
+    ),
+    "DesignRole200_spring_acolyte": (
+        "甘泉涌动",
+        "全队（含自身）回复 25% 最大生命，并获得 3 秒、30% 的减伤。",
+        "涌泉之愈",
+        "普攻不造成伤害，改为治疗 3 名生命比例最低的队友，治疗量为 60% 攻击力。",
+    ),
+}
+for _job2, (_s2, _d2, _p2, _pd2) in _ROLE_DESC_UPDATES_2.items():
+    _entry2 = POKEDEX_LOCALIZATION.setdefault(_job2, {})
+    if _s2:
+        _entry2["skill_name"] = _s2
+    if _d2:
+        _entry2["skill_description"] = _d2
+    if _p2:
+        _entry2["passive_name"] = _p2
+    if _pd2:
+        _entry2["passive_description"] = _pd2
+
+_ROLE_DESC_EN_2 = {
+    "Knight": (
+        "Valor Bulwark",
+        "Raises a 6s shield: -30% damage taken and heals 3% max HP per second; when it ends, "
+        "25% of the damage absorbed is returned to enemies over 3s. Also grants 20 Valor stacks: "
+        "each stack gives -2% damage taken, is consumed per hit taken, and heals "
+        "(10 + 200% ATK + 1% max HP).",
+    ),
+    "DesignRole41_trapmaster": (
+        "Revealed Trap",
+        "Places a visible trap (red warning ring) that creeps toward the nearest enemy at 10 units/s; "
+        "when stepped on it deals (30 + 20% ATK) physical damage and stuns for 3s (1.5s vs bosses), then vanishes.",
+    ),
+    "DesignRole200_spring_acolyte": (
+        "Spring Surge",
+        "Heals the whole team (including self) for 25% max HP and grants 3s of 30% damage reduction.",
+    ),
+}
+for _job3, (_en_name3, _en_desc3) in _ROLE_DESC_EN_2.items():
+    if _job3 in CHARACTER_DATA:
+        CHARACTER_DATA[_job3]["skill_name"] = _en_name3
+        CHARACTER_DATA[_job3]["skill_description"] = _en_desc3
+
+
 def get_pokedex_data(key):
     data = CHARACTER_DATA[key]
     localized = POKEDEX_LOCALIZATION.get(key, {})
