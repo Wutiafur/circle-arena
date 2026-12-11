@@ -272,6 +272,18 @@ SLOW_DURATION = 1.8
 SLOW_FACTOR = 0.8
 
 # 骑士【开战壁垒】：每场战斗开始时最大生命 +15%（战斗结束即失效，下场重新生效）
+# 死灵法师【亡者苏生】：召唤 2 只骷髅（生命 100 / 攻击 30）
+NECRO_SKELETON_HP = 100.0
+NECRO_SKELETON_ATTACK = 30.0
+NECRO_SKELETON_COUNT = 2
+# 【亡骨共鸣】：每层使骷髅伤害 +10%%、自身移速 +3%%
+NECRO_BONE_SKELETON_DAMAGE = 0.10
+NECRO_BONE_MOVE_BONUS = 0.03
+# 骷髅阵亡爆裂：(20 + 100%% 攻击力) 法术伤害，并回复 1%% 最大生命
+NECRO_BONE_BURST_BASE = 20.0
+NECRO_BONE_BURST_ATTACK_RATIO = 1.00
+NECRO_BONE_BURST_HEAL_RATIO = 0.01
+
 KNIGHT_OPENING_HP_BONUS = 0.15
 # 骑士【壁垒积累】：每 10 秒获得 (20 + 5% 最大生命) 护盾，上限 50% 最大生命
 KNIGHT_SHIELD_INTERVAL = 10.0

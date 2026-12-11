@@ -5228,10 +5228,18 @@ class Character:
             if self.pyro_ember_stacks > 0:
                 self.pyro_ember_timer = PYRO_EMBER_DURATION
         if self.is_necromancer():
+            # 【亡骨共鸣】：每次造成伤害积攒 1 层（上限 10 层）
             self.necromancer_bone_progress += damage
-            while self.necromancer_bone_progress >= 15.0 and self.necromancer_bone_stacks < 5:
-                self.necromancer_bone_progress -= 15.0
+            if self.necromancer_bone_stacks < 10:
                 self.necromancer_bone_stacks += 1
+                self.necromancer_bone_progress = 0.0
+                # 每层提升 3% 移速（增量施加，可逆）
+                _prev_bone = int(getattr(self, "necromancer_bone_speed_applied", 0))
+                if _prev_bone != self.necromancer_bone_stacks:
+                    self.move_speed *= (1.0 + self.necromancer_bone_stacks * NECRO_BONE_MOVE_BONUS) / (
+                        1.0 + _prev_bone * NECRO_BONE_MOVE_BONUS
+                    )
+                    self.necromancer_bone_speed_applied = self.necromancer_bone_stacks
             if self.necromancer_bone_stacks > 0:
                 self.necromancer_bone_timer = 8.0
         if self.is_bomber():
@@ -7468,8 +7476,6 @@ class Character:
                 self.sniper_stationary_timer = 0.0
         elif skill_id == "necro_summon":
             angles = (-0.8, 0.8)
-            if self.necromancer_bone_stacks >= 5:
-                angles = (-0.8, 0.0, 0.8)
             for angle in angles:
                 direction = self.recent_move_dir.rotate_rad(angle)
                 spawn_pos = self.pos + direction * 18

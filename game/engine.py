@@ -1245,12 +1245,14 @@ class Summon(_TargetableProps):
             self.shape = "diamond"
             self.color = (210, 214, 224)
             self.radius = 9
-            self.hp = 42
-            self.max_hp = 42
+            self.hp = NECRO_SKELETON_HP
+            self.max_hp = NECRO_SKELETON_HP
             self.speed = 154.0
             self.lifetime = 12.0
-            self.damage = 9
-            self.burst_damage = 8.0
+            # 亡骨层数提升骷髅伤害
+            bone_stacks = int(getattr(owner, "necromancer_bone_stacks", 0)) if owner is not None else 0
+            self.damage = NECRO_SKELETON_ATTACK * (1.0 + bone_stacks * NECRO_BONE_SKELETON_DAMAGE)
+            self.burst_damage = 0.0
             self.burst_radius = 36.0
 
     def take_damage(self, amount, source=None, damage_type="basic", game_state=None, ignore_shields=False, ignore_equilibrium_thresholds=False, ignore_physical_resistance=False):
@@ -1333,9 +1335,18 @@ class Summon(_TargetableProps):
     def _explode_on_fall(self, game_state):
         if self.summon_type != "skeleton" or game_state is None:
             return
-        apply_aoe_damage(self.pos, self.burst_radius, self.burst_damage, self.owner_id, game_state, source=self.owner, damage_type="necro_bone_burst")
-        if self.owner is not None and hasattr(self.owner, "heal"):
-            self.owner.heal(12.0)
+        owner = self.owner
+        try:
+            attack = float(owner.get_current_basic_damage()) if owner is not None else 0.0
+        except (AttributeError, TypeError, ValueError):
+            attack = 0.0
+        burst = NECRO_BONE_BURST_BASE + attack * NECRO_BONE_BURST_ATTACK_RATIO
+        apply_aoe_damage(
+            self.pos, self.burst_radius, burst, self.owner_id, game_state,
+            source=owner, damage_type="design_spell_necro_bone_burst",
+        )
+        if owner is not None and hasattr(owner, "heal"):
+            owner.hp = min(owner.max_hp, owner.hp + owner.max_hp * NECRO_BONE_BURST_HEAL_RATIO)
 
 
 class Mine:
