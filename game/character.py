@@ -1342,6 +1342,11 @@ class Character:
         # 【虚弱】：攻击力降低 50%
         if getattr(self, "design_weak_timer", 0.0) > 0:
             damage *= ASSASSIN_WEAK_DAMAGE_MULT
+        # 【重量级】：每 1000 生命值提升 20% 攻击力
+        if self.job_name == "Smasher":
+            heavy_stacks = int(self.max_hp // SMASHER_HEAVY_HP_STEP)
+            if heavy_stacks > 0:
+                damage *= 1.0 + heavy_stacks * SMASHER_HEAVY_ATTACK_BONUS
         # 圣骑士【神圣治愈】强化普攻：伤害 +150%（限 3 次）
         if getattr(self, "paladin_empower_attacks", 0) > 0:
             damage *= (1.0 + PALADIN_EMPOWER_BONUS)
@@ -8726,9 +8731,17 @@ class Character:
                     if not target.alive or target.owner_id == self.owner_id:
                         continue
                     if (target.pos - self.pos).length() <= SMASHER_SLAM_RADIUS + getattr(target, "radius", 0):
-                        target.take_damage(SMASHER_SLAM_DAMAGE, source=self, damage_type="ground_slam", game_state=game_state)
+                        slam_damage = (
+                            SMASHER_SLAM_DAMAGE
+                            + self.max_hp * SMASHER_SLAM_HP_RATIO
+                            + self.get_current_basic_damage() * SMASHER_SLAM_ATTACK_RATIO
+                        )
+                        target.take_damage(
+                            slam_damage, source=self,
+                            damage_type="design_physical_ground_slam", game_state=game_state,
+                        )
                         if hasattr(target, "apply_slow"):
-                            target.apply_slow(0.8, 3.0)
+                            target.apply_slow(SMASHER_SLAM_SLOW, 3.0)
                 self.smasher_leap_target = None
         if self.swordmaster_invuln_timer > 0:
             self.swordmaster_invuln_timer = max(0.0, self.swordmaster_invuln_timer - dt)

@@ -562,9 +562,15 @@ ELECTRO_DOOM_DURATION = 10.0
 ELECTRO_DOOM_DPS = 50.0
 ELECTRO_DOOM_EXECUTE_RATIO = 0.10
 PUPPETEER_CONTROL_DURATION = 10.0
-SMASHER_LEAP_DURATION = 0.65
-SMASHER_SLAM_RADIUS = 40.0
-SMASHER_SLAM_DAMAGE = 30.0
+SMASHER_LEAP_DURATION = 1.0
+SMASHER_SLAM_RADIUS = 60.0
+SMASHER_SLAM_DAMAGE = 10.0
+SMASHER_SLAM_HP_RATIO = 0.02
+SMASHER_SLAM_ATTACK_RATIO = 1.00
+SMASHER_SLAM_SLOW = 0.50
+# 【重量级】：每 1000 生命值提升 20% 攻击力
+SMASHER_HEAVY_HP_STEP = 1000.0
+SMASHER_HEAVY_ATTACK_BONUS = 0.20
 SUCCUBUS_CHARM_DURATION = 3.0
 SUCCUBUS_KISS_SPEED = 250.0
 SUCCUBUS_BARRAGE_SPREAD = 16.0
@@ -1843,15 +1849,16 @@ JOB_DEFS.update(
         "Smasher": {
             "shape": "truck",
             "color": (164, 72, 56),
-            "max_hp": 1400.7,
+            "max_hp": 1000,
             "mp_mode": "damage_taken_flat",
             "mp_rate": 8.0,
             "attack_type": "melee",
-            "attack_damage": 12,
+            "attack_damage": 60,
             "attack_range": 52,
-            "attack_interval": 0.92,
+            "attack_interval": 4.0,
             "projectile_speed": 260.0,
             "move_speed": 94.0,
+            "use_design_attack_damage": True, "use_design_attack_speed": True,
             "skill_id": "ground_slam",
             "radius_scale": 1.18,
             "melee_aoe_radius": 36.0,
