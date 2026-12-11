@@ -6279,9 +6279,10 @@ class Character:
         if self.is_windstorm_fox() and damage > 0 and (source_character is None or source_character.owner_id != self.owner_id):
             self.gain_mp_scaled(5.0, "windstorm_hit")
         if self.job_name == "Behemoth" and damage > 0:
+            # 【岩壳重压】：每受到 50 点伤害获得 1 层
             self.behemoth_stone_progress += damage
-            while self.behemoth_stone_progress >= 20.0 and self.behemoth_stone_stacks < BEHEMOTH_STONE_STACK_MAX:
-                self.behemoth_stone_progress -= 20.0
+            while self.behemoth_stone_progress >= BEHEMOTH_STONE_BUILD and self.behemoth_stone_stacks < BEHEMOTH_STONE_STACK_MAX:
+                self.behemoth_stone_progress -= BEHEMOTH_STONE_BUILD
                 self.behemoth_stone_stacks += 1
             if self.behemoth_stone_stacks > 0:
                 self.behemoth_stone_timer = BEHEMOTH_STONE_DECAY
@@ -7612,7 +7613,10 @@ class Character:
                     )
                 )
         elif skill_id == "behemoth_stomp":
-            stomp_damage = BEHEMOTH_STOMP_DAMAGE * (1.0 + self.behemoth_stone_stacks * BEHEMOTH_STONE_ATTACK_BONUS)
+            # 【践踏】：(25 + 100% 攻击力) 物理伤害；满层时伤害 +50%
+            stomp_damage = BEHEMOTH_STOMP_DAMAGE + self.get_current_basic_damage() * BEHEMOTH_STOMP_ATTACK_RATIO
+            if self.behemoth_stone_stacks >= BEHEMOTH_STONE_STACK_MAX:
+                stomp_damage *= 1.0 + BEHEMOTH_STONE_ATTACK_BONUS
             for target in get_targetables(game_state):
                 if not target.alive or target.owner_id == self.owner_id:
                     continue
@@ -7620,7 +7624,11 @@ class Character:
                     target.take_damage(stomp_damage, source=self, damage_type="behemoth_stomp", game_state=game_state)
                     if hasattr(target, "apply_stun"):
                         target.apply_stun(BEHEMOTH_STOMP_STUN)
-            self.add_true_shield(BEHEMOTH_TRUE_SHIELD + self.behemoth_stone_stacks * 20.0)
+            # 真实护盾：5% 最大生命；满层时获得量 +50%
+            shield_gain = self.max_hp * BEHEMOTH_TRUE_SHIELD_HP_RATIO
+            if self.behemoth_stone_stacks >= BEHEMOTH_STONE_STACK_MAX:
+                shield_gain *= 1.0 + BEHEMOTH_STONE_ATTACK_BONUS
+            self.add_true_shield(shield_gain)
         elif skill_id == "toxic_nova":
             # 向最近敌人丢毒瓶：命中造成 40 物理伤害，并在其脚下展开毒阵
             target = select_nearest_enemy(self, game_state["characters"])
