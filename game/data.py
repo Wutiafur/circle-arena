@@ -615,7 +615,13 @@ HEX_CURSE_DURATION = 5.0
 HEX_SHIELD_HP_RATIO = 0.50
 HEX_CURSE_DAMAGE_AMP = 1.30
 CHAOS_CHARGE_INTERVAL = 5.0
-GEOMANCER_SPIKE_DAMAGE = 50.0
+GEOMANCER_SPIKE_DAMAGE = 20.0
+# 【岩刺突袭】：(20 + 2%% 目标最大生命 + 50%% 攻击力) 物理伤害，定身 5 秒
+GEOMANCER_SPIKE_TARGET_HP_RATIO = 0.02
+GEOMANCER_SPIKE_ATTACK_RATIO = 0.50
+# 被动【岩石庇护】：每次受到伤害 30%% 概率获得 2%% 最大生命护盾
+GEOMANCER_SHELTER_CHANCE = 0.30
+GEOMANCER_SHELTER_HP_RATIO = 0.02
 GEOMANCER_ROOT_DURATION = 5.0
 BARD_SONG_DURATION = 6.0
 BARD_SONG_RADIUS = 150.0
@@ -2126,15 +2132,16 @@ JOB_DEFS.update(
         "Geomancer": {
             "shape": "trapezoid",
             "color": (126, 92, 58),
-            "max_hp": 1100.8,
+            "max_hp": 1200,
             "mp_mode": "damage_taken_flat",
             "mp_rate": 10.0,
             "attack_type": "melee",
-            "attack_damage": 11,
+            "attack_damage": 30,
             "attack_range": 46,
-            "attack_interval": 0.86,
+            "attack_interval": 1.5,
             "projectile_speed": 280.0,
             "move_speed": 92.0,
+            "use_design_attack_damage": True, "use_design_attack_speed": True,
             "skill_id": "stone_spikes",
         },
         "Bard": {

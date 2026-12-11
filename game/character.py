@@ -1072,6 +1072,7 @@ class Character:
     def gain_save(self, amount):
         """钉锤工【保存】：叠加保存层数；超过上限（25）的溢出部分 ×5 转化为【漆黑之神的加护】。"""
         if not self.alive or amount <= 0:
+            return 0.0
             return
         before_cap = min(SAVE_CAP, self.hammer_save)
         self.hammer_save += amount
@@ -5855,6 +5856,9 @@ class Character:
     ):
         if not self.alive or amount <= 0:
             return 0.0
+        # 地术师【岩石庇护】：受到伤害 30% 概率获得 2% 最大生命护盾
+        if self.job_name == "Geomancer" and not str(damage_type).startswith("true_") and random.random() < GEOMANCER_SHELTER_CHANCE:
+            self.true_shield = float(getattr(self, "true_shield", 0.0)) + self.max_hp * GEOMANCER_SHELTER_HP_RATIO
         if self.swordmaster_invuln_timer > 0 or self.smasher_leap_timer > 0 or self.valkyrie_dive_timer > 0 or self.design_untargetable_timer > 0:
             return 0.0
         if self.is_soul_moth() and self.design_soul_moth_form and not str(damage_type).startswith("true_") and random.random() < SOUL_MOTH_EVADE_CHANCE:
@@ -8128,7 +8132,12 @@ class Character:
             enemies = [enemy for enemy in game_state["characters"] if enemy.alive and enemy.owner_id != self.owner_id]
             if enemies:
                 for target in random.sample(enemies, min(3, len(enemies))):
-                    target.take_damage(GEOMANCER_SPIKE_DAMAGE, source=self, damage_type="stone_spikes", game_state=game_state)
+                    spike_damage = (
+                        GEOMANCER_SPIKE_DAMAGE
+                        + target.max_hp * GEOMANCER_SPIKE_TARGET_HP_RATIO
+                        + self.get_current_basic_damage() * GEOMANCER_SPIKE_ATTACK_RATIO
+                    )
+                    target.take_damage(spike_damage, source=self, damage_type="design_physical_stone_spikes", game_state=game_state)
                     target.apply_root(GEOMANCER_ROOT_DURATION)
                     game_state["beam_events"].append(BeamEvent(target.pos + pygame.Vector2(0, 24), target.pos, (168, 120, 80)))
         elif skill_id == "battle_song":
