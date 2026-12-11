@@ -326,6 +326,10 @@ BERSERKER_SPIN_RADIUS = 62.0
 # 狂战士旋风：伤害 6 + 50% 攻击力、命中回复 8 + 10% 攻击力，
 # 期间攻击力 +20%、普攻伤害 +50%
 # 忍者【影分身】：脆弱分身被摧毁时，在 100 距离圆形范围造成 (30 + 150% 攻击力) 物理伤害
+# 忍者普攻：三连发，每发造成 60% 攻击力的物理伤害
+NINJA_TRIPLE_HITS = 3
+NINJA_TRIPLE_RATIO = 0.60
+
 NINJA_DECOY_EXPLODE_RADIUS = 100.0
 NINJA_DECOY_EXPLODE_BASE = 30.0
 NINJA_DECOY_EXPLODE_RATIO = 1.50

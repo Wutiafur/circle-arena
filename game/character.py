@@ -7161,6 +7161,30 @@ class Character:
         return healed
 
     def fire_melee_attack(self, target, game_state):
+        # 忍者【三连手里剑】：一次普攻打出 3 段，每段 60% 攻击力物理伤害
+        if self.job_name == "Ninja":
+            direction = target.pos - self.pos
+            if direction.length_squared() == 0:
+                direction = random_unit_vector()
+            else:
+                direction = direction.normalize()
+            swing_start = self.pos + direction * (self.radius + 2)
+            swing_end = self.pos + direction * (self.get_current_attack_range() + 10)
+            hit_damage = self.get_current_basic_damage() * NINJA_TRIPLE_RATIO
+            for index in range(NINJA_TRIPLE_HITS):
+                if not getattr(target, "alive", True):
+                    break
+                offset = direction.rotate_rad((index - 1) * 0.22)
+                slash_start = self.pos + offset * (self.radius + 2)
+                slash_end = self.pos + offset * (self.get_current_attack_range() + 10)
+                game_state["melee_effects"].append(
+                    ThrustEffect(slash_start, slash_end, self.get_visual_color())
+                )
+                target.take_damage(
+                    hit_damage, source=self,
+                    damage_type="design_physical_ninja_triple", game_state=game_state,
+                )
+            return
         direction = target.pos - self.pos
         if direction.length_squared() == 0:
             direction = random_unit_vector()
