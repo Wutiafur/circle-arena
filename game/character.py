@@ -429,6 +429,7 @@ class Character:
         self.time_rewind_snapshot_timer = 0.0
         self.druid_form_timer = 0.0
         self.druid_bonus_hp_active = 0.0
+        self.druid_sprite_timer = DRUID_SPRITE_INTERVAL
         self.doom_timer = 0.0
         self.control_timer = 0.0
         self.control_owner_id = None
@@ -1311,6 +1312,9 @@ class Character:
         return f"design_physical_{base_name}"
 
     def get_current_basic_attack_type(self):
+        # 德鲁伊【巨熊形态】：普攻改为近战
+        if self.job_name == "Druid" and getattr(self, "druid_form_timer", 0.0) > 0:
+            return "melee"
         if self.druid_form_timer > 0 and self.held_weapon is None:
             return "melee"
         if self.is_dragon():
@@ -7123,6 +7127,33 @@ class Character:
         else:
             self.fire_ranged_basic_attack(target, game_state)
 
+    def update_druid_sprite(self, dt, game_state=None):
+        """德鲁伊【精灵之佑】：每 5 秒 30% 概率治疗自身与最近友方各 50 点。"""
+        if self.job_name != "Druid" or not self.alive:
+            return
+        self.druid_sprite_timer -= dt
+        if self.druid_sprite_timer > 0:
+            return
+        self.druid_sprite_timer = DRUID_SPRITE_INTERVAL
+        if random.random() > DRUID_SPRITE_CHANCE:
+            return
+        self.heal(DRUID_SPRITE_HEAL)
+        if game_state is None:
+            return
+        nearest = None
+        best = None
+        for unit in game_state.get("characters", []):
+            if not getattr(unit, "alive", False) or unit is self:
+                continue
+            if getattr(unit, "owner_id", None) != self.owner_id:
+                continue
+            dist = (unit.pos - self.pos).length_squared()
+            if best is None or dist < best:
+                best = dist
+                nearest = unit
+        if nearest is not None:
+            nearest.heal(DRUID_SPRITE_HEAL)
+
     def update_paladin_hot(self, dt):
         """圣骑士：神圣治愈的 5 秒持续回复。"""
         if self.job_name != "Paladin" or not self.alive:
@@ -7194,6 +7225,26 @@ class Character:
         return healed
 
     def fire_melee_attack(self, target, game_state):
+        # 德鲁伊【巨熊形态】：近战重击，150% 攻击力并眩晕 1 秒
+        if self.job_name == "Druid" and getattr(self, "druid_form_timer", 0.0) > 0:
+            direction = target.pos - self.pos
+            if direction.length_squared() == 0:
+                direction = random_unit_vector()
+            else:
+                direction = direction.normalize()
+            swing_start = self.pos + direction * (self.radius + 2)
+            swing_end = self.pos + direction * (self.get_current_attack_range() + 12)
+            game_state["melee_effects"].append(
+                MeleeSwingEffect(swing_start, swing_end, self.get_visual_color())
+            )
+            bear_damage = self.get_current_basic_damage() * DRUID_FORM_DAMAGE_MULTIPLIER
+            target.take_damage(
+                bear_damage, source=self,
+                damage_type="design_physical_bear_maul", game_state=game_state,
+            )
+            if hasattr(target, "apply_stun"):
+                target.apply_stun(DRUID_FORM_STUN)
+            return
         # 忍者【三连手里剑】：一次普攻打出 3 段，每段 60% 攻击力物理伤害
         if self.job_name == "Ninja":
             direction = target.pos - self.pos
@@ -7789,8 +7840,9 @@ class Character:
                     )
         elif skill_id == "bear_form":
             if self.druid_form_timer <= 0 and self.druid_bonus_hp_active <= 0:
-                self.max_hp += DRUID_FORM_BONUS_HP
-                self.druid_bonus_hp_active = DRUID_FORM_BONUS_HP
+                _bonus = self.max_hp * DRUID_FORM_BONUS_HP_RATIO
+                self.max_hp += _bonus
+                self.druid_bonus_hp_active = _bonus
             self.druid_form_timer = DRUID_FORM_DURATION
             self.radius = self.base_radius * 1.5
             self.heal(DRUID_FORM_HEAL)
@@ -8654,6 +8706,8 @@ class Character:
         if self.druid_form_timer > 0:
             self.druid_form_timer = max(0.0, self.druid_form_timer - dt)
             self.radius = self.base_radius * 1.5
+            # 每秒回复 2% ×(额外生命 + 最大生命)
+            self.heal((self.druid_bonus_hp_active + self.max_hp) * DRUID_FORM_REGEN_RATIO * dt)
             if self.druid_form_timer == 0:
                 self.radius = self.base_radius
                 if self.druid_bonus_hp_active > 0:
@@ -8939,6 +8993,7 @@ class Character:
         self.update_monk_shi(dt)
         self.update_knight_valor(dt)
         self.update_paladin_hot(dt)
+        self.update_druid_sprite(dt, game_state)
         # 毒师【炼制】：每存活 5 秒 +1 层
         if self.job_name == "Toxicologist" and self.alive:
             self.toxicologist_corrosion_progress += dt
