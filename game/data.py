@@ -1396,6 +1396,14 @@ HELLBRINGER_RING_COLOR = (236, 92, 52)
 SEA_SAGE_WAVE_LENGTH = 48.0
 BOUNTY_DAMAGE_BONUS = 0.10
 BOUNTY_COIN_DAMAGE_BONUS = 0.06
+
+# 【终极悬赏】：攻击悬赏目标额外 +20%% 伤害并获得 1 赏金币，
+# 每枚金币提升 5 点攻击力
+BOUNTY_TARGET_DAMAGE_BONUS = 0.20
+BOUNTY_COIN_ATTACK_BONUS = 5.0
+# 被动【赏金猎杀】：普攻 10%% 概率消耗 1 枚金币，追加 150%% 攻击力物理伤害
+BOUNTY_SPEND_CHANCE = 0.10
+BOUNTY_SPEND_DAMAGE_RATIO = 1.50
 SHAMAN_TOTEM_RANGE = 60.0
 SHAMAN_TOTEM_DAMAGE = 8.0
 SHAMAN_TOTEM_HP = 30.0
@@ -2103,15 +2111,16 @@ JOB_DEFS.update(
         "Bounty Hunter": {
             "shape": "pentagon",
             "color": (134, 108, 40),
-            "max_hp": 720,
+            "max_hp": 750,
             "mp_mode": "damage_dealt_flat",
             "mp_rate": 10.0,
             "attack_type": "ranged",
-            "attack_damage": 9,
+            "attack_damage": 30,
             "attack_range": 290,
-            "attack_interval": 0.74,
+            "attack_interval": 1.5,
             "projectile_speed": 320.0,
             "move_speed": 146.0,
+            "use_design_attack_damage": True, "use_design_attack_speed": True,
             "skill_id": "ultimate_bounty",
         },
         "Geomancer": {

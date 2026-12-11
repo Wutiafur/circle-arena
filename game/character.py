@@ -1391,6 +1391,9 @@ class Character:
         if self.is_vampire():
             damage *= 1.0 + self.get_vampire_blood_stacks() * 0.05
         if self.job_name == "Bounty Hunter":
+            # 每枚赏金币提升 5 点攻击力（换算为等比增伤）
+            _base_atk = max(1.0, float(self.config.get("attack_damage", 1.0)))
+            damage *= 1.0 + (self.bounty_coins * BOUNTY_COIN_ATTACK_BONUS) / _base_atk
             damage *= 1.0 + self.bounty_coins * BOUNTY_COIN_DAMAGE_BONUS
         if self.druid_form_timer > 0 and self.held_weapon is None:
             damage *= DRUID_FORM_DAMAGE_MULTIPLIER
@@ -1930,7 +1933,7 @@ class Character:
         ):
             return 1.0 + VERDICT_HASTE_DAMAGE_BONUS
         if self.job_name == "Bounty Hunter" and target is not None and target.owner_id == self.bounty_target_id:
-            return 1.0 + BOUNTY_DAMAGE_BONUS
+            return 1.0 + BOUNTY_TARGET_DAMAGE_BONUS
         if self.job_name == "DesignRole73_illuminator" and getattr(target, "job_name", None) == "DesignRole72_soul_eater":
             return 1.2
         if self.job_name == "Sniper" and target is not None:
@@ -7140,6 +7143,14 @@ class Character:
         if self.job_name == "Mech Armor":
             self.fire_mech_burst(target, game_state)
             return
+        # 赏金猎人【赏金猎杀】：普攻 10% 概率消耗 1 枚金币追加 150% 攻击力
+        if (self.job_name == "Bounty Hunter" and getattr(target, "alive", True)
+                and getattr(self, "bounty_coins", 0) > 0 and random.random() < BOUNTY_SPEND_CHANCE):
+            self.bounty_coins -= 1
+            target.take_damage(
+                self.get_current_basic_damage() * BOUNTY_SPEND_DAMAGE_RATIO,
+                source=self, damage_type="design_physical_bounty_execute", game_state=game_state,
+            )
         if self.job_name == "Gunslinger" and getattr(target, "alive", True):
             self.fire_ranged_basic_attack(target, game_state)
             if random.random() < GUNSLINGER_DOUBLE_SHOT_CHANCE:
@@ -8108,7 +8119,11 @@ class Character:
                 if enemy.alive and enemy.owner_id != self.owner_id and getattr(enemy, "is_main_character", True)
             ]
             if enemies:
-                self.bounty_target_id = random.choice(enemies).owner_id
+                chosen = random.choice(enemies)
+                self.bounty_target_id = chosen.owner_id
+                for unit in game_state["characters"]:
+                    unit.is_bounty_target = False
+                chosen.is_bounty_target = True
         elif skill_id == "stone_spikes":
             enemies = [enemy for enemy in game_state["characters"] if enemy.alive and enemy.owner_id != self.owner_id]
             if enemies:
@@ -10294,6 +10309,20 @@ class Character:
             entries.append(("empower", 1))
         return entries
 
+    def draw_bounty_marker(self, surface, label_font=None):
+        """被悬赏标记：头顶绘制金色菱形与「悬赏」字样。"""
+        if not self.alive:
+            return
+        cx = int(self.pos.x)
+        top = int(self.pos.y - self.radius - 34)
+        size = 7
+        points = [(cx, top - size), (cx + size, top), (cx, top + size), (cx - size, top)]
+        pygame.draw.polygon(surface, (255, 206, 92), points)
+        pygame.draw.polygon(surface, (120, 82, 20), points, 1)
+        if label_font is not None:
+            text = label_font.render("悬赏", True, (255, 220, 120))
+            surface.blit(text, text.get_rect(center=(cx, top - 16)))
+
     def draw_giant_laser(self, surface):
         """巨型头颅的激光：宽 100、长度贯穿全场的矩形光束。"""
         if self.job_name != "CampaignBoss_GiantHead" or not getattr(self, "_giant_firing", False):
@@ -10364,6 +10393,8 @@ class Character:
         self.draw_shape(surface)
         self.draw_bars(surface, label_font)
         self.draw_status_row(surface)
+        if getattr(self, "is_bounty_target", False):
+            self.draw_bounty_marker(surface, label_font)
         self.draw_giant_laser(surface)
         self.draw_skill_fx(surface)
         # 充能师过载受益者：头顶悬浮金色「充」字铭文（充能师本人已用充能核表示，不重复）
