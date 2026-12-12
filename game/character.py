@@ -9680,7 +9680,7 @@ class Character:
             if total_shield > 0:
                 shield_rect = pygame.Rect(active_rect.left, active_rect.top - 7, active_rect.width, 4)
                 pygame.draw.rect(surface, (46, 58, 78), shield_rect, border_radius=2)
-                shield_cap = max(BEHEMOTH_TRUE_SHIELD, self.max_hp * BLOODWRAITH_SHIELD_RATIO, total_shield)
+                shield_cap = max(self.max_hp * BEHEMOTH_TRUE_SHIELD_HP_RATIO, self.max_hp * BLOODWRAITH_SHIELD_RATIO, total_shield)
                 shield_ratio = clamp(total_shield / shield_cap, 0.0, 1.0)
                 fill = shield_rect.copy()
                 fill.width = max(1, int(shield_rect.width * shield_ratio))
@@ -9765,7 +9765,7 @@ class Character:
         if total_shield > 0:
             shield_rect = pygame.Rect(hp_rect.left, hp_rect.top - 7, hp_rect.width, 4)
             pygame.draw.rect(surface, (46, 58, 78), shield_rect, border_radius=2)
-            shield_cap = max(BEHEMOTH_TRUE_SHIELD, self.max_hp * BLOODWRAITH_SHIELD_RATIO, total_shield)
+            shield_cap = max(self.max_hp * BEHEMOTH_TRUE_SHIELD_HP_RATIO, self.max_hp * BLOODWRAITH_SHIELD_RATIO, total_shield)
             shield_ratio = clamp(total_shield / shield_cap, 0.0, 1.0)
             fill = shield_rect.copy()
             fill.width = max(1, int(shield_rect.width * shield_ratio))
