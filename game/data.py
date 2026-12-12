@@ -329,6 +329,7 @@ BERSERKER_SPIN_RADIUS = 62.0
 # 忍者普攻：三连发，每发造成 60% 攻击力的物理伤害
 # 机械装甲：普攻为 8 连发，每发 20%% 攻击力，每次命中获得 2 MP
 MECH_PASSIVE_HITS = 8
+MECH_BURST_DURATION = 1.20
 MECH_HIT_RATIO = 0.20
 MECH_MP_PER_HIT = 2.0
 # 【增压】：开启后 MP 不再积累，攻击力 +100%%，普攻改为 12 连发，持续到死亡

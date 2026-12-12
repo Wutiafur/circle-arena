@@ -200,6 +200,10 @@ class Character:
         self.knight_valor_stacks = 0
         self.paladin_hot_timer = 0.0
         self.mech_overdrive = False
+        self.mech_burst_timer = 0.0
+        self.mech_burst_remaining = 0
+        self.mech_burst_target = None
+        self.mech_burst_tick = 0.0
         self.gunslinger_barrage_timer = 0.0
         self.gunslinger_barrage_fired = 0
         self.paladin_hot_accumulator = 0.0
@@ -1895,6 +1899,9 @@ class Character:
         return self._get_basic_attack_cooldown_impl()
 
     def _get_basic_attack_cooldown_impl(self):
+        # 机械装甲：弹幕未打完时不能进行下一次普攻
+        if getattr(self, "mech_burst_remaining", 0) > 0:
+            return 999.0
         _cooldown = self._get_basic_attack_cooldown_core()
         # 【虚弱】：攻速降低 20%（间隔 ×1.25）
         if getattr(self, "design_weak_timer", 0.0) > 0:
@@ -7119,29 +7126,55 @@ class Character:
         return WEAPON_DEFS[self.held_weapon["weapon_id"]]["range"]
 
     def fire_mech_burst(self, target, game_state):
-        """机械装甲：普攻多段连发，每发 20% 攻击力；命中获得 MP。"""
+        """机械装甲：启动弹幕，在 1.2 秒内分段打出 8（增压时 12）发。"""
+        if self.mech_burst_remaining > 0:
+            # 弹幕未打完，不能开始下一次普攻
+            return
         overdrive = bool(getattr(self, "mech_overdrive", False))
-        hits = MECH_OVERDRIVE_HITS if overdrive else MECH_PASSIVE_HITS
-        damage_multiplier = 1.0 + (MECH_OVERDRIVE_ATTACK_BONUS if overdrive else 0.0)
-        per_hit = self.get_current_basic_damage() * MECH_HIT_RATIO * damage_multiplier
-        direction = target.pos - self.pos
-        if direction.length_squared() == 0:
-            direction = random_unit_vector()
-        else:
-            direction = direction.normalize()
-        for index in range(hits):
-            if not getattr(target, "alive", True):
-                break
-            offset = direction.rotate_rad((index - (hits - 1) * 0.5) * 0.09)
+        self.mech_burst_target = target
+        self.mech_burst_remaining = MECH_OVERDRIVE_HITS if overdrive else MECH_PASSIVE_HITS
+        self.mech_burst_timer = MECH_BURST_DURATION
+        self.mech_burst_tick = 0.0
+
+    def update_mech_burst(self, dt, game_state=None):
+        """按固定节奏把剩余子弹打出；全部打完前不允许新的普攻。"""
+        if self.job_name != "Mech Armor" or self.mech_burst_remaining <= 0:
+            return
+        target = self.mech_burst_target
+        if target is None or not getattr(target, "alive", False):
+            self.mech_burst_remaining = 0
+            self.mech_burst_timer = 0.0
+            self.mech_burst_target = None
+            return
+        overdrive = bool(getattr(self, "mech_overdrive", False))
+        total = MECH_OVERDRIVE_HITS if overdrive else MECH_PASSIVE_HITS
+        interval = MECH_BURST_DURATION / max(1, total)
+        self.mech_burst_timer = max(0.0, self.mech_burst_timer - dt)
+        self.mech_burst_tick += dt
+        while self.mech_burst_remaining > 0 and self.mech_burst_tick >= interval:
+            self.mech_burst_tick -= interval
+            self.mech_burst_remaining -= 1
+            multiplier = 1.0 + (MECH_OVERDRIVE_ATTACK_BONUS if overdrive else 0.0)
+            per_hit = self.get_current_basic_damage() * MECH_HIT_RATIO * multiplier
+            direction = target.pos - self.pos
+            if direction.length_squared() == 0:
+                direction = random_unit_vector()
+            else:
+                direction = direction.normalize()
+            index = total - self.mech_burst_remaining
+            offset = direction.rotate_rad((index - (total - 1) * 0.5) * 0.09)
             shot_start = self.pos + offset * (self.radius + 4)
             shot_end = self.pos + offset * (self.get_current_attack_range() + 8)
-            game_state["melee_effects"].append(ThrustEffect(shot_start, shot_end, self.get_visual_color()))
+            if game_state is not None:
+                game_state["melee_effects"].append(ThrustEffect(shot_start, shot_end, self.get_visual_color()))
             target.take_damage(
                 per_hit, source=self,
                 damage_type="design_physical_mech_burst", game_state=game_state,
             )
             if not overdrive:
                 self.gain_mp(MECH_MP_PER_HIT, "mech_hit")
+        if self.mech_burst_remaining <= 0:
+            self.mech_burst_target = None
 
     def fire_basic_attack(self, target, game_state):
         if self.job_name == "Mech Armor":
@@ -9131,6 +9164,7 @@ class Character:
         self.update_paladin_hot(dt)
         self.update_druid_sprite(dt, game_state)
         self.update_gunslinger_barrage(dt, game_state)
+        self.update_mech_burst(dt, game_state)
         self.update_windrunner_shell(dt, game_state)
         # 毒师【炼制】：每存活 5 秒 +1 层
         if self.job_name == "Toxicologist" and self.alive:
