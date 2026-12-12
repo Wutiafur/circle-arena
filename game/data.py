@@ -4397,6 +4397,166 @@ for _job3, (_en_name3, _en_desc3) in _ROLE_DESC_EN_2.items():
         CHARACTER_DATA[_job3]["skill_description"] = _en_desc3
 
 
+# ===== 第三批角色描述同步 =====
+_ROLE_DESC_UPDATES_3 = {
+    "Necromancer": (
+        "亡者苏生",
+        "召唤 2 只骷髅小兵（生命 100、攻击 30）自动追击敌人，持续 12 秒。",
+        "亡骨共鸣",
+        "每次造成伤害积攒 1 层亡骨（上限 10 层）：每层提升 3% 移速与 10% 骷髅伤害；"
+        "骷髅阵亡时爆裂，造成（20 + 100% 攻击力）法术伤害，并为自身回复 1% 最大生命。",
+    ),
+    "Paladin": (
+        "神圣治愈",
+        "立刻回复（30 + 10% 最大生命），随后 5 秒内每秒回复（10 + 1% 最大生命）；"
+        "之后 3 次普攻伤害 +150%，命中时对目标 20 半径造成（20 + 150% 攻击力）物理伤害，"
+        "并把该次伤害的 50% 转化为自身护盾。",
+        "圣辉誓约",
+        "每累计回复 200 生命获得 1 层圣辉：每层移速 +5%、普攻伤害 +5%、受到伤害 -2%。",
+    ),
+    "Ninja": (
+        "影分身",
+        "原地留下脆弱分身吸引火力，本体向后高速撤离；分身被摧毁时在 100 半径造成"
+        "（30 + 150% 攻击力）物理伤害。",
+        "手里剑三连",
+        "普攻一次打出 3 段，每段造成 60% 攻击力物理伤害。",
+    ),
+    "Behemoth": (
+        "践踏",
+        "猛砸地面，眩晕 50 半径内敌人 3 秒并造成（25 + 100% 攻击力）物理伤害，"
+        "同时获得 5% 最大生命值的真实护盾；满岩壳时伤害与护盾各 +50%。",
+        "岩壳重压",
+        "每受到 50 点伤害获得 1 层岩壳（上限 5 层）：每层减伤 5%、移速 +2%、普攻伤害 +5%。",
+    ),
+    "Mech Armor": (
+        "增压",
+        "开启后 MP 不再积累，攻击力 +100%、普攻改为 12 连发，状态持续到角色死亡或战斗结束。",
+        "弹链供给",
+        "普攻为 8 连发，每发造成 20% 攻击力物理伤害，每次命中获得 2 MP。",
+    ),
+    "Druid": (
+        "巨熊形态",
+        "15 秒内变形为巨熊：获得 150% 最大生命的额外生命，每秒回复 2%×（额外生命 + 最大生命）；"
+        "普攻改为近战，造成 150% 攻击力物理伤害并眩晕 1 秒。",
+        "精灵之佑",
+        "每 5 秒有 30% 概率治疗自身与最近的一名友方各 50 点生命。",
+    ),
+    "Smasher": (
+        "裂地猛击",
+        "跃入空中获得 1 秒无敌，随后砸向目标区域，对 60 半径内敌人造成"
+        "（10 + 2% 最大生命 + 100% 攻击力）物理伤害并附加 50% 减速。",
+        "重量级",
+        "每 1000 点最大生命值提升 20% 攻击力。",
+    ),
+    "Succubus": (
+        "魅惑之吻",
+        "射出爱心弹幕命中最近敌人，造成（40 + 150% 攻击力）法术伤害，魅惑其 3 秒"
+        "（无法攻击并缓慢走向魅魔），并施加 5 秒法术脆弱：受到的法术伤害 +50%。",
+        None,
+        None,
+    ),
+    "Gunslinger": (
+        "枪林弹雨",
+        "3 秒内不可移动，向 360 度随机方向喷射共 40 发子弹，每发命中造成"
+        "（40 + 100% 攻击力）物理伤害。",
+        "连击",
+        "每次普攻有 40% 概率额外攻击一次。",
+    ),
+    "Windrunner": (
+        "飓风风暴",
+        "10 秒内大幅提升移速，击退 30 半径内所有敌人，并在身边形成 10 半径风暴外壳持续弹开敌方子弹。",
+        "疾风",
+        "移速 +50；移速每超出 100 的 10 点，获得 1% 闪避伤害的概率。",
+    ),
+    "Hexer": (
+        "厄运诅咒",
+        "标记当前血量最高的敌人，使其 5 秒内移速减半并多承受 30% 伤害。",
+        "咒印护体",
+        "施放技能时获得 50% 最大生命值的护盾。",
+    ),
+    "Chaos Demon": (
+        "混沌法则",
+        "触发完全随机效果之一：回复 15% 最大生命、造成（50 + 150% 攻击力）真实伤害、"
+        "造成（30 + 100% 攻击力）物理重击并眩晕 1.5 秒、全屏震荡眩晕 1.5 秒，"
+        "或释放 10 发追踪混沌弹幕（每发 30% 攻击力）。",
+        None,
+        None,
+    ),
+    "Bounty Hunter": (
+        "终极悬赏",
+        "随机标记一名敌人并在其头顶显示悬赏标志：攻击该目标额外造成 20% 伤害并获得 1 枚赏金币，"
+        "每枚赏金币提升 5 点攻击力。",
+        "赏金猎杀",
+        "普攻有 10% 概率消耗 1 枚赏金币，对命中敌人追加 150% 攻击力物理伤害。",
+    ),
+    "Geomancer": (
+        "岩刺突袭",
+        "在 3 名随机敌人脚下升起岩刺，造成（20 + 2% 目标最大生命 + 50% 攻击力）物理伤害，"
+        "并将其定身 5 秒。",
+        "岩石庇护",
+        "每次受到伤害有 30% 概率获得 2% 最大生命值的护盾。",
+    ),
+}
+for _job4, (_s4, _d4, _p4, _pd4) in _ROLE_DESC_UPDATES_3.items():
+    _entry4 = POKEDEX_LOCALIZATION.setdefault(_job4, {})
+    if _s4:
+        _entry4["skill_name"] = _s4
+    if _d4:
+        _entry4["skill_description"] = _d4
+    if _p4:
+        _entry4["passive_name"] = _p4
+    if _pd4:
+        _entry4["passive_description"] = _pd4
+
+_ROLE_DESC_EN_3 = {
+    "Necromancer": ("Raise Dead",
+                    "Summons 2 skeletons (100 HP, 30 ATK) that chase enemies for 12s."),
+    "Paladin": ("Holy Heal",
+                "Instantly heals (30 + 10% max HP), then (10 + 1% max HP) per second for 5s; "
+                "the next 3 basic attacks deal +150% damage and splash (20 + 150% ATK) physical "
+                "damage in a 20 radius, converting 50% of that damage into a shield."),
+    "Ninja": ("Shadow Clone",
+              "Leaves a fragile clone and dashes away; when it dies it explodes for (30 + 150% ATK) "
+              "physical damage in a 100 radius. Basic attacks hit 3 times for 60% ATK each."),
+    "Behemoth": ("Stomp",
+                 "Stuns enemies within 50 radius for 3s and deals (25 + 100% ATK) physical damage, "
+                 "gaining a true shield worth 5% max HP; at full stacks both are +50%."),
+    "Mech Armor": ("Overdrive",
+                   "MP stops accumulating; ATK +100% and basic attacks become a 12-round burst until death."),
+    "Druid": ("Bear Form",
+              "For 15s become a bear: gain 150% max HP as extra HP and heal 2% of (extra + max) HP per "
+              "second; basic attacks become melee for 150% ATK and stun for 1s."),
+    "Smasher": ("Ground Slam",
+                "Leaps for 1s of invulnerability, then slams for (10 + 2% max HP + 100% ATK) physical "
+                "damage in a 60 radius with 50% slow."),
+    "Succubus": ("Charm Kiss",
+                 "A heart projectile deals (40 + 150% ATK) spell damage, charms the target for 3s and "
+                 "applies 5s spell vulnerability (+50% spell damage taken)."),
+    "Gunslinger": ("Bullet Rain",
+                   "Immobile for 3s while spraying 40 bullets in random directions, each dealing "
+                   "(40 + 100% ATK) physical damage."),
+    "Windrunner": ("Hurricane Storm",
+                   "For 10s gain a large move-speed boost, knock back enemies within 30 radius and "
+                   "maintain a 10 radius storm shell that deflects enemy bullets."),
+    "Hexer": ("Doom Curse",
+              "Marks the highest-HP enemy: 5s of halved move speed and +30% damage taken."),
+    "Chaos Demon": ("Chaos Law",
+                    "Triggers one random effect: heal 15% max HP, (50 + 150% ATK) true damage, "
+                    "(30 + 100% ATK) physical hit with a 1.5s stun, a 1.5s screen-wide stun, or "
+                    "10 homing bolts of 30% ATK each."),
+    "Bounty Hunter": ("Ultimate Bounty",
+                      "Marks a random enemy: attacking it deals +20% damage and grants a bounty coin; "
+                      "each coin gives +5 ATK."),
+    "Geomancer": ("Rock Spikes",
+                  "Spikes erupt under 3 random enemies for (20 + 2% of their max HP + 50% ATK) physical "
+                  "damage and root them for 5s."),
+}
+for _job5, (_en5, _end5) in _ROLE_DESC_EN_3.items():
+    if _job5 in CHARACTER_DATA:
+        CHARACTER_DATA[_job5]["skill_name"] = _en5
+        CHARACTER_DATA[_job5]["skill_description"] = _end5
+
+
 def get_pokedex_data(key):
     data = CHARACTER_DATA[key]
     localized = POKEDEX_LOCALIZATION.get(key, {})
