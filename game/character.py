@@ -1903,6 +1903,9 @@ class Character:
         if getattr(self, "mech_burst_remaining", 0) > 0:
             return 999.0
         _cooldown = self._get_basic_attack_cooldown_core()
+        # 深渊之主三相：攻速 +50%
+        if int(getattr(self, "abyss_phase", 0)) == 3:
+            _cooldown /= ABYSS_P3_ATTACK_HASTE
         # 【虚弱】：攻速降低 20%（间隔 ×1.25）
         if getattr(self, "design_weak_timer", 0.0) > 0:
             _cooldown *= ASSASSIN_WEAK_INTERVAL_MULT
@@ -4623,6 +4626,182 @@ class Character:
         ratio = self.hp / max(1.0, self.max_hp)
         return 1.0 + 1.0 * (1.0 - max(0.0, ratio))
 
+    def abyss_phase_name(self):
+        """深渊之主当前阶段名（供血条与横幅显示）。"""
+        return {1: "一相 · 熔核", 2: "二相 · 虚缚", 3: "三相 · 终焉"}.get(
+            int(getattr(self, "abyss_phase", 1)), ""
+        )
+
+    def _abyss_enter_phase(self, phase, game_state):
+        """进入新阶段：锁血 + 无敌 + 全屏击退 + 横幅。"""
+        self.abyss_phase = phase
+        if phase == 2:
+            # 锁血到阈值，避免溢伤跳过阶段
+            self.hp = max(self.hp, self.max_hp * ABYSS_PHASE_TWO_RATIO)
+            self.move_speed = ABYSS_P2_MOVE_SPEED
+            self.campaign_armor = max(float(getattr(self, "campaign_armor", 0.0)), ABYSS_P2_ARMOR)
+        elif phase == 3:
+            self.hp = max(self.hp, self.max_hp * ABYSS_PHASE_THREE_RATIO)
+            self.move_speed = ABYSS_P3_MOVE_SPEED
+            self.campaign_armor = 0.0
+            self.abyss_burn_timer = 0.0
+        self.abyss_phase_invuln = ABYSS_PHASE_INVULN
+        self.abyss_quake_timer = 0.0
+        self.abyss_pull_timer = 0.0
+        self.abyss_summon_timer = 0.0
+        self.boss_timer = 0.0
+
+        if game_state is None:
+            return
+        # 全屏击退 + 少量伤害
+        for unit in game_state.get("characters", []):
+            if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
+                continue
+            offset = unit.pos - self.pos
+            distance = offset.length()
+            if distance > ABYSS_PHASE_SHOCK_RADIUS + getattr(unit, "radius", 0.0):
+                continue
+            unit.take_damage(
+                ABYSS_PHASE_SHOCK_DAMAGE, source=self,
+                damage_type="design_spell_abyss_phase", game_state=game_state,
+            )
+            if distance > 0:
+                unit.pos += offset.normalize() * ABYSS_PHASE_KNOCKBACK
+                unit.pos.x = clamp(unit.pos.x, ARENA_RECT.left + unit.radius, ARENA_RECT.right - unit.radius)
+                unit.pos.y = clamp(unit.pos.y, ARENA_RECT.top + unit.radius, ARENA_RECT.bottom - unit.radius)
+                unit.update_rect()
+        colors = {2: (150, 120, 236), 3: (240, 110, 96)}
+        color = colors.get(phase, (236, 196, 120))
+        try:
+            spawn_attack_impact(game_state, self.pos, color, radius=ABYSS_PHASE_SHOCK_RADIUS * 0.45,
+                                thickness=5, burst_count=26)
+        except (NameError, TypeError):
+            pass
+        try:
+            game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.34)
+            game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 6.0)
+        except (KeyError, TypeError):
+            pass
+        try:
+            banners = game_state.setdefault("kill_banners", [])
+            banners.append(KillBanner(self, self.abyss_phase_name(), color))
+        except (NameError, KeyError, TypeError):
+            pass
+
+    def _abyss_quake(self, game_state):
+        """震地：60 半径 AOE + 击退 + 眩晕。"""
+        for unit in get_targetables(game_state):
+            if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
+                continue
+            offset = unit.pos - self.pos
+            if offset.length() > ABYSS_QUAKE_RADIUS + getattr(unit, "radius", 0.0):
+                continue
+            unit.take_damage(
+                ABYSS_QUAKE_DAMAGE, source=self,
+                damage_type="design_physical_abyss_quake", game_state=game_state,
+            )
+            if hasattr(unit, "apply_stun"):
+                unit.apply_stun(ABYSS_QUAKE_STUN)
+            if offset.length_squared() > 0:
+                unit.pos += offset.normalize() * ABYSS_QUAKE_KNOCKBACK
+                unit.pos.x = clamp(unit.pos.x, ARENA_RECT.left + unit.radius, ARENA_RECT.right - unit.radius)
+                unit.pos.y = clamp(unit.pos.y, ARENA_RECT.top + unit.radius, ARENA_RECT.bottom - unit.radius)
+                unit.update_rect()
+        try:
+            spawn_attack_impact(game_state, self.pos, (232, 178, 96),
+                                radius=ABYSS_QUAKE_RADIUS, thickness=4, burst_count=16)
+        except (NameError, TypeError):
+            pass
+
+    def _abyss_pull(self, game_state):
+        """虚空牵引：拉近并减速。"""
+        for unit in get_targetables(game_state):
+            if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
+                continue
+            offset = self.pos - unit.pos
+            distance = offset.length()
+            if distance <= 0 or distance > ABYSS_PULL_RADIUS:
+                continue
+            unit.pos += offset.normalize() * min(90.0, distance * 0.35)
+            unit.pos.x = clamp(unit.pos.x, ARENA_RECT.left + unit.radius, ARENA_RECT.right - unit.radius)
+            unit.pos.y = clamp(unit.pos.y, ARENA_RECT.top + unit.radius, ARENA_RECT.bottom - unit.radius)
+            unit.update_rect()
+            if hasattr(unit, "apply_slow"):
+                unit.apply_slow(ABYSS_PULL_SLOW, ABYSS_PULL_SLOW_DURATION)
+        try:
+            game_state["beam_events"].append(BeamEvent(self.pos, self.pos + pygame.Vector2(0, 1), (150, 120, 236)))
+        except (NameError, KeyError, AttributeError):
+            pass
+
+    def _abyss_summon(self, game_state):
+        """亡语召唤：一次 2 只，场上上限 4。"""
+        queue = game_state.setdefault("campaign_spawn_queue", [])
+        for _slot in range(ABYSS_SUMMON_BATCH):
+            if self.abyss_summons >= ABYSS_SUMMON_CAP:
+                break
+            job = random.choice(CAMPAIGN_SUMMON_POOL)
+            offset = random_unit_vector() * random.uniform(40.0, 90.0)
+            queue.append((job, self.pos + offset, self.owner_id))
+            self.abyss_summons += 1
+
+    def update_abyss_lord(self, dt, game_state=None):
+        """深渊之主三阶段：熔核 / 虚缚 / 终焉。"""
+        if not hasattr(self, "abyss_phase"):
+            self.abyss_phase = 1
+            self.abyss_phase_invuln = 0.0
+            self.abyss_quake_timer = 0.0
+            self.abyss_pull_timer = 0.0
+            self.abyss_summon_timer = 0.0
+            self.abyss_burn_timer = 0.0
+            self.abyss_summons = 0
+
+        if self.abyss_phase_invuln > 0:
+            self.abyss_phase_invuln = max(0.0, self.abyss_phase_invuln - dt)
+
+        # 阶段推进（锁血）
+        ratio = self.hp / max(1.0, self.max_hp)
+        if self.abyss_phase == 1 and ratio <= ABYSS_PHASE_TWO_RATIO:
+            self._abyss_enter_phase(2, game_state)
+        elif self.abyss_phase == 2 and ratio <= ABYSS_PHASE_THREE_RATIO:
+            self._abyss_enter_phase(3, game_state)
+
+        # 一相 / 三相：震地
+        if self.abyss_phase != 2:
+            interval = ABYSS_QUAKE_INTERVAL_P3 if self.abyss_phase == 3 else ABYSS_QUAKE_INTERVAL
+            self.abyss_quake_timer += dt
+            if self.abyss_quake_timer >= interval:
+                self.abyss_quake_timer = 0.0
+                self._abyss_quake(game_state)
+
+        # 二相：牵引 + 召唤
+        if self.abyss_phase == 2:
+            self.abyss_pull_timer += dt
+            if self.abyss_pull_timer >= ABYSS_PULL_INTERVAL:
+                self.abyss_pull_timer = 0.0
+                self._abyss_pull(game_state)
+            self.abyss_summon_timer += dt
+            if self.abyss_summon_timer >= ABYSS_SUMMON_INTERVAL:
+                self.abyss_summon_timer = 0.0
+                self._abyss_summon(game_state)
+
+        # 三相：场地灼烧 + 软狂暴自伤
+        if self.abyss_phase == 3:
+            self.abyss_burn_timer += dt
+            while self.abyss_burn_timer >= ABYSS_BURN_TICK:
+                self.abyss_burn_timer -= ABYSS_BURN_TICK
+                for unit in get_targetables(game_state):
+                    if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
+                        continue
+                    if (unit.pos - self.pos).length() <= ABYSS_BURN_RADIUS + getattr(unit, "radius", 0.0):
+                        unit.take_damage(
+                            ABYSS_BURN_DAMAGE, source=self,
+                            damage_type="design_spell_abyss_burn", game_state=game_state,
+                        )
+            self.hp = max(0.0, self.hp - self.max_hp * ABYSS_P3_SELF_DPS_RATIO * dt)
+            if self.hp <= 0:
+                self.alive = False
+                self.clear_weapon()
+
     def update_campaign_boss(self, dt, game_state=None):
         """闯关 BOSS 的专属行为。"""
         if not self.is_campaign_boss() or not self.alive or game_state is None:
@@ -4682,6 +4861,8 @@ class Character:
                         pass
                 if self.giant_laser_timer <= 0:
                     self._giant_firing = False
+        elif name == "CampaignBoss_AbyssLord":
+            self.update_abyss_lord(dt, game_state)
         elif name == "CampaignBoss_DeathBishop":
             # 残血祈祷：每秒回复 2% 最大生命，召唤间隔减半
             low_hp = self.hp < self.max_hp * 0.5
@@ -5866,6 +6047,8 @@ class Character:
         # 地术师【岩石庇护】：受到伤害 30% 概率获得 2% 最大生命护盾
         if self.job_name == "Geomancer" and not str(damage_type).startswith("true_") and random.random() < GEOMANCER_SHELTER_CHANCE:
             self.true_shield = float(getattr(self, "true_shield", 0.0)) + self.max_hp * GEOMANCER_SHELTER_HP_RATIO
+        if getattr(self, "abyss_phase_invuln", 0.0) > 0:
+            return 0.0
         if self.swordmaster_invuln_timer > 0 or self.smasher_leap_timer > 0 or self.valkyrie_dive_timer > 0 or self.design_untargetable_timer > 0:
             return 0.0
         if self.is_soul_moth() and self.design_soul_moth_form and not str(damage_type).startswith("true_") and random.random() < SOUL_MOTH_EVADE_CHANCE:

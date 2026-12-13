@@ -302,6 +302,7 @@ MINION_POOL = [
 BOSS_POOL = [
     "CampaignBoss_BloodGladiator", "CampaignBoss_VoidWeaver", "CampaignBoss_MagmaColossus",
     "CampaignBoss_DeathBishop", "CampaignBoss_ShadowStalker", "CampaignBoss_GiantHead",
+    "CampaignBoss_AbyssLord",
 ]
 # 三部件 BOSS：头部 + 双臂一起出场
 GIANT_PARTS = ["CampaignBoss_GiantHead", "CampaignBoss_GiantArmLeft", "CampaignBoss_GiantArmRight"]
@@ -317,6 +318,13 @@ BOSS_STAGES = {
 
 # BOSS 机制明细（部署界面展示具体数值）
 BOSS_MECHANIC_DETAIL = {
+    "CampaignBoss_AbyssLord": [
+        "三阶段：100~66% 熔核 / 66~33% 虚缚 / 33~0% 终焉",
+        "阶段转换时锁血并无敌 1.2 秒，同时全屏击退",
+        "一相：每 5 秒震地，60 半径 120 伤害并眩晕 1 秒",
+        "二相：移速降至 60 并获得 25% 减伤；每 8 秒牵引减速，每 12 秒召唤 2 个小兵",
+        "三相：攻速 +50%、震地冷却减半，200 半径持续灼烧，自身每秒流失 1.2% 生命",
+    ],
     "CampaignBoss_BloodGladiator": [
         "残血时攻击力与攻速最高提升到 ×2（血量越低越强）",
         "每秒自愈 1.5% 最大生命",

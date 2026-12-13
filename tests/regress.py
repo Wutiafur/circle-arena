@@ -327,6 +327,64 @@ def check_constant_references():
     print("[const] 常量引用检查 OK（%d 处）" % checked)
 
 
+def check_abyss_boss_phases():
+    """深渊之主：三阶段推进、锁血、阶段无敌与三相软狂暴。"""
+    import game.campaign as campaign_mod
+
+    key = "CampaignBoss_AbyssLord"
+    assert key in campaign_mod.BOSS_POOL, "深渊之主未加入 BOSS 池"
+    assert len(campaign_mod.BOSS_MECHANIC_DETAIL.get(key, [])) >= 3, "深渊之主缺少机制明细"
+
+    state = game.create_game_state(2, False)
+    boss = game.Character(key, 101, (440.0, 440.0), owner_id=2)
+    hero = game.Character("Knight", 1, (480.0, 440.0), owner_id=1)
+    hero.max_hp = 9000.0
+    hero.hp = 9000.0
+    state["characters"] = [hero, boss]
+    state["battle_participants"] = [hero, boss]
+    state["campaign_spawn_queue"] = []
+    game.runtime._LIVE_GAME_STATE = state
+
+    boss.update_campaign_boss(0.016, state)
+    assert boss.abyss_phase == 1, "初始阶段应为 1"
+
+    # 一相 -> 二相
+    boss.hp = boss.max_hp * 0.60
+    boss.update_campaign_boss(0.016, state)
+    assert boss.abyss_phase == 2, "血量跌破 66%% 未进入二相"
+    assert abs(boss.hp - boss.max_hp * game.ABYSS_PHASE_TWO_RATIO) < 2.0, "二相锁血失效"
+    assert boss.abyss_phase_invuln > 0, "阶段转换未获得无敌"
+    assert boss.take_damage(500.0, source=hero, damage_type="design_physical_probe", game_state=state) == 0.0, \
+        "阶段无敌期间仍受到伤害"
+    assert abs(boss.campaign_armor - game.ABYSS_P2_ARMOR) < 1e-6, "二相减伤未生效"
+
+    # 二相召唤
+    boss.abyss_phase_invuln = 0.0
+    before_queue = len(state["campaign_spawn_queue"])
+    boss.abyss_summon_timer = game.ABYSS_SUMMON_INTERVAL - 0.01
+    boss.update_campaign_boss(0.02, state)
+    assert len(state["campaign_spawn_queue"]) - before_queue == game.ABYSS_SUMMON_BATCH, "二相召唤数量不符"
+
+    # 二相 -> 三相
+    boss.hp = boss.max_hp * 0.30
+    boss.update_campaign_boss(0.016, state)
+    assert boss.abyss_phase == 3, "血量跌破 33%% 未进入三相"
+    assert abs(boss.hp - boss.max_hp * game.ABYSS_PHASE_THREE_RATIO) < 5.0, "三相锁血失效"
+
+    # 三相：攻速提升 + 自伤
+    assert boss.get_basic_attack_cooldown() < game.JOB_DEFS[key]["attack_interval"], "三相攻速未提升"
+    hp_before = boss.hp
+    boss.update_campaign_boss(1.0, state)
+    drained = hp_before - boss.hp
+    assert abs(drained - boss.max_hp * game.ABYSS_P3_SELF_DPS_RATIO) < 10.0, "三相自伤速率不符"
+
+    # 软狂暴最终可致死
+    boss.hp = 5.0
+    boss.update_campaign_boss(1.0, state)
+    assert boss.alive is False, "三相自伤无法致死（可能僵持）"
+    print("[abyss] 深渊之主三阶段 OK（锁血 / 无敌 / 召唤 / 软狂暴）")
+
+
 if __name__ == "__main__":
     check_data()
     run_simulation()
@@ -335,4 +393,5 @@ if __name__ == "__main__":
     check_loop_module_aliases()
     check_menu_rect_consistency()
     check_constant_references()
+    check_abyss_boss_phases()
     print("ALL PASS")

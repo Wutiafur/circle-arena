@@ -1507,6 +1507,8 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
             if getattr(unit, "alive", False) and str(getattr(unit, "job_name", "")).startswith("CampaignBoss_")
         ]
         if boss_units:
+            campaign_threshold_two = ABYSS_PHASE_TWO_RATIO
+            campaign_threshold_three = ABYSS_PHASE_THREE_RATIO
             boss = max(boss_units, key=lambda unit: unit.max_hp)
             bar_w, bar_h = 420, 16
             bar_rect = pygame.Rect(ARENA_RECT.centerx - bar_w // 2, 104, bar_w, bar_h)
@@ -1519,10 +1521,23 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
                     pygame.Rect(bar_rect.left + 1, bar_rect.top + 1, max(1, int((bar_w - 2) * ratio)), bar_h - 2),
                     border_radius=5,
                 )
+            # 三阶段 BOSS：血条上补阈值刻度
+            is_triune = hasattr(boss, "abyss_phase")
+            if is_triune:
+                for threshold in (campaign_threshold_two, campaign_threshold_three):
+                    tick_x = bar_rect.left + int((bar_w - 2) * threshold)
+                    pygame.draw.line(
+                        scene_surface, (255, 214, 150),
+                        (tick_x, bar_rect.top - 2), (tick_x, bar_rect.bottom + 1), 2,
+                    )
             pygame.draw.rect(scene_surface, (232, 150, 150), bar_rect, 1, border_radius=6)
             boss_name = get_pokedex_data(boss.job_name).get("display_name", boss.job_name)
+            phase_suffix = ""
+            if is_triune:
+                phase_suffix = "  ·  %s" % boss.abyss_phase_name()
             label = body_font.render(
-                "%s  %d / %d  (%d%%)" % (boss_name, int(boss.hp), int(boss.max_hp), round(ratio * 100)),
+                "%s%s  %d / %d  (%d%%)"
+                % (boss_name, phase_suffix, int(boss.hp), int(boss.max_hp), round(ratio * 100)),
                 True,
                 (255, 232, 232),
             )

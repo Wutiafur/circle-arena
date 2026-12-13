@@ -517,6 +517,40 @@ MONK_WAVE_DAMAGE = 80.0
 # 巨型 BOSS「三部件」：头部不可移动，周期性射出旋转激光
 GIANT_HEAD_JOB_NAME = "CampaignBoss_GiantHead"
 GIANT_ARM_JOBS = ["CampaignBoss_GiantArmLeft", "CampaignBoss_GiantArmRight"]
+
+# 深渊之主：三阶段 BOSS（100~66% 熔核 / 66~33% 虚缚 / 33~0% 终焉）
+ABYSS_LORD_JOB_NAME = "CampaignBoss_AbyssLord"
+ABYSS_PHASE_TWO_RATIO = 0.66
+ABYSS_PHASE_THREE_RATIO = 0.33
+ABYSS_PHASE_INVULN = 1.2
+ABYSS_PHASE_SHOCK_RADIUS = 260.0
+ABYSS_PHASE_SHOCK_DAMAGE = 40.0
+ABYSS_PHASE_KNOCKBACK = 140.0
+# 一相 / 三相共用：震地
+ABYSS_QUAKE_INTERVAL = 5.0
+ABYSS_QUAKE_INTERVAL_P3 = 2.5
+ABYSS_QUAKE_RADIUS = 60.0
+ABYSS_QUAKE_DAMAGE = 120.0
+ABYSS_QUAKE_KNOCKBACK = 40.0
+ABYSS_QUAKE_STUN = 1.0
+# 二相：变慢变硬 + 牵引 + 召唤
+ABYSS_P2_MOVE_SPEED = 60.0
+ABYSS_P2_ARMOR = 0.25
+ABYSS_PULL_INTERVAL = 8.0
+ABYSS_PULL_RADIUS = 320.0
+ABYSS_PULL_SLOW = 0.40
+ABYSS_PULL_SLOW_DURATION = 2.0
+ABYSS_SUMMON_INTERVAL = 12.0
+ABYSS_SUMMON_BATCH = 2
+ABYSS_SUMMON_CAP = 4
+# 三相：软狂暴
+ABYSS_P3_MOVE_SPEED = 110.0
+ABYSS_P3_ATTACK_HASTE = 1.50
+ABYSS_BURN_RADIUS = 200.0
+ABYSS_BURN_TICK = 0.5
+ABYSS_BURN_DAMAGE = 18.0
+ABYSS_P3_SELF_DPS_RATIO = 0.012
+
 GIANT_LASER_WIDTH = 100.0
 GIANT_LASER_ANGULAR_SPEED = 5.0
 GIANT_LASER_DURATION = 3.0
@@ -2022,6 +2056,14 @@ JOB_DEFS.update(
             "attack_interval": 1.2, "use_design_attack_speed": True,
             "projectile_speed": 320.0, "move_speed": 114.0,
             "skill_id": "spring_surge", "basic_heals": True,
+        },
+        "CampaignBoss_AbyssLord": {
+            "radius_scale": 2.2,
+            "shape": "hex", "color": (128, 96, 208), "max_hp": 9000,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
+            "attack_damage": 32, "attack_range": 60, "attack_interval": 1.20,
+            "use_design_attack_speed": True, "projectile_speed": 340.0,
+            "move_speed": 96.0, "skill_id": "none", "hidden": True,
         },
         "CampaignBoss_GiantHead": {
             "shape": "square", "color": (196, 150, 96), "radius_scale": 2.6,
@@ -4568,6 +4610,7 @@ _BOSS_NAME_CN = {
     "CampaignBoss_GiantHead": "巨型头颅",
     "CampaignBoss_GiantArmLeft": "巨臂 · 左",
     "CampaignBoss_GiantArmRight": "巨臂 · 右",
+    "CampaignBoss_AbyssLord": "深渊之主",
 }
 for _boss_key, _cn_name in _BOSS_NAME_CN.items():
     _entry = POKEDEX_LOCALIZATION.setdefault(_boss_key, {})
@@ -5058,6 +5101,7 @@ CAMPAIGN_UNIT_KEYS = [
     "CampaignBoss_BloodGladiator", "CampaignBoss_VoidWeaver", "CampaignBoss_MagmaColossus",
     "CampaignBoss_DeathBishop", "CampaignBoss_ShadowStalker",
     "CampaignBoss_GiantHead", "CampaignBoss_GiantArmLeft", "CampaignBoss_GiantArmRight",
+    "CampaignBoss_AbyssLord",
 ]
 CAMPAIGN_SUMMON_POOL = ["CampaignMinion_Assassin", "CampaignMinion_Warrior", "CampaignMinion_Archer"]
 
@@ -5075,6 +5119,9 @@ CAMPAIGN_UNIT_DATA = {
     "CampaignBoss_GiantHead": ("Giant Head", "旋转激光", "BOSS：不可移动，周期性射出宽 100 的无限长激光并以角速度 5 旋转。"),
     "CampaignBoss_GiantArmLeft": ("Giant Arm", "重击", "BOSS 部件：可移动的手臂，近身重击。"),
     "CampaignBoss_GiantArmRight": ("Giant Arm", "重击", "BOSS 部件：可移动的手臂，近身重击。"),
+    "CampaignBoss_AbyssLord": ("Abyss Lord", "三相轮转",
+                               "BOSS：三阶段形态，随血量跌落切换熔核 / 虚缚 / 终焉三相，"
+                               "阶段转换时锁血并无敌 1.2 秒。"),
 }
 for _unit_key in CAMPAIGN_UNIT_KEYS:
     _unit_cfg = JOB_DEFS[_unit_key]
