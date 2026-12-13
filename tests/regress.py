@@ -199,6 +199,119 @@ def check_loop_module_aliases():
     print("[loops] 模块别名检查 OK")
 
 
+def check_constant_references():
+    """静态检查：各模块引用的大写常量必须在某个模块的顶层有定义。
+
+    防止常量改名后遗留旧引用（例如 BEHEMOTH_TRUE_SHIELD -> *_HP_RATIO）
+    导致运行到对应分支时才抛 NameError。
+    """
+    import ast
+    import builtins
+    import pathlib
+    import re
+
+    upper_re = re.compile(r"^[A-Z][A-Z0-9_]{2,}$")
+    game_dir = pathlib.Path(__file__).resolve().parent.parent / "game"
+    files = sorted(game_dir.glob("*.py"))
+    assert files, "未找到 game/*.py"
+
+    def module_level_names(tree):
+        """收集模块顶层绑定（跳过函数体与类体）。"""
+        names = set()
+        stack = list(tree.body)
+        while stack:
+            node = stack.pop()
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.add(node.name)
+                continue
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    for sub in ast.walk(target):
+                        if isinstance(sub, ast.Name):
+                            names.add(sub.id)
+            elif isinstance(node, ast.AnnAssign):
+                if isinstance(node.target, ast.Name):
+                    names.add(node.target.id)
+            elif isinstance(node, ast.AugAssign):
+                if isinstance(node.target, ast.Name):
+                    names.add(node.target.id)
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    if alias.name == "*":
+                        continue
+                    names.add(alias.asname or alias.name.split(".")[0])
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, ast.stmt):
+                    stack.append(child)
+        return names
+
+    def function_locals(fn):
+        """收集函数内所有绑定（含嵌套函数、except、global 声明）。"""
+        names = set()
+        args = fn.args
+        for arg in list(args.posonlyargs) + list(args.args) + list(args.kwonlyargs):
+            names.add(arg.arg)
+        if args.vararg:
+            names.add(args.vararg.arg)
+        if args.kwarg:
+            names.add(args.kwarg.arg)
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                names.add(node.id)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node is not fn:
+                names.add(node.name)
+            elif isinstance(node, ast.ExceptHandler) and node.name:
+                names.add(node.name)
+            elif isinstance(node, (ast.Global, ast.Nonlocal)):
+                names.update(node.names)
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    if alias.name != "*":
+                        names.add(alias.asname or alias.name.split(".")[0])
+        return names
+
+    # 所有模块顶层绑定的并集 = 运行时可解析的全局名（各模块普遍 from game.data import *）
+    trees = {}
+    global_pool = set(dir(builtins))
+    for path in files:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        trees[path] = tree
+        global_pool |= module_level_names(tree)
+
+    problems = []
+    checked = 0
+    for path, tree in trees.items():
+        parents = {}
+        for parent in ast.walk(tree):
+            for child in ast.iter_child_nodes(parent):
+                parents[child] = parent
+        locals_cache = {}
+
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
+                continue
+            if not upper_re.match(node.id):
+                continue
+            checked += 1
+            available = set(global_pool)
+            cursor = parents.get(node)
+            while cursor is not None:
+                if isinstance(cursor, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if cursor not in locals_cache:
+                        locals_cache[cursor] = function_locals(cursor)
+                    available |= locals_cache[cursor]
+                elif isinstance(cursor, ast.ClassDef):
+                    available.add(cursor.name)
+                cursor = parents.get(cursor)
+            if node.id not in available:
+                problems.append("%s:%d 引用未定义常量 %s" % (path.name, node.lineno, node.id))
+
+    if problems:
+        detail = "; ".join(sorted(set(problems))[:8])
+        raise AssertionError("存在未定义常量引用: " + detail)
+    print("[const] 常量引用检查 OK（%d 处）" % checked)
+
+
 if __name__ == "__main__":
     check_data()
     run_simulation()
@@ -206,4 +319,5 @@ if __name__ == "__main__":
     check_campaign_smoke()
     check_loop_module_aliases()
     check_menu_rect_consistency()
+    check_constant_references()
     print("ALL PASS")
