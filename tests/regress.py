@@ -455,6 +455,31 @@ def check_twin_sword_boss_forms():
     print("[twin] 双生剑鬼两形态 OK（两管血 / 残心 / 剑鬼加成 / 剑狱免伤）")
 
 
+def check_pokedex_numbering():
+    """图鉴编号必须唯一且从 1 连续，不允许断档或重号。"""
+    names = game.get_pokedex_ordered_names()
+    numbers = [game.get_role_display_number(name) for name in names]
+    missing = [names[i] for i, num in enumerate(numbers) if num is None]
+    assert not missing, "以下角色缺少图鉴编号: %s" % missing[:5]
+
+    seen = {}
+    duplicates = []
+    for name, num in zip(names, numbers):
+        if num in seen:
+            duplicates.append("#%d %s 与 %s" % (num, seen[num], name))
+        else:
+            seen[num] = name
+    assert not duplicates, "图鉴编号重复: %s" % duplicates[:5]
+
+    highest = max(numbers)
+    absent = [n for n in range(1, highest + 1) if n not in seen]
+    assert not absent, "图鉴编号存在断档: %s" % absent[:10]
+
+    # 编号顺序应等于列表顺序（按编号排序时单调递增）
+    assert numbers == sorted(numbers), "图鉴列表顺序与编号顺序不一致"
+    print("[pokedex] 编号唯一连续 OK（1~%d，共 %d 名）" % (highest, len(names)))
+
+
 if __name__ == "__main__":
     check_data()
     run_simulation()
@@ -465,4 +490,5 @@ if __name__ == "__main__":
     check_constant_references()
     check_abyss_boss_phases()
     check_twin_sword_boss_forms()
+    check_pokedex_numbering()
     print("ALL PASS")

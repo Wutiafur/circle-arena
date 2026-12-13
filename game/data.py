@@ -4870,16 +4870,70 @@ rebalance_basic_attacks()
 BASE_ROLE_ORDER = [n for n in JOB_DEFS.keys() if not n.startswith("DesignRole") and n != "Bloodwraith"]
 
 
+_ROLE_DISPLAY_NUMBERS = None
+
+
+def _compute_role_display_numbers():
+    """为图鉴分配唯一且密集的显示编号。
+
+    规则：
+      1. 可见基础角色（BASE_ROLE_ORDER 中未隐藏者）按原顺序占 1..N；
+      2. 血魂 Bloodwraith 紧随基础角色（N+1）；
+      3. 设计角色沿用文档里的 DesignRole 编号（41 起）；
+      4. 缺编号的角色顺延填充最小可用编号，保证整体无缝。
+    """
+    mapping = {}
+    next_num = 1
+
+    def visible(name):
+        return name in CHARACTER_DATA and not is_hidden_job(name)
+
+    for name in BASE_ROLE_ORDER:
+        if visible(name) and name not in mapping:
+            mapping[name] = next_num
+            next_num += 1
+    for name in ("Bloodwraith",):
+        if visible(name) and name not in mapping:
+            mapping[name] = next_num
+            next_num += 1
+
+    pending_doc = []
+    pending_plain = []
+    for name in CHARACTER_DATA:
+        if is_hidden_job(name) or name in mapping:
+            continue
+        role_num = DESIGN_ROLE_METADATA.get(name, {}).get("role_num")
+        if role_num is not None:
+            pending_doc.append((int(role_num), name))
+        else:
+            pending_plain.append(name)
+
+    for role_num, name in sorted(pending_doc):
+        if role_num in mapping.values():
+            pending_plain.append(name)
+            continue
+        mapping[name] = role_num
+        next_num = max(next_num, role_num + 1)
+
+    # 缺编号的角色：从设计角色区间起点开始找最小可用编号
+    used = set(mapping.values())
+    candidate = len([n for n in mapping if n in BASE_ROLE_ORDER or n == "Bloodwraith"]) + 1
+    for name in pending_plain:
+        while candidate in used:
+            candidate += 1
+        mapping[name] = candidate
+        used.add(candidate)
+        candidate += 1
+        next_num = max(next_num, candidate)
+
+    return mapping
+
+
 def get_role_display_number(job_name):
-    meta = DESIGN_ROLE_METADATA.get(job_name, {})
-    num = meta.get("role_num")
-    if num is not None:
-        return int(num)
-    if job_name == "Bloodwraith":
-        return 40
-    if job_name in BASE_ROLE_ORDER:
-        return BASE_ROLE_ORDER.index(job_name) + 1
-    return None
+    global _ROLE_DISPLAY_NUMBERS
+    if _ROLE_DISPLAY_NUMBERS is None:
+        _ROLE_DISPLAY_NUMBERS = _compute_role_display_numbers()
+    return _ROLE_DISPLAY_NUMBERS.get(job_name)
 
 
 # ===== 图鉴定位分类 =====
