@@ -4558,6 +4558,22 @@ for _job5, (_en5, _end5) in _ROLE_DESC_EN_3.items():
         CHARACTER_DATA[_job5]["skill_description"] = _end5
 
 
+# ===== BOSS 中文显示名 =====
+_BOSS_NAME_CN = {
+    "CampaignBoss_BloodGladiator": "血怒角斗士",
+    "CampaignBoss_VoidWeaver": "虚空织网者",
+    "CampaignBoss_MagmaColossus": "熔岩巨像",
+    "CampaignBoss_DeathBishop": "亡语主教",
+    "CampaignBoss_ShadowStalker": "影刃追猎者",
+    "CampaignBoss_GiantHead": "巨型头颅",
+    "CampaignBoss_GiantArmLeft": "巨臂 · 左",
+    "CampaignBoss_GiantArmRight": "巨臂 · 右",
+}
+for _boss_key, _cn_name in _BOSS_NAME_CN.items():
+    _entry = POKEDEX_LOCALIZATION.setdefault(_boss_key, {})
+    _entry.setdefault("name", _cn_name)
+
+
 def get_pokedex_data(key):
     data = CHARACTER_DATA[key]
     localized = POKEDEX_LOCALIZATION.get(key, {})

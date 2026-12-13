@@ -14,7 +14,7 @@
 import json
 import random
 
-from game.data import JOB_DEFS, PROJECT_ROOT
+from game.data import JOB_DEFS, PROJECT_ROOT, CHARACTER_DATA, POKEDEX_LOCALIZATION, JOB_RESISTANCE_PROFILES
 
 CAMPAIGN_STAGES = 10
 CAMPAIGN_TEAM_MAX = 5
@@ -456,6 +456,49 @@ def stage_enemy_count(stage_index):
 def stage_power_scale(stage_index):
     """敌人强度系数：生命与攻击随关卡线性提升。"""
     return 1.0 + CAMPAIGN_STAGE_POWER * max(0, stage_index - 1)
+
+
+def get_bossdex_entries():
+    """BOSS 图鉴条目：详细数值、机制明细与部件信息。"""
+    entries = []
+    for boss_key in BOSS_POOL:
+        cfg = JOB_DEFS.get(boss_key, {})
+        profile = JOB_RESISTANCE_PROFILES.get(boss_key, {})
+        localized = POKEDEX_LOCALIZATION.get(boss_key, {})
+        name = localized.get("name") or CHARACTER_DATA.get(boss_key, {}).get("name") or boss_key
+        mechanics = list(BOSS_MECHANIC_DETAIL.get(boss_key, []))
+        if not mechanics:
+            desc = CHARACTER_DATA.get(boss_key, {}).get("skill_description", "")
+            if desc:
+                mechanics = [desc.replace("BOSS：", "")]
+        parts = []
+        if boss_key == "CampaignBoss_GiantHead":
+            for arm_key in ("CampaignBoss_GiantArmLeft", "CampaignBoss_GiantArmRight"):
+                arm_cfg = JOB_DEFS.get(arm_key, {})
+                arm_loc = POKEDEX_LOCALIZATION.get(arm_key, {})
+                parts.append({
+                    "name": arm_loc.get("name") or CHARACTER_DATA.get(arm_key, {}).get("name", arm_key),
+                    "hp": float(arm_cfg.get("max_hp", 0)),
+                    "attack": float(arm_cfg.get("attack_damage", 0)),
+                    "interval": float(arm_cfg.get("attack_interval", 1.0)),
+                    "speed": float(arm_cfg.get("move_speed", 0.0)),
+                })
+        entries.append({
+            "key": boss_key,
+            "name": name,
+            "hp": float(cfg.get("max_hp", 0)),
+            "attack": float(cfg.get("attack_damage", 0)),
+            "interval": float(cfg.get("attack_interval", 1.0)),
+            "speed": float(cfg.get("move_speed", 0.0)),
+            "attack_range": float(cfg.get("attack_range", 0.0)),
+            "attack_type": cfg.get("attack_type", "melee"),
+            "phys": float(profile.get("physical_resistance", 1.0)),
+            "spell": float(profile.get("spell_resistance", 1.0)),
+            "radius_scale": float(cfg.get("radius_scale", 1.0)),
+            "mechanics": mechanics,
+            "parts": parts,
+        })
+    return entries
 
 
 def build_stage_enemies(stage_index, rng=None, boss_plan=None):

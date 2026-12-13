@@ -598,6 +598,11 @@ def draw_win_rate_screen(screen, title_font, subtitle_font, body_font, button_fo
     return return_rect, max_scroll
 
 
+# ===== 闯关模式选择界面按钮 =====
+CAMPAIGN_MODE_BACK = pygame.Rect(180, 610, 240, 40)
+CAMPAIGN_MODE_BOSSDEX = pygame.Rect(460, 610, 240, 40)
+
+
 def draw_campaign_mode(screen, title_font, subtitle_font, body_font, button_font, progress):
     """闯关模式选择：普通 / 肉鸽。"""
     from game import campaign as campaign_mod
@@ -632,7 +637,11 @@ def draw_campaign_mode(screen, title_font, subtitle_font, body_font, button_font
     )
     screen.blit(info, info.get_rect(center=(SCREEN_WIDTH // 2, 556)))
 
-    back_rect = pygame.Rect(244, 610, 312, 40)
+    draw_panel(screen, CAMPAIGN_MODE_BOSSDEX, MENU_BUTTON, accent_color=(208, 116, 96), radius=10, shadow_offset=(2, 2))
+    bossdex_text = subtitle_font.render("BOSS 图鉴", True, (246, 196, 168))
+    screen.blit(bossdex_text, bossdex_text.get_rect(center=CAMPAIGN_MODE_BOSSDEX.center))
+
+    back_rect = CAMPAIGN_MODE_BACK
     draw_panel(screen, back_rect, MENU_BUTTON, radius=10, shadow_offset=(2, 2))
     back_text = subtitle_font.render("返回主菜单", True, TEXT_COLOR)
     screen.blit(back_text, back_text.get_rect(center=back_rect.center))
@@ -766,6 +775,167 @@ def draw_campaign_result(screen, title_font, subtitle_font, body_font, button_fo
     back_rect = pygame.Rect(244, 590, 312, 46)
     draw_panel(screen, back_rect, MENU_ACCENT, radius=12, shadow_offset=(2, 3))
     back_text = subtitle_font.render("返回主菜单", True, TEXT_COLOR)
+    screen.blit(back_text, back_text.get_rect(center=back_rect.center))
+
+
+# ===== BOSS 图鉴 =====
+CAMPAIGN_BOSSDEX_LIST = pygame.Rect(48, 116, 320, 540)
+CAMPAIGN_BOSSDEX_DETAIL = pygame.Rect(388, 116, 444, 540)
+CAMPAIGN_BOSSDEX_BACK = pygame.Rect(244, 676, 312, 40)
+CAMPAIGN_BOSSDEX_CARD_H = 100
+CAMPAIGN_BOSSDEX_CARD_GAP = 10
+CAMPAIGN_BOSSDEX_PAD = 12
+
+
+def campaign_bossdex_layout(entry_count):
+    """统一计算 BOSS 图鉴的卡片矩形、滚动范围与滚动条，绘制与点击共用。"""
+    list_panel = CAMPAIGN_BOSSDEX_LIST
+    view_h = list_panel.height - CAMPAIGN_BOSSDEX_PAD * 2
+    total_h = entry_count * CAMPAIGN_BOSSDEX_CARD_H + max(0, entry_count - 1) * CAMPAIGN_BOSSDEX_CARD_GAP
+    max_scroll = max(0, total_h - view_h)
+    track = pygame.Rect(list_panel.right - 12, list_panel.top + 8, 8, list_panel.height - 16)
+    thumb_h = max(30, int(round(track.height * min(1.0, view_h / max(1, total_h)))))
+    return {
+        "list": list_panel,
+        "detail": CAMPAIGN_BOSSDEX_DETAIL,
+        "back": CAMPAIGN_BOSSDEX_BACK,
+        "view_h": view_h,
+        "total_h": total_h,
+        "max_scroll": max_scroll,
+        "track": track,
+        "thumb_h": thumb_h,
+        "card_h": CAMPAIGN_BOSSDEX_CARD_H,
+        "card_gap": CAMPAIGN_BOSSDEX_CARD_GAP,
+        "pad": CAMPAIGN_BOSSDEX_PAD,
+    }
+
+
+def campaign_bossdex_card_rect(layout, index, scroll):
+    """第 index 张卡片的屏幕矩形（可为负，调用方需自行裁剪判断）。"""
+    top = layout["list"].top + layout["pad"] + index * (layout["card_h"] + layout["card_gap"]) - scroll
+    return pygame.Rect(layout["list"].left + layout["pad"], top, layout["list"].width - layout["pad"] * 2 - 10, layout["card_h"])
+
+
+def campaign_bossdex_thumb_rect(layout, scroll):
+    track = layout["track"]
+    if layout["max_scroll"] <= 0:
+        return pygame.Rect(track.left, track.top, track.width, track.height)
+    ratio = max(0.0, min(1.0, scroll / layout["max_scroll"]))
+    top = track.top + int(round((track.height - layout["thumb_h"]) * ratio))
+    return pygame.Rect(track.left, top, track.width, layout["thumb_h"])
+
+
+def draw_campaign_bossdex(screen, title_font, subtitle_font, body_font, button_font, entries, selected_index, scroll):
+    """BOSS 图鉴：左侧可滚动列表，右侧详细数值与机制。"""
+    screen.fill(BACKGROUND_COLOR)
+    title = title_font.render("BOSS 图鉴", True, TEXT_COLOR)
+    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 62)))
+    hint = subtitle_font.render("滚轮或拖动滚动条查看 · 点击左侧卡片切换详情", True, (150, 164, 180))
+    screen.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 94)))
+
+    layout = campaign_bossdex_layout(len(entries))
+    list_panel = layout["list"]
+    detail_panel = layout["detail"]
+
+    draw_panel(screen, list_panel, MENU_PANEL, radius=14)
+    draw_panel(screen, detail_panel, (18, 24, 32), accent_color=(208, 116, 96), radius=14, shadow_offset=(2, 3))
+
+    # 左侧卡片
+    previous_clip = screen.get_clip()
+    screen.set_clip(list_panel)
+    for index, entry in enumerate(entries):
+        card = campaign_bossdex_card_rect(layout, index, scroll)
+        selected = index == selected_index
+        accent = (236, 152, 112) if selected else (150, 96, 84)
+        fill = (46, 34, 32) if selected else MENU_BUTTON
+        draw_panel(screen, card, fill, accent_color=accent, radius=10, shadow_offset=(1, 1))
+        name_surface = subtitle_font.render(entry["name"], True, (255, 214, 180) if selected else (232, 208, 190))
+        screen.blit(name_surface, (card.left + 14, card.top + 10))
+        badge = pygame.Rect(card.right - 58, card.top + 10, 46, 18)
+        pygame.draw.rect(screen, (198, 84, 72), badge, border_radius=4)
+        badge_text = body_font.render("BOSS", True, (255, 236, 230))
+        screen.blit(badge_text, badge_text.get_rect(center=badge.center))
+        stat_text = "生命 %d   攻击 %d" % (int(entry["hp"]), int(entry["attack"]))
+        stat_surface = body_font.render(stat_text, True, (196, 214, 200))
+        screen.blit(stat_surface, (card.left + 14, card.top + 38))
+        detail_line = "攻速 %.2fs   移速 %d" % (entry["interval"], int(entry["speed"]))
+        detail_surface = body_font.render(detail_line, True, (150, 172, 186))
+        screen.blit(detail_surface, (card.left + 14, card.top + 60))
+        if entry["parts"]:
+            parts_text = body_font.render("含 %d 个部件" % len(entry["parts"]), True, (196, 168, 236))
+            screen.blit(parts_text, (card.left + 14, card.top + 80))
+    screen.set_clip(previous_clip)
+
+    # 滚动条
+    if layout["max_scroll"] > 0:
+        pygame.draw.rect(screen, (30, 38, 48), layout["track"], border_radius=4)
+        thumb = campaign_bossdex_thumb_rect(layout, scroll)
+        pygame.draw.rect(screen, (110, 170, 220), thumb, border_radius=4)
+
+    # 右侧详情
+    if entries:
+        entry = entries[max(0, min(selected_index, len(entries) - 1))]
+        cursor_x = detail_panel.left + 22
+        cursor_y = detail_panel.top + 18
+        name_surface = button_font.render(entry["name"], True, (255, 220, 190))
+        screen.blit(name_surface, (cursor_x, cursor_y))
+        cursor_y += name_surface.get_height() + 6
+        sub = body_font.render("BOSS ｜ 体型 ×%.1f ｜ %s" % (
+            entry["radius_scale"], "近战" if entry["attack_type"] == "melee" else "远程"), True, (176, 150, 140))
+        screen.blit(sub, (cursor_x, cursor_y))
+        cursor_y += 30
+
+        rows = [
+            ("生命", "%d" % int(entry["hp"])),
+            ("攻击力", "%d" % int(entry["attack"])),
+            ("攻速", "%.2f 秒/次" % entry["interval"]),
+            ("移速", "%d" % int(entry["speed"]) if entry["speed"] > 0 else "0（不可移动）"),
+            ("攻击距离", "%d" % int(entry["attack_range"])),
+            ("物理承伤", "%d%%（减伤 %d%%）" % (
+                round(entry["phys"] * 100), round((1.0 - entry["phys"]) * 100))),
+            ("法术承伤", "%d%%（减伤 %d%%）" % (
+                round(entry["spell"] * 100), round((1.0 - entry["spell"]) * 100))),
+        ]
+        for label, value in rows:
+            label_surface = body_font.render(label + "：", True, (150, 166, 182))
+            screen.blit(label_surface, (cursor_x, cursor_y))
+            value_surface = body_font.render(value, True, (216, 228, 240))
+            screen.blit(value_surface, (cursor_x + 96, cursor_y))
+            cursor_y += 26
+
+        cursor_y += 8
+        mech_title = body_font.render("机制", True, (240, 186, 140))
+        screen.blit(mech_title, (cursor_x, cursor_y))
+        cursor_y += 24
+        for line in entry["mechanics"]:
+            chunks = wrap_text(line, body_font, detail_panel.width - 55)
+            for order, wrapped in enumerate(chunks):
+                prefix = "· " if order == 0 else "   "
+                line_surface = body_font.render(prefix + wrapped, True, (204, 214, 226))
+                screen.blit(line_surface, (cursor_x, cursor_y))
+                cursor_y += 22
+            cursor_y += 2
+        note = body_font.render("出现：每轮随机抽取 4 个，分布在 4 层 BOSS 关", True, (150, 166, 182))
+        screen.blit(note, (cursor_x, cursor_y + 4))
+        cursor_y += 28
+
+        if entry["parts"]:
+            cursor_y += 6
+            part_title = body_font.render("部件", True, (200, 168, 240))
+            screen.blit(part_title, (cursor_x, cursor_y))
+            cursor_y += 24
+            for part in entry["parts"]:
+                text = "%s — 生命 %d ｜ 攻击 %d ｜ 攻速 %.2fs ｜ 移速 %d" % (
+                    part["name"], int(part["hp"]), int(part["attack"]), part["interval"], int(part["speed"]))
+                for wrapped in wrap_text(text, body_font, detail_panel.width - 48):
+                    line_surface = body_font.render(wrapped, True, (214, 200, 236))
+                    screen.blit(line_surface, (cursor_x, cursor_y))
+                    cursor_y += 22
+                cursor_y += 2
+
+    back_rect = layout["back"]
+    draw_panel(screen, back_rect, MENU_BUTTON, radius=10, shadow_offset=(2, 2))
+    back_text = subtitle_font.render("返回", True, TEXT_COLOR)
     screen.blit(back_text, back_text.get_rect(center=back_rect.center))
 
 

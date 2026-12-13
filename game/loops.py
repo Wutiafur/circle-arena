@@ -946,13 +946,74 @@ def campaign_mode_loop(screen, clock, title_font, subtitle_font, body_font, butt
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                if pygame.Rect(244, 610, 312, 40).collidepoint(event.pos):
+                if CAMPAIGN_MODE_BACK.collidepoint(event.pos):
                     return None
+                if CAMPAIGN_MODE_BOSSDEX.collidepoint(event.pos):
+                    campaign_bossdex_loop(screen, clock, title_font, subtitle_font, body_font, button_font)
+                    break
                 if pygame.Rect(70, 190, 330, 320).collidepoint(event.pos):
                     return campaign.CAMPAIGN_MODE_NORMAL
                 if pygame.Rect(440, 190, 330, 320).collidepoint(event.pos):
                     return campaign.CAMPAIGN_MODE_ROGUELIKE
         draw_campaign_mode(screen, title_font, subtitle_font, body_font, button_font, progress)
+        pygame.display.flip()
+        clock.tick(FPS)
+
+
+def campaign_bossdex_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
+    """BOSS 图鉴：滚轮/拖动滚动列表，点击卡片切换详情。"""
+    entries = campaign.get_bossdex_entries()
+    selected = 0
+    scroll = 0
+    dragging_thumb = False
+    drag_offset = 0
+
+    while True:
+        layout = campaign_bossdex_layout(len(entries))
+        max_scroll = layout["max_scroll"]
+        scroll = max(0, min(max_scroll, scroll))
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                return
+            if event.type == pygame.VIDEORESIZE:
+                screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                continue
+            if event.type == pygame.MOUSEWHEEL:
+                scroll = max(0, min(max_scroll, scroll - event.y * 46))
+                continue
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                pos = event.pos
+                if layout["back"].collidepoint(pos):
+                    return
+                thumb = campaign_bossdex_thumb_rect(layout, scroll)
+                if layout["track"].collidepoint(pos):
+                    dragging_thumb = True
+                    drag_offset = pos[1] - thumb.top if thumb.collidepoint(pos) else thumb.height // 2
+                    continue
+                if layout["list"].collidepoint(pos):
+                    for index in range(len(entries)):
+                        card = campaign_bossdex_card_rect(layout, index, scroll)
+                        if card.collidepoint(pos):
+                            selected = index
+                            break
+                    continue
+            if event.type == pygame.MOUSEMOTION and dragging_thumb:
+                track = layout["track"]
+                span = max(1, track.height - layout["thumb_h"])
+                new_top = event.pos[1] - drag_offset - track.top
+                ratio = max(0.0, min(1.0, new_top / span))
+                scroll = int(round(ratio * max_scroll))
+                continue
+            if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                dragging_thumb = False
+
+        draw_campaign_bossdex(
+            screen, title_font, subtitle_font, body_font, button_font,
+            entries, selected, scroll,
+        )
         pygame.display.flip()
         clock.tick(FPS)
 

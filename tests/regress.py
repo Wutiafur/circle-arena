@@ -149,7 +149,22 @@ def check_campaign_smoke():
     for label, options in groups:
         ui_mod.draw_campaign_relic(surface, title, subtitle, body, button, 3, options, [], label)
     ui_mod.draw_campaign_result(surface, title, subtitle, body, button, True, 10, 10, ["attack"], [])
-    print("[campaign] 闯关模式冒烟 OK")
+
+    # BOSS 图鉴：条目完整、含部件、列表可滚动、可渲染
+    boss_entries = campaign_mod.get_bossdex_entries()
+    assert len(boss_entries) >= 5, "BOSS 图鉴条目不足: %d" % len(boss_entries)
+    assert any(entry["parts"] for entry in boss_entries), "BOSS 图鉴缺少带部件的 BOSS"
+    for entry in boss_entries:
+        assert entry["hp"] > 0 and entry["name"], "BOSS 条目数据不完整: %s" % entry.get("key")
+    dex_layout = ui_mod.campaign_bossdex_layout(len(boss_entries))
+    assert dex_layout["max_scroll"] > 0, "BOSS 图鉴列表不可滚动（无法用滚轮查看）"
+    ui_mod.draw_campaign_bossdex(surface, title, subtitle, body, button, boss_entries, 0, 0)
+    ui_mod.draw_campaign_bossdex(
+        surface, title, subtitle, body, button, boss_entries,
+        len(boss_entries) - 1, dex_layout["max_scroll"],
+    )
+    print("[campaign] 闯关模式冒烟 OK（含 BOSS 图鉴 %d 条，可滚动 %dpx）"
+          % (len(boss_entries), dex_layout["max_scroll"]))
 
 
 def check_menu_rect_consistency():
