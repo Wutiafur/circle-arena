@@ -901,7 +901,7 @@ def draw_campaign_bossdex(screen, title_font, subtitle_font, body_font, button_f
             screen.blit(label_surface, (cursor_x, cursor_y))
             value_surface = body_font.render(value, True, (216, 228, 240))
             screen.blit(value_surface, (cursor_x + 96, cursor_y))
-            cursor_y += 26
+            cursor_y += 24
 
         cursor_y += 8
         mech_title = body_font.render("机制", True, (240, 186, 140))
@@ -911,13 +911,16 @@ def draw_campaign_bossdex(screen, title_font, subtitle_font, body_font, button_f
             chunks = wrap_text(line, body_font, detail_panel.width - 55)
             for order, wrapped in enumerate(chunks):
                 prefix = "· " if order == 0 else "   "
+                if cursor_y + 20 > detail_panel.bottom - 12:
+                    break
                 line_surface = body_font.render(prefix + wrapped, True, (204, 214, 226))
                 screen.blit(line_surface, (cursor_x, cursor_y))
-                cursor_y += 22
+                cursor_y += 19
             cursor_y += 2
-        note = body_font.render("出现：每轮随机抽取 4 个，分布在 4 层 BOSS 关", True, (150, 166, 182))
-        screen.blit(note, (cursor_x, cursor_y + 4))
-        cursor_y += 28
+        if cursor_y + 20 <= detail_panel.bottom - 12:
+            note = body_font.render("出现：每轮随机抽取 4 个，分布在 4 层 BOSS 关", True, (150, 166, 182))
+            screen.blit(note, (cursor_x, cursor_y + 4))
+        cursor_y += 24
 
         if entry["parts"]:
             cursor_y += 6

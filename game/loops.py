@@ -1514,7 +1514,34 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
             bar_rect = pygame.Rect(ARENA_RECT.centerx - bar_w // 2, 104, bar_w, bar_h)
             pygame.draw.rect(scene_surface, (28, 22, 26), bar_rect, border_radius=6)
             ratio = max(0.0, min(1.0, boss.hp / max(1.0, boss.max_hp)))
-            if ratio > 0:
+            is_twin = hasattr(boss, "twin_form")
+            if is_twin:
+                # 两段式：剑士相 7000 / 剑鬼相 5000 按比例分栏
+                total_seg = TWIN_FORM1_HP + TWIN_FORM2_HP
+                seg1_w = int((bar_w - 2) * TWIN_FORM1_HP / total_seg)
+                seg2_w = (bar_w - 2) - seg1_w
+                if int(getattr(boss, "twin_form", 1)) == 1:
+                    fill1 = int(seg1_w * ratio)
+                    fill2 = 0
+                else:
+                    fill1 = 0
+                    fill2 = int(seg2_w * max(0.0, min(1.0, boss.hp / max(1.0, boss.max_hp))))
+                if fill1 > 0:
+                    pygame.draw.rect(
+                        scene_surface, (214, 84, 84),
+                        pygame.Rect(bar_rect.left + 1, bar_rect.top + 1, fill1, bar_h - 2),
+                    )
+                if fill2 > 0:
+                    pygame.draw.rect(
+                        scene_surface, (176, 116, 236),
+                        pygame.Rect(bar_rect.left + 1 + seg1_w, bar_rect.top + 1, fill2, bar_h - 2),
+                    )
+                pygame.draw.line(
+                    scene_surface, (255, 236, 210),
+                    (bar_rect.left + 1 + seg1_w, bar_rect.top - 2),
+                    (bar_rect.left + 1 + seg1_w, bar_rect.bottom + 1), 2,
+                )
+            elif ratio > 0:
                 pygame.draw.rect(
                     scene_surface,
                     (214, 84, 84),
@@ -1535,12 +1562,18 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
             phase_suffix = ""
             if is_triune:
                 phase_suffix = "  ·  %s" % boss.abyss_phase_name()
-            label = body_font.render(
-                "%s%s  %d / %d  (%d%%)"
-                % (boss_name, phase_suffix, int(boss.hp), int(boss.max_hp), round(ratio * 100)),
-                True,
-                (255, 232, 232),
-            )
+            elif is_twin:
+                phase_suffix = "  ·  %s" % boss.twin_form_name()
+            if is_twin:
+                hp_text = "%d / %d" % (int(boss.hp), int(boss.max_hp))
+                if getattr(boss, "twin_reviving", False):
+                    hp_text = "复苏 %d%%" % round(
+                        100.0 * max(0.0, min(1.0, boss.hp / max(1.0, boss.max_hp))))
+                label_text = "%s%s  %s" % (boss_name, phase_suffix, hp_text)
+            else:
+                label_text = "%s%s  %d / %d  (%d%%)" % (
+                    boss_name, phase_suffix, int(boss.hp), int(boss.max_hp), round(ratio * 100))
+            label = body_font.render(label_text, True, (255, 232, 232))
             scene_surface.blit(label, label.get_rect(center=bar_rect.center))
             if len(boss_units) > 1:
                 extra = body_font.render("+%d BOSS" % (len(boss_units) - 1), True, (255, 180, 180))

@@ -303,6 +303,7 @@ BOSS_POOL = [
     "CampaignBoss_BloodGladiator", "CampaignBoss_VoidWeaver", "CampaignBoss_MagmaColossus",
     "CampaignBoss_DeathBishop", "CampaignBoss_ShadowStalker", "CampaignBoss_GiantHead",
     "CampaignBoss_AbyssLord",
+    "CampaignBoss_TwinSwordWraith",
 ]
 # 三部件 BOSS：头部 + 双臂一起出场
 GIANT_PARTS = ["CampaignBoss_GiantHead", "CampaignBoss_GiantArmLeft", "CampaignBoss_GiantArmRight"]
@@ -318,6 +319,15 @@ BOSS_STAGES = {
 
 # BOSS 机制明细（部署界面展示具体数值）
 BOSS_MECHANIC_DETAIL = {
+    "CampaignBoss_TwinSwordWraith": [
+        "两条命：剑士相 7000 生命，血尽后进入残心复苏",
+        "残心：无敌 10 秒，每秒回复 10% 生命并进入剑鬼相",
+        "剑士相普攻 2 连击（每下 75% 攻击力）",
+        "剑士相技能：无敌 1 秒蓄力后突进 640，路径命中 150% 攻击力",
+        "剑鬼相：受伤 +40%，攻击力 +50%，普攻 3 连击（每下 70%）",
+        "剑鬼相普攻 20% 概率追加攻击另一名我方",
+        "剑鬼相技能：四角分身对角突进，路径命中 300% 攻击力，施法全程免伤",
+    ],
     "CampaignBoss_AbyssLord": [
         "三阶段：100~66% 熔核 / 66~33% 虚缚 / 33~0% 终焉",
         "阶段转换时锁血并无敌 1.2 秒，同时全屏击退",

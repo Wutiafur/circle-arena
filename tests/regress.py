@@ -353,13 +353,13 @@ def check_abyss_boss_phases():
     boss.update_campaign_boss(0.016, state)
     assert boss.abyss_phase == 2, "血量跌破 66%% 未进入二相"
     assert abs(boss.hp - boss.max_hp * game.ABYSS_PHASE_TWO_RATIO) < 2.0, "二相锁血失效"
-    assert boss.abyss_phase_invuln > 0, "阶段转换未获得无敌"
+    assert boss.boss_invuln_timer > 0, "阶段转换未获得无敌"
     assert boss.take_damage(500.0, source=hero, damage_type="design_physical_probe", game_state=state) == 0.0, \
         "阶段无敌期间仍受到伤害"
     assert abs(boss.campaign_armor - game.ABYSS_P2_ARMOR) < 1e-6, "二相减伤未生效"
 
     # 二相召唤
-    boss.abyss_phase_invuln = 0.0
+    boss.boss_invuln_timer = 0.0
     before_queue = len(state["campaign_spawn_queue"])
     boss.abyss_summon_timer = game.ABYSS_SUMMON_INTERVAL - 0.01
     boss.update_campaign_boss(0.02, state)
@@ -385,6 +385,76 @@ def check_abyss_boss_phases():
     print("[abyss] 深渊之主三阶段 OK（锁血 / 无敌 / 召唤 / 软狂暴）")
 
 
+def check_twin_sword_boss_forms():
+    """双生剑鬼：两管血、残心复苏、剑鬼相数值与技能免伤。"""
+    import game.campaign as campaign_mod
+
+    key = "CampaignBoss_TwinSwordWraith"
+    assert key in campaign_mod.BOSS_POOL, "双生剑鬼未加入 BOSS 池"
+    assert len(campaign_mod.BOSS_MECHANIC_DETAIL.get(key, [])) >= 6, "双生剑鬼机制明细不足"
+
+    state = game.create_game_state(2, False)
+    boss = game.Character(key, 101, (440.0, 440.0), owner_id=2)
+    hero = game.Character("Knight", 1, (500.0, 440.0), owner_id=1)
+    hero.max_hp = 40000.0
+    hero.hp = 40000.0
+    hero.physical_resistance = 1.0
+    hero.spell_resistance = 1.0
+    state["characters"] = [hero, boss]
+    state["battle_participants"] = [hero, boss]
+    state["melee_effects"] = []
+    state["beam_events"] = []
+    game.runtime._LIVE_GAME_STATE = state
+
+    boss.update_campaign_boss(0.016, state)
+    assert boss.twin_form == 1, "初始应为剑士相"
+
+    # 剑士相 2 连击
+    attack = boss.get_current_basic_damage()
+    state["melee_effects"] = []
+    boss.fire_basic_attack(hero, state)
+    assert len(state["melee_effects"]) == game.TWIN_FORM1_COMBO, "剑士相连击段数不符"
+
+    # 两管血：击穿第一管 → 残心
+    boss.hp = 1.0
+    boss.take_damage(9999.0, source=hero, damage_type="design_physical_probe", game_state=state)
+    assert boss.alive is True, "第一管血被打空时不应死亡"
+    assert boss.twin_reviving is True, "未进入残心"
+    assert abs(boss.max_hp - game.TWIN_FORM2_HP) < 1.0, "第二管血上限未切换"
+    assert boss.boss_invuln_timer > 0, "残心未获得无敌"
+
+    # 残心回血到满 → 剑鬼相
+    boss.hp = 1.0
+    for _ in range(int(game.TWIN_REVIVE_DURATION) + 2):
+        boss.update_campaign_boss(1.0, state)
+    assert boss.twin_reviving is False, "残心未结束"
+    assert abs(boss.hp - boss.max_hp) < 1.0, "残心结束未回满"
+
+    # 剑鬼相：攻击 +50%、受伤 +40%
+    assert abs(boss.get_current_basic_damage() - attack * game.TWIN_FORM2_ATTACK_BONUS) < 2.0, "剑鬼相攻击加成不符"
+    boss.hp = boss.max_hp
+    boss.boss_invuln_timer = 0.0
+    taken = boss.take_damage(100.0, source=hero, damage_type="design_physical_probe", game_state=state)
+    base_taken = 100.0 * float(getattr(boss, "physical_resistance", 1.0))
+    assert abs(taken / max(0.01, base_taken) - game.TWIN_FORM2_TAKEN_MULT) < 0.06, "剑鬼相受伤放大不符"
+
+    # 剑鬼相 3 连击
+    state["melee_effects"] = []
+    boss.fire_basic_attack(hero, state)
+    assert len(state["melee_effects"]) in (
+        game.TWIN_FORM2_COMBO, game.TWIN_FORM2_COMBO + 1,
+    ), "剑鬼相连击段数不符"
+
+    # 四面剑狱：4 条线路 + 施法免伤
+    boss.twin_prison_cooldown_timer = 0.0
+    boss.update_campaign_boss(0.016, state)
+    assert boss.twin_prison_state == "windup", "剑狱未进入前摇"
+    assert len(getattr(boss, "twin_prison_lines", [])) == 4, "剑狱线路数不符"
+    assert boss.take_damage(999.0, source=hero, damage_type="design_physical_probe", game_state=state) == 0.0, \
+        "剑狱施法过程中仍受到伤害"
+    print("[twin] 双生剑鬼两形态 OK（两管血 / 残心 / 剑鬼加成 / 剑狱免伤）")
+
+
 if __name__ == "__main__":
     check_data()
     run_simulation()
@@ -394,4 +464,5 @@ if __name__ == "__main__":
     check_menu_rect_consistency()
     check_constant_references()
     check_abyss_boss_phases()
+    check_twin_sword_boss_forms()
     print("ALL PASS")

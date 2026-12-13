@@ -520,6 +520,35 @@ GIANT_ARM_JOBS = ["CampaignBoss_GiantArmLeft", "CampaignBoss_GiantArmRight"]
 
 # 深渊之主：三阶段 BOSS（100~66% 熔核 / 66~33% 虚缚 / 33~0% 终焉）
 ABYSS_LORD_JOB_NAME = "CampaignBoss_AbyssLord"
+# 双生剑鬼：两条命（剑士相 7000 / 剑鬼相 5000）
+TWIN_SWORD_WRAITH_JOB_NAME = "CampaignBoss_TwinSwordWraith"
+TWIN_FORM1_HP = 7000.0
+TWIN_FORM2_HP = 5000.0
+TWIN_FORM1_COMBO = 2
+TWIN_FORM1_RATIO = 0.75
+TWIN_FORM2_COMBO = 3
+TWIN_FORM2_RATIO = 0.70
+TWIN_FORM2_INTERVAL = 1.40
+TWIN_FORM2_ATTACK_BONUS = 1.50
+TWIN_FORM2_TAKEN_MULT = 1.40
+TWIN_EXTRA_TARGET_CHANCE = 0.20
+# 剑士相【断空突】：无敌 1 秒蓄力后长距离突进
+TWIN_DASH_COOLDOWN = 9.0
+TWIN_DASH_WINDUP = 1.0
+TWIN_DASH_DISTANCE = 640.0
+TWIN_DASH_WIDTH = 44.0
+TWIN_DASH_RATIO = 1.50
+TWIN_DASH_SPEED = 1500.0
+# 残心：无敌 10 秒逐秒回血
+TWIN_REVIVE_DURATION = 10.0
+TWIN_REVIVE_HEAL_PER_SEC = 0.10
+# 剑鬼相【四面剑狱】：四角向对角突进
+TWIN_PRISON_COOLDOWN = 12.0
+TWIN_PRISON_WINDUP = 0.8
+TWIN_PRISON_ACTIVE = 1.4
+TWIN_PRISON_WIDTH = 40.0
+TWIN_PRISON_RATIO = 3.00
+
 ABYSS_PHASE_TWO_RATIO = 0.66
 ABYSS_PHASE_THREE_RATIO = 0.33
 ABYSS_PHASE_INVULN = 1.2
@@ -2056,6 +2085,14 @@ JOB_DEFS.update(
             "attack_interval": 1.2, "use_design_attack_speed": True,
             "projectile_speed": 320.0, "move_speed": 114.0,
             "skill_id": "spring_surge", "basic_heals": True,
+        },
+        "CampaignBoss_TwinSwordWraith": {
+            "radius_scale": 2.1,
+            "shape": "twin_blade", "color": (196, 208, 232), "max_hp": 7000,
+            "mp_mode": "passive", "mp_rate": 0.0, "attack_type": "melee",
+            "attack_damage": 32, "attack_range": 60, "attack_interval": 1.10,
+            "use_design_attack_speed": True, "projectile_speed": 340.0,
+            "move_speed": 120.0, "skill_id": "none", "hidden": True,
         },
         "CampaignBoss_AbyssLord": {
             "radius_scale": 2.2,
@@ -4611,6 +4648,7 @@ _BOSS_NAME_CN = {
     "CampaignBoss_GiantArmLeft": "巨臂 · 左",
     "CampaignBoss_GiantArmRight": "巨臂 · 右",
     "CampaignBoss_AbyssLord": "深渊之主",
+    "CampaignBoss_TwinSwordWraith": "双生剑鬼",
 }
 for _boss_key, _cn_name in _BOSS_NAME_CN.items():
     _entry = POKEDEX_LOCALIZATION.setdefault(_boss_key, {})
@@ -5102,6 +5140,7 @@ CAMPAIGN_UNIT_KEYS = [
     "CampaignBoss_DeathBishop", "CampaignBoss_ShadowStalker",
     "CampaignBoss_GiantHead", "CampaignBoss_GiantArmLeft", "CampaignBoss_GiantArmRight",
     "CampaignBoss_AbyssLord",
+    "CampaignBoss_TwinSwordWraith",
 ]
 CAMPAIGN_SUMMON_POOL = ["CampaignMinion_Assassin", "CampaignMinion_Warrior", "CampaignMinion_Archer"]
 
@@ -5122,6 +5161,9 @@ CAMPAIGN_UNIT_DATA = {
     "CampaignBoss_AbyssLord": ("Abyss Lord", "三相轮转",
                                "BOSS：三阶段形态，随血量跌落切换熔核 / 虚缚 / 终焉三相，"
                                "阶段转换时锁血并无敌 1.2 秒。"),
+    "CampaignBoss_TwinSwordWraith": ("Twin Sword Wraith", "断空突 / 四面剑狱",
+                                     "BOSS：两条命。剑士相压制突进，血尽后残心复苏进入剑鬼相，"
+                                     "剑鬼受伤 +40% 但攻击 +50%。"),
 }
 for _unit_key in CAMPAIGN_UNIT_KEYS:
     _unit_cfg = JOB_DEFS[_unit_key]

@@ -212,6 +212,8 @@ class Character:
         self.knight_shield_timer = KNIGHT_SHIELD_INTERVAL
         self.knight_shield_gained = 0.0
         self.giant_arms_lost = 0
+        # BOSS 通用无敌计时（深渊之主阶段转换 / 双生剑鬼残心与剑狱）
+        self.boss_invuln_timer = 0.0
         self.giant_enraged = False
         self.giant_laser_angle = 0.0
         self.shape = config["shape"]
@@ -1902,6 +1904,12 @@ class Character:
         # 机械装甲：弹幕未打完时不能进行下一次普攻
         if getattr(self, "mech_burst_remaining", 0) > 0:
             return 999.0
+        # 双生剑鬼：残心期间不攻击；剑鬼相改为 1.40 秒
+        if getattr(self, "job_name", None) == TWIN_SWORD_WRAITH_JOB_NAME:
+            if getattr(self, "twin_reviving", False):
+                return 999.0
+            if int(getattr(self, "twin_form", 1)) == 2:
+                return TWIN_FORM2_INTERVAL
         _cooldown = self._get_basic_attack_cooldown_core()
         # 深渊之主三相：攻速 +50%
         if int(getattr(self, "abyss_phase", 0)) == 3:
@@ -4621,10 +4629,202 @@ class Character:
 
     def boss_rage_factor(self):
         """血怒角斗士：血量越低越强（上限 2.0 倍）。"""
+        if self.job_name == TWIN_SWORD_WRAITH_JOB_NAME:
+            # 剑鬼相：攻击力 +50%
+            return TWIN_FORM2_ATTACK_BONUS if int(getattr(self, "twin_form", 1)) == 2 else 1.0
         if self.job_name != "CampaignBoss_BloodGladiator":
             return 1.0
         ratio = self.hp / max(1.0, self.max_hp)
         return 1.0 + 1.0 * (1.0 - max(0.0, ratio))
+
+    def twin_form_name(self):
+        """双生剑鬼当前形态名。"""
+        if getattr(self, "twin_reviving", False):
+            return "残心 · 复苏"
+        return "剑士相" if int(getattr(self, "twin_form", 1)) == 1 else "剑鬼相"
+
+    def _twin_start_revive(self, game_state):
+        """第一管血被击穿：进入残心，无敌 10 秒并逐秒回血。"""
+        self.twin_reviving = True
+        self.twin_revive_timer = TWIN_REVIVE_DURATION
+        self.twin_revive_tick = 0.0
+        self.boss_invuln_timer = TWIN_REVIVE_DURATION
+        self.max_hp = TWIN_FORM2_HP
+        self.hp = 1.0
+        self.twin_form = 2
+        self.twin_dash_state = ""
+        self.twin_prison_state = ""
+        if game_state is None:
+            return
+        try:
+            spawn_attack_impact(game_state, self.pos, (200, 150, 250), radius=90, thickness=5, burst_count=28)
+        except (NameError, TypeError):
+            pass
+        try:
+            game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.45)
+            game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 7.0)
+        except (KeyError, TypeError):
+            pass
+        try:
+            banners = game_state.setdefault("kill_banners", [])
+            banners.append(KillBanner(self, "残心 · 复苏", (206, 166, 250)))
+        except (NameError, KeyError, TypeError):
+            pass
+
+    def _twin_line_hit(self, game_state, start, end, width, ratio, damage_type, hit_ids):
+        """沿线段判定命中（每个目标每段只结算一次）。"""
+        try:
+            attack = float(self.get_current_basic_damage())
+        except (AttributeError, TypeError, ValueError):
+            attack = 0.0
+        damage = attack * ratio
+        for unit in get_targetables(game_state):
+            if not getattr(unit, "alive", False) or unit.owner_id == self.owner_id:
+                continue
+            key = getattr(unit, "id", None)
+            if key in hit_ids:
+                continue
+            if distance_point_to_segment(unit.pos, start, end) <= width * 0.5 + getattr(unit, "radius", 0.0):
+                hit_ids.add(key)
+                unit.take_damage(damage, source=self, damage_type=damage_type, game_state=game_state)
+
+    def _twin_start_dash(self, game_state):
+        """【断空突】：锁定最近敌人方向，蓄力后突进。"""
+        target = select_nearest_enemy(self, game_state["characters"])
+        if target is None:
+            return
+        offset = target.pos - self.pos
+        if offset.length_squared() == 0:
+            offset = random_unit_vector()
+        self.twin_dash_dir = offset.normalize()
+        self.twin_dash_state = "windup"
+        self.twin_dash_timer = TWIN_DASH_WINDUP
+        self.twin_dash_remaining = TWIN_DASH_DISTANCE
+        self.twin_dash_hit_ids = set()
+        self.boss_invuln_timer = TWIN_DASH_WINDUP
+
+    def _twin_update_dash(self, dt, game_state):
+        if self.twin_dash_state == "windup":
+            self.twin_dash_timer = max(0.0, self.twin_dash_timer - dt)
+            try:
+                game_state["beam_events"].append(BeamEvent(
+                    self.pos, self.pos + self.twin_dash_dir * TWIN_DASH_DISTANCE, (255, 210, 150)))
+            except (NameError, KeyError, AttributeError):
+                pass
+            if self.twin_dash_timer <= 1e-6:
+                self.twin_dash_state = "move"
+        elif self.twin_dash_state == "move":
+            step = min(self.twin_dash_remaining, TWIN_DASH_SPEED * dt)
+            start_pos = pygame.Vector2(self.pos)
+            self.pos += self.twin_dash_dir * step
+            self.pos.x = clamp(self.pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+            self.pos.y = clamp(self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+            self.update_rect()
+            self.twin_dash_remaining -= step
+            self._twin_line_hit(game_state, start_pos, self.pos, TWIN_DASH_WIDTH,
+                                TWIN_DASH_RATIO, "design_physical_twin_dash", self.twin_dash_hit_ids)
+            if self.twin_dash_remaining <= 1e-6:
+                self.twin_dash_state = ""
+
+    def _twin_start_prison(self, game_state):
+        """【四面剑狱】：四角向对角突进。"""
+        arena = ARENA_RECT
+        corners = [
+            pygame.Vector2(arena.left + 24, arena.top + 24),
+            pygame.Vector2(arena.right - 24, arena.top + 24),
+            pygame.Vector2(arena.left + 24, arena.bottom - 24),
+            pygame.Vector2(arena.right - 24, arena.bottom - 24),
+        ]
+        self.twin_prison_lines = []
+        for corner in corners:
+            opposite = pygame.Vector2(arena.centerx * 2 - corner.x, arena.centery * 2 - corner.y)
+            self.twin_prison_lines.append((corner, opposite))
+        self.twin_prison_state = "windup"
+        self.twin_prison_timer = TWIN_PRISON_WINDUP
+        self.twin_prison_hit_ids = set()
+        self.boss_invuln_timer = TWIN_PRISON_WINDUP + TWIN_PRISON_ACTIVE
+
+    def _twin_update_prison(self, dt, game_state):
+        lines = getattr(self, "twin_prison_lines", [])
+        if not lines:
+            self.twin_prison_state = ""
+            return
+        color = (255, 120, 120) if self.twin_prison_state == "windup" else (255, 236, 200)
+        for start, end in lines:
+            try:
+                game_state["beam_events"].append(BeamEvent(start, end, color))
+            except (NameError, KeyError, AttributeError):
+                pass
+        if self.twin_prison_state == "windup":
+            self.twin_prison_timer = max(0.0, self.twin_prison_timer - dt)
+            if self.twin_prison_timer <= 1e-6:
+                self.twin_prison_state = "active"
+                self.twin_prison_timer = TWIN_PRISON_ACTIVE
+        elif self.twin_prison_state == "active":
+            self.twin_prison_timer = max(0.0, self.twin_prison_timer - dt)
+            for start, end in lines:
+                self._twin_line_hit(game_state, start, end, TWIN_PRISON_WIDTH,
+                                    TWIN_PRISON_RATIO, "design_physical_twin_prison", self.twin_prison_hit_ids)
+            if self.twin_prison_timer <= 1e-6:
+                self.twin_prison_state = ""
+                self.boss_invuln_timer = 0.0
+
+    def update_twin_sword_wraith(self, dt, game_state=None):
+        """双生剑鬼：剑士相 / 残心 / 剑鬼相。"""
+        if not hasattr(self, "twin_form"):
+            self.twin_form = 1
+            self.twin_reviving = False
+            self.twin_revive_timer = 0.0
+            self.twin_revive_tick = 0.0
+            self.twin_dash_state = ""
+            self.twin_dash_timer = 0.0
+            self.twin_dash_remaining = 0.0
+            self.twin_dash_dir = pygame.Vector2(1.0, 0.0)
+            self.twin_dash_cooldown_timer = TWIN_DASH_COOLDOWN * 0.6
+            self.twin_prison_state = ""
+            self.twin_prison_timer = 0.0
+            self.twin_prison_cooldown_timer = TWIN_PRISON_COOLDOWN * 0.6
+
+        if self.boss_invuln_timer > 0:
+            self.boss_invuln_timer = max(0.0, self.boss_invuln_timer - dt)
+
+        # 残心：无敌回复
+        if getattr(self, "twin_reviving", False):
+            self.twin_revive_timer = max(0.0, self.twin_revive_timer - dt)
+            self.twin_revive_tick += dt
+            while self.twin_revive_tick >= 1.0:
+                self.twin_revive_tick -= 1.0
+                self.hp = min(self.max_hp, self.hp + TWIN_FORM2_HP * TWIN_REVIVE_HEAL_PER_SEC)
+            if self.twin_revive_timer <= 1e-6:
+                self.twin_reviving = False
+                self.hp = self.max_hp
+                self.boss_invuln_timer = 0.0
+                try:
+                    banners = game_state.setdefault("kill_banners", [])
+                    banners.append(KillBanner(self, "剑鬼相 · 觉醒", (255, 150, 150)))
+                except (NameError, KeyError, TypeError):
+                    pass
+            return
+
+        # 剑士相：断空突
+        if int(self.twin_form) == 1:
+            if self.twin_dash_state:
+                self._twin_update_dash(dt, game_state)
+                return
+            self.twin_dash_cooldown_timer = max(0.0, self.twin_dash_cooldown_timer - dt)
+            if self.twin_dash_cooldown_timer <= 0:
+                self.twin_dash_cooldown_timer = TWIN_DASH_COOLDOWN
+                self._twin_start_dash(game_state)
+            return
+
+        # 剑鬼相：四面剑狱
+        if self.twin_prison_state:
+            self._twin_update_prison(dt, game_state)
+            return
+        self.twin_prison_cooldown_timer = max(0.0, self.twin_prison_cooldown_timer - dt)
+        if self.twin_prison_cooldown_timer <= 0:
+            self.twin_prison_cooldown_timer = TWIN_PRISON_COOLDOWN
+            self._twin_start_prison(game_state)
 
     def abyss_phase_name(self):
         """深渊之主当前阶段名（供血条与横幅显示）。"""
@@ -4645,7 +4845,7 @@ class Character:
             self.move_speed = ABYSS_P3_MOVE_SPEED
             self.campaign_armor = 0.0
             self.abyss_burn_timer = 0.0
-        self.abyss_phase_invuln = ABYSS_PHASE_INVULN
+        self.boss_invuln_timer = ABYSS_PHASE_INVULN
         self.abyss_quake_timer = 0.0
         self.abyss_pull_timer = 0.0
         self.abyss_summon_timer = 0.0
@@ -4748,15 +4948,15 @@ class Character:
         """深渊之主三阶段：熔核 / 虚缚 / 终焉。"""
         if not hasattr(self, "abyss_phase"):
             self.abyss_phase = 1
-            self.abyss_phase_invuln = 0.0
+            self.boss_invuln_timer = 0.0
             self.abyss_quake_timer = 0.0
             self.abyss_pull_timer = 0.0
             self.abyss_summon_timer = 0.0
             self.abyss_burn_timer = 0.0
             self.abyss_summons = 0
 
-        if self.abyss_phase_invuln > 0:
-            self.abyss_phase_invuln = max(0.0, self.abyss_phase_invuln - dt)
+        if self.boss_invuln_timer > 0:
+            self.boss_invuln_timer = max(0.0, self.boss_invuln_timer - dt)
 
         # 阶段推进（锁血）
         ratio = self.hp / max(1.0, self.max_hp)
@@ -4863,6 +5063,8 @@ class Character:
                     self._giant_firing = False
         elif name == "CampaignBoss_AbyssLord":
             self.update_abyss_lord(dt, game_state)
+        elif name == "CampaignBoss_TwinSwordWraith":
+            self.update_twin_sword_wraith(dt, game_state)
         elif name == "CampaignBoss_DeathBishop":
             # 残血祈祷：每秒回复 2% 最大生命，召唤间隔减半
             low_hp = self.hp < self.max_hp * 0.5
@@ -6047,7 +6249,7 @@ class Character:
         # 地术师【岩石庇护】：受到伤害 30% 概率获得 2% 最大生命护盾
         if self.job_name == "Geomancer" and not str(damage_type).startswith("true_") and random.random() < GEOMANCER_SHELTER_CHANCE:
             self.true_shield = float(getattr(self, "true_shield", 0.0)) + self.max_hp * GEOMANCER_SHELTER_HP_RATIO
-        if getattr(self, "abyss_phase_invuln", 0.0) > 0:
+        if getattr(self, "boss_invuln_timer", 0.0) > 0:
             return 0.0
         if self.swordmaster_invuln_timer > 0 or self.smasher_leap_timer > 0 or self.valkyrie_dive_timer > 0 or self.design_untargetable_timer > 0:
             return 0.0
@@ -6695,6 +6897,16 @@ class Character:
                 damage *= (1.0 - FROST_PASSIVE_PHYSICAL_REDUCTION)
             if "burn" in str(damage_type) or "hell_burn" in str(damage_type):
                 damage *= FROST_PASSIVE_BURN_MULTIPLIER
+        # 双生剑鬼：剑鬼相受到伤害 +40%
+        if (self.job_name == TWIN_SWORD_WRAITH_JOB_NAME
+                and int(getattr(self, "twin_form", 1)) == 2 and not is_true_damage):
+            damage *= TWIN_FORM2_TAKEN_MULT
+        # 双生剑鬼：第一管血被击穿时留 1 点并进入残心
+        if (self.hp <= 0 and self.job_name == TWIN_SWORD_WRAITH_JOB_NAME
+                and int(getattr(self, "twin_form", 1)) == 1
+                and not getattr(self, "twin_reviving", False)):
+            self.hp = 1.0
+            self._twin_start_revive(game_state)
         # 【不屈】：致命伤害保留 1 点血并消耗一次
         if self.hp <= 0 and getattr(self, "campaign_undying", 0) > 0:
             self.hp = 1.0
@@ -7539,6 +7751,47 @@ class Character:
         return healed
 
     def fire_melee_attack(self, target, game_state):
+        # 双生剑鬼：多段连击（剑士相 2 段 ×75%，剑鬼相 3 段 ×70%，20% 追加目标）
+        if self.job_name == TWIN_SWORD_WRAITH_JOB_NAME:
+            if getattr(self, "twin_reviving", False):
+                return
+            form_two = int(getattr(self, "twin_form", 1)) == 2
+            combo = TWIN_FORM2_COMBO if form_two else TWIN_FORM1_COMBO
+            ratio = TWIN_FORM2_RATIO if form_two else TWIN_FORM1_RATIO
+            direction = target.pos - self.pos
+            if direction.length_squared() == 0:
+                direction = random_unit_vector()
+            else:
+                direction = direction.normalize()
+            per_hit = self.get_current_basic_damage() * ratio
+            for index in range(combo):
+                if not getattr(target, "alive", True):
+                    break
+                sweep = direction.rotate_rad((index - (combo - 1) * 0.5) * 0.18)
+                swing_start = self.pos + sweep * (self.radius + 2)
+                swing_end = self.pos + sweep * (self.get_current_attack_range() + 10)
+                game_state["melee_effects"].append(
+                    MeleeSwingEffect(swing_start, swing_end, self.get_visual_color())
+                )
+                target.take_damage(
+                    per_hit, source=self,
+                    damage_type="design_physical_twin_slash", game_state=game_state,
+                )
+            if form_two and random.random() < TWIN_EXTRA_TARGET_CHANCE:
+                others = [
+                    unit for unit in get_targetables(game_state)
+                    if getattr(unit, "alive", False) and unit.owner_id != self.owner_id and unit is not target
+                ]
+                if others:
+                    game_state["melee_effects"].append(
+                        MeleeSwingEffect(self.pos, self.pos + direction * (self.get_current_attack_range() + 10),
+                                         self.get_visual_color())
+                    )
+                    random.choice(others).take_damage(
+                        per_hit, source=self,
+                        damage_type="design_physical_twin_slash_extra", game_state=game_state,
+                    )
+            return
         # 德鲁伊【巨熊形态】：近战重击，150% 攻击力并眩晕 1 秒
         if self.job_name == "Druid" and getattr(self, "druid_form_timer", 0.0) > 0:
             direction = target.pos - self.pos
