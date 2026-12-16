@@ -495,10 +495,10 @@ def check_role_appearance():
     empty = [key for key, text in game.ROLE_APPEARANCE.items() if not str(text).strip()]
     assert not empty, "外观描写为空: %s" % empty[:5]
 
-    first_thirty = names[:30]
-    lacking = [name for name in first_thirty if not game.get_pokedex_data(name).get("display_appearance")]
-    assert not lacking, "前 30 个角色缺少外观描写: %s" % lacking[:5]
-    assert len(game.ROLE_APPEARANCE) >= 30, "外观条目不足 30: %d" % len(game.ROLE_APPEARANCE)
+    lacking = [name for name in names if not game.get_pokedex_data(name).get("display_appearance")]
+    assert not lacking, "以下角色缺少外观描写: %s" % lacking[:5]
+    assert len(game.ROLE_APPEARANCE) == len(names), \
+        "外观条目数 %d 与图鉴角色数 %d 不一致" % (len(game.ROLE_APPEARANCE), len(names))
 
     panel = pygame.Rect(300, 104, 464, 668)
     subtitle_font = ui_mod.create_ui_font(18)
