@@ -481,15 +481,23 @@ def check_pokedex_numbering():
 
 
 def check_role_appearance():
-    """图鉴外观描写：前 30 个角色都有描写且详情面板可构建。"""
+    """图鉴外观描写：已定义条目都有效，详情面板可构建，前 30 个角色必须有描写。"""
     import game.drawing as drawing_mod
     import game.ui as ui_mod
     from game import i18n
 
     i18n.set_language("zh")
-    names = game.get_pokedex_ordered_names()[:30]
-    lacking = [name for name in names if not game.get_pokedex_data(name).get("display_appearance")]
-    assert not lacking, "以下角色缺少外观描写: %s" % lacking[:5]
+    names = game.get_pokedex_ordered_names()
+    visible = set(names)
+
+    invalid = [key for key in game.ROLE_APPEARANCE if key not in visible]
+    assert not invalid, "外观条目指向不存在的角色: %s" % invalid[:5]
+    empty = [key for key, text in game.ROLE_APPEARANCE.items() if not str(text).strip()]
+    assert not empty, "外观描写为空: %s" % empty[:5]
+
+    first_thirty = names[:30]
+    lacking = [name for name in first_thirty if not game.get_pokedex_data(name).get("display_appearance")]
+    assert not lacking, "前 30 个角色缺少外观描写: %s" % lacking[:5]
     assert len(game.ROLE_APPEARANCE) >= 30, "外观条目不足 30: %d" % len(game.ROLE_APPEARANCE)
 
     panel = pygame.Rect(300, 104, 464, 668)
@@ -498,7 +506,8 @@ def check_role_appearance():
     surface, _viewport, max_scroll = drawing_mod.build_pokedex_detail_surface(
         panel, game.get_pokedex_data(names[0]), subtitle_font, body_font)
     assert surface.get_height() > 668 and max_scroll > 0, "含外观的详情高度异常"
-    print("[appearance] 外观描写 OK（前 30 个角色，详情高度 %d）" % surface.get_height())
+    print("[appearance] 外观描写 OK（已覆盖 %d / %d 个角色）"
+          % (len(game.ROLE_APPEARANCE), len(names)))
 
 
 if __name__ == "__main__":
