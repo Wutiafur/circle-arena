@@ -1035,6 +1035,8 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
     passive_name = data.get("display_passive_name", "")
     passive_desc = data.get("display_passive_description", "")
     passive_lines = wrap_text(passive_desc, body_font, desc_width) if passive_desc else []
+    appearance_text = data.get("display_appearance", "")
+    appearance_lines = wrap_text(appearance_text, body_font, desc_width) if appearance_text else []
     skill_lines = wrap_text(data["display_skill_description"], body_font, desc_width)
 
     job_name = data.get("job_name", "")
@@ -1122,6 +1124,8 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
     section_height += 28 + len(skill_lines) * desc_spacing
     if win_rows:
         section_height += 28 + len(win_rows) * desc_spacing
+    if appearance_lines:
+        section_height += 28 + len(appearance_lines) * desc_spacing + 10
     helper_surface = subtitle_font.render(POKEDEX_UI_TEXT["helper"], True, (150, 164, 180))
     helper_y = max(section_y + section_height + 12, detail_viewport.height - helper_surface.get_height() - 8)
     content_height = max(detail_viewport.height, helper_y + helper_surface.get_height() + 8)
@@ -1186,6 +1190,15 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
             value_surface = body_font.render(value, True, (196, 208, 224))
             content_surface.blit(label_surface, (text_x, y))
             content_surface.blit(value_surface, (value_x, y + 2))
+            y += desc_spacing
+
+    if appearance_lines:
+        appearance_title = subtitle_font.render("外观", True, (200, 176, 232))
+        content_surface.blit(appearance_title, (text_x, y))
+        y += 28
+        for line in appearance_lines:
+            line_surface = body_font.render(line, True, (208, 214, 228))
+            content_surface.blit(line_surface, (text_x, y))
             y += desc_spacing
 
     content_surface.blit(helper_surface, helper_surface.get_rect(midbottom=(content_width // 2, content_height - 8)))
