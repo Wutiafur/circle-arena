@@ -1,0 +1,60 @@
+{
+  "asset_set": "boss_portraits",
+  "engine": "pygame",
+  "size": [600, 800],
+  "format": "PNG RGBA",
+  "background": "transparent",
+  "source": "procedural vector illustration",
+  "generator": "tools/generate_boss_portraits.py",
+  "license": "project-original",
+  "items": {
+    "CampaignBoss_BloodGladiator": {
+      "file": "blood_gladiator.png",
+      "name": "血怒角斗士",
+      "palette": "#D64848",
+      "concept": "深红角斗胸像：双角铁盔、猩红鬃冠、交叠皮带、双持锯齿巨刃与破碎披风"
+    },
+    "CampaignBoss_VoidWeaver": {
+      "file": "void_weaver.png",
+      "name": "虚空织网者",
+      "palette": "#8C60C8",
+      "concept": "紫袍多臂织网者：兜帽多眼面具、六条织线手臂、背后蛛网与胸口奇点核心"
+    },
+    "CampaignBoss_MagmaColossus": {
+      "file": "magma_colossus.png",
+      "name": "熔岩巨像",
+      "palette": "#E8783C",
+      "concept": "玄武岩巨像：石冠头颅、双肩巨岩、胸口熔核与向四肢蔓延的熔岩裂纹"
+    },
+    "CampaignBoss_DeathBishop": {
+      "file": "death_bishop.png",
+      "name": "亡语主教",
+      "palette": "#9CB0D8",
+      "concept": "冷蓝主教胸像：高领祭袍、骷髅面部与额眼主教冠、卷首牧杖、亡魂骷髅与掌中魂火"
+    },
+    "CampaignBoss_ShadowStalker": {
+      "file": "shadow_stalker.png",
+      "name": "影刃追猎者",
+      "palette": "#6C5496",
+      "concept": "紫黑刺客：尖耳兜帽、毒牙面罩、后方暗影替身与双持弯刀"
+    },
+    "CampaignBoss_GiantHead": {
+      "file": "giant_head.png",
+      "name": "巨型头颅",
+      "palette": "#C49660",
+      "concept": "悬浮青铜石首：额心巨眼、发光双眼、獠牙巨口、两侧石巨臂与旋转法阵激光"
+    },
+    "CampaignBoss_AbyssLord": {
+      "file": "abyss_lord.png",
+      "name": "深渊之主",
+      "palette": "#8060D0",
+      "concept": "深渊君王：三根相位晶角、三色面甲眼、暗影双翼与胸前三相核心（熔核/虚缚/终焉）"
+    },
+    "CampaignBoss_TwinSwordWraith": {
+      "file": "twin_sword_wraith.png",
+      "name": "双生剑鬼",
+      "palette": "#C4D0E8",
+      "concept": "银蓝剑鬼：斗笠、半白瓷半鬼面面甲、双太刀、背后淡蓝鬼影与四把剑影"
+    }
+  }
+}

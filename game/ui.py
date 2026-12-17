@@ -12,6 +12,7 @@ from game.drawing import *
 from game.engine import *
 from game import i18n
 from game import runtime
+from game import boss_art
 
 _MENU_LABEL_FONT = None
 _MENU_COUNT_FONT = None
@@ -790,6 +791,7 @@ def draw_campaign_result(screen, title_font, subtitle_font, body_font, button_fo
 CAMPAIGN_BOSSDEX_LIST = pygame.Rect(48, 116, 320, 540)
 CAMPAIGN_BOSSDEX_DETAIL = pygame.Rect(388, 116, 444, 540)
 CAMPAIGN_BOSSDEX_BACK = pygame.Rect(244, 676, 312, 40)
+CAMPAIGN_BOSSDEX_ART = pygame.Rect(244, 724, 312, 40)
 CAMPAIGN_BOSSDEX_CARD_H = 100
 CAMPAIGN_BOSSDEX_CARD_GAP = 10
 CAMPAIGN_BOSSDEX_PAD = 12
@@ -807,6 +809,7 @@ def campaign_bossdex_layout(entry_count):
         "list": list_panel,
         "detail": CAMPAIGN_BOSSDEX_DETAIL,
         "back": CAMPAIGN_BOSSDEX_BACK,
+        "art": CAMPAIGN_BOSSDEX_ART,
         "view_h": view_h,
         "total_h": total_h,
         "max_scroll": max_scroll,
@@ -857,21 +860,26 @@ def draw_campaign_bossdex(screen, title_font, subtitle_font, body_font, button_f
         accent = (236, 152, 112) if selected else (150, 96, 84)
         fill = (46, 34, 32) if selected else MENU_BUTTON
         draw_panel(screen, card, fill, accent_color=accent, radius=10, shadow_offset=(1, 1))
+        thumb = pygame.Rect(card.left + 10, card.top + 9, 62, 82)
+        pygame.draw.rect(screen, (24, 20, 26), thumb.inflate(4, 4), border_radius=5)
+        portrait_drawn = boss_art.draw_boss_portrait(screen, entry["key"], thumb)
+        pygame.draw.rect(screen, accent if selected else (96, 76, 70), thumb.inflate(4, 4), 1, border_radius=5)
+        text_x = card.left + (82 if portrait_drawn is not None else 14)
         name_surface = subtitle_font.render(entry["name"], True, (255, 214, 180) if selected else (232, 208, 190))
-        screen.blit(name_surface, (card.left + 14, card.top + 10))
+        screen.blit(name_surface, (text_x, card.top + 10))
         badge = pygame.Rect(card.right - 58, card.top + 10, 46, 18)
         pygame.draw.rect(screen, (198, 84, 72), badge, border_radius=4)
         badge_text = body_font.render("BOSS", True, (255, 236, 230))
         screen.blit(badge_text, badge_text.get_rect(center=badge.center))
         stat_text = "生命 %d   攻击 %d" % (int(entry["hp"]), int(entry["attack"]))
         stat_surface = body_font.render(stat_text, True, (196, 214, 200))
-        screen.blit(stat_surface, (card.left + 14, card.top + 38))
+        screen.blit(stat_surface, (text_x, card.top + 38))
         detail_line = "攻速 %.2fs   移速 %d" % (entry["interval"], int(entry["speed"]))
         detail_surface = body_font.render(detail_line, True, (150, 172, 186))
-        screen.blit(detail_surface, (card.left + 14, card.top + 60))
+        screen.blit(detail_surface, (text_x, card.top + 60))
         if entry["parts"]:
             parts_text = body_font.render("含 %d 个部件" % len(entry["parts"]), True, (196, 168, 236))
-            screen.blit(parts_text, (card.left + 14, card.top + 80))
+            screen.blit(parts_text, (text_x, card.top + 80))
     screen.set_clip(previous_clip)
 
     # 滚动条
@@ -944,10 +952,91 @@ def draw_campaign_bossdex(screen, title_font, subtitle_font, body_font, button_f
                     cursor_y += 22
                 cursor_y += 2
 
+    # 查看完整立绘按钮
+    draw_panel(screen, CAMPAIGN_BOSSDEX_ART, MENU_BUTTON, accent_color=(208, 116, 96), radius=10, shadow_offset=(2, 2))
+    art_surface = subtitle_font.render("查看立绘", True, (246, 196, 168))
+    screen.blit(art_surface, art_surface.get_rect(center=CAMPAIGN_BOSSDEX_ART.center))
+
     back_rect = layout["back"]
     draw_panel(screen, back_rect, MENU_BUTTON, radius=10, shadow_offset=(2, 2))
     back_text = subtitle_font.render("返回", True, TEXT_COLOR)
     screen.blit(back_text, back_text.get_rect(center=back_rect.center))
+
+
+def draw_campaign_boss_portrait(screen, title_font, subtitle_font, body_font, button_font, entry):
+    """BOSS 立绘大图查看：左侧信息栏，右侧完整插画。"""
+    screen.fill(BACKGROUND_COLOR)
+    for gx in range(0, SCREEN_WIDTH, 40):
+        pygame.draw.line(screen, (20, 26, 34), (gx, 0), (gx, SCREEN_HEIGHT), 1)
+    for gy in range(0, SCREEN_HEIGHT, 40):
+        pygame.draw.line(screen, (20, 26, 34), (0, gy), (SCREEN_WIDTH, gy), 1)
+
+    color = JOB_DEFS.get(entry["key"], {}).get("color", (208, 116, 96))
+    glow = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+    for index in range(18, 0, -1):
+        t = index / 18.0
+        alpha = int(24 * (1.0 - t) ** 1.5)
+        if alpha <= 0:
+            continue
+        pygame.draw.circle(glow, (*color, alpha), (582, 434), int(305 * t))
+    screen.blit(glow, (0, 0))
+    faint = mix_color(color, BACKGROUND_COLOR, 0.68)
+    pygame.draw.circle(screen, faint, (582, 434), 322, 1)
+    pygame.draw.circle(screen, faint, (582, 434), 340, 1)
+
+    info_panel = pygame.Rect(28, 48, 272, 784)
+    draw_panel(screen, info_panel, (18, 24, 32), accent_color=color, radius=16, shadow_offset=(3, 4))
+    art_panel = pygame.Rect(304, 34, 552, 812)
+    draw_panel(
+        screen, art_panel, (14, 18, 26),
+        accent_color=mix_color(color, BORDER_COLOR, 0.18), radius=18, shadow_offset=(3, 4),
+    )
+    art_rect = art_panel.inflate(-26, -26)
+    drawn = boss_art.draw_boss_portrait(screen, entry["key"], art_rect)
+    if drawn is None:
+        missing = body_font.render("立绘资源缺失", True, (170, 176, 188))
+        screen.blit(missing, missing.get_rect(center=art_rect.center))
+
+    x = info_panel.left + 18
+    y = info_panel.top + 24
+    header = subtitle_font.render("BOSS 角色立绘", True, mix_color(color, (255, 255, 255), 0.35))
+    screen.blit(header, (x, y))
+    y += 38
+    name_surface = button_font.render(entry["name"], True, (255, 220, 192))
+    screen.blit(name_surface, (x, y))
+    y += name_surface.get_height() + 10
+    pygame.draw.line(screen, mix_color(color, BACKGROUND_COLOR, 0.35), (x, y), (info_panel.right - 18, y), 1)
+    y += 16
+    sub = body_font.render(
+        "体型 ×%.1f ｜ %s" % (entry["radius_scale"], "近战" if entry["attack_type"] == "melee" else "远程"),
+        True, (182, 164, 168),
+    )
+    screen.blit(sub, (x, y))
+    y += 32
+    stats_line = body_font.render("生命 %d   攻击 %d" % (int(entry["hp"]), int(entry["attack"])), True, (206, 224, 208))
+    screen.blit(stats_line, (x, y))
+    y += 26
+    speed_line = body_font.render(
+        "攻速 %.2fs   移速 %d" % (entry["interval"], int(entry["speed"])), True, (150, 172, 186),
+    )
+    screen.blit(speed_line, (x, y))
+    y += 38
+    mech_title = body_font.render("机制", True, (244, 184, 136))
+    screen.blit(mech_title, (x, y))
+    y += 26
+    wrap_width = info_panel.width - 36
+    for line in entry.get("mechanics", []):
+        for line_index, wrapped in enumerate(wrap_text(line, body_font, wrap_width - 12)):
+            if y + 20 > info_panel.bottom - 54:
+                break
+            prefix = "· " if line_index == 0 else "   "
+            surface_line = body_font.render(prefix + wrapped, True, (198, 208, 222))
+            screen.blit(surface_line, (x, y))
+            y += 22
+        y += 4
+
+    hint = subtitle_font.render("点击任意处或 Esc 返回", True, (150, 164, 180))
+    screen.blit(hint, hint.get_rect(center=(info_panel.centerx, info_panel.bottom - 30)))
 
 
 def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_font, ordered_names, selected, scroll, team_limit=2, scroll_dragging=False):

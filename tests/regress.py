@@ -579,6 +579,39 @@ def check_attack_swing():
     print("[swing] 普通攻击挥武器 OK（近战/远程帧差 + 计时器触发）")
 
 
+def check_boss_portraits():
+    """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
+    from game import boss_art
+    from game import campaign as campaign_mod
+    import game.ui as ui_mod
+
+    entries = campaign_mod.get_bossdex_entries()
+    assert len(entries) >= 8, "BOSS 图鉴条目不足 8 个"
+    for entry in entries:
+        portrait = boss_art.get_boss_portrait(entry["key"])
+        assert portrait is not None, "BOSS 缺少立绘: %s" % entry["key"]
+        assert portrait.get_size() == (600, 800), \
+            "BOSS 立绘尺寸不是 600x800: %s" % (entry["key"],)
+        masks = portrait.get_masks()
+        assert len(masks) >= 4 and masks[3] != 0, \
+            "BOSS 立绘缺少透明通道: %s" % entry["key"]
+    layout = ui_mod.campaign_bossdex_layout(len(entries))
+    assert layout.get("art") is not None and layout["art"].height > 0, "BOSS 图鉴缺少立绘按钮"
+
+    if pygame.display.get_surface() is None:
+        pygame.display.set_mode((880, 880))
+    screen = pygame.Surface((880, 880))
+    title_font = ui_mod.create_ui_font(24, bold=True)
+    subtitle_font = ui_mod.create_ui_font(18)
+    body_font = ui_mod.create_ui_font(16)
+    button_font = ui_mod.create_ui_font(28, bold=True)
+    for entry in entries:
+        ui_mod.draw_campaign_boss_portrait(
+            screen, title_font, subtitle_font, body_font, button_font, entry,
+        )
+    print("[boss art] BOSS 角色立绘 OK（%d / %d，600x800 透明底）" % (len(entries), len(entries)))
+
+
 if __name__ == "__main__":
     check_data()
     run_simulation()
@@ -593,4 +626,5 @@ if __name__ == "__main__":
     check_role_appearance()
     check_character_figures()
     check_attack_swing()
+    check_boss_portraits()
     print("ALL PASS")

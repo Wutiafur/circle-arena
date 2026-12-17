@@ -15,6 +15,7 @@ from game.world import *
 from game import runtime
 from game import i18n
 from game import campaign
+from game import boss_art
 
 
 
@@ -796,10 +797,14 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                 row = pygame.Rect(card_x, y, card_w, row_h)
                 border = (232, 120, 96) if is_boss else (84, 92, 104)
                 draw_panel(scene, row, (26, 30, 38), border_color=border, radius=8, shadow_offset=(1, 1))
-                draw_character_icon(
-                    scene, enemy_job, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
-                    pygame.Rect(row.left + 4, row.top + 6, 38, row.height - 12),
-                )
+                thumb_rect = pygame.Rect(row.left + 4, row.top + 6, 38, row.height - 12)
+                if is_boss and boss_art.has_boss_portrait(enemy_job):
+                    boss_art.draw_boss_portrait(scene, enemy_job, thumb_rect)
+                else:
+                    draw_character_icon(
+                        scene, enemy_job, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
+                        thumb_rect,
+                    )
                 name_color = (255, 180, 150) if is_boss else (216, 226, 236)
                 name_surface = subtitle_font.render(data.get("display_name", enemy_job), True, name_color)
                 scene.blit(name_surface, (row.left + 46, row.top + 5))
@@ -1010,6 +1015,12 @@ def campaign_bossdex_loop(screen, clock, title_font, subtitle_font, body_font, b
                 pos = event.pos
                 if layout["back"].collidepoint(pos):
                     return
+                if layout["art"].collidepoint(pos):
+                    campaign_boss_portrait_loop(
+                        screen, clock, title_font, subtitle_font, body_font, button_font,
+                        entries[selected],
+                    )
+                    continue
                 thumb = campaign_bossdex_thumb_rect(layout, scroll)
                 if layout["track"].collidepoint(pos):
                     dragging_thumb = True
@@ -1035,6 +1046,27 @@ def campaign_bossdex_loop(screen, clock, title_font, subtitle_font, body_font, b
         draw_campaign_bossdex(
             screen, title_font, subtitle_font, body_font, button_font,
             entries, selected, scroll,
+        )
+        pygame.display.flip()
+        clock.tick(FPS)
+
+
+def campaign_boss_portrait_loop(screen, clock, title_font, subtitle_font, body_font, button_font, entry):
+    """BOSS 立绘大图：点击任意处或 Esc 返回 BOSS 图鉴。"""
+    while True:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return
+            if event.type == pygame.KEYDOWN and event.key in (
+                    pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_SPACE):
+                return
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                return
+            if event.type == pygame.VIDEORESIZE:
+                screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                continue
+        draw_campaign_boss_portrait(
+            screen, title_font, subtitle_font, body_font, button_font, entry,
         )
         pygame.display.flip()
         clock.tick(FPS)
