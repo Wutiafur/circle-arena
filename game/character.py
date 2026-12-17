@@ -12,6 +12,7 @@ import pygame
 from game.data import *
 from game.utils import *
 from game.drawing import *
+from game.character_figure import draw_character_figure, supports_character_figure
 from game import runtime
 
 # 149 共鸣咏者【慈光共鸣】：治疗事件广播的递归深度（共鸣产生的治疗不再触发共鸣）
@@ -9909,6 +9910,16 @@ class Character:
 
     def draw_shape(self, surface):
         center = pygame.Vector2(self.pos)
+        draw_color = (255, 72, 72) if self.hit_flash_timer > 0 else self.get_visual_color()
+        if draw_character_figure(
+            surface,
+            self.job_name,
+            draw_color,
+            (round(center.x), round(center.y)),
+            self.radius,
+            self.facing_angle,
+        ):
+            return
         if self.is_twin_mirror():
             angle = self.design_misc_timer * 2.4
             orbit = pygame.Vector2(self.radius * 0.34, 0).rotate_rad(angle)
@@ -9921,7 +9932,6 @@ class Character:
             pygame.draw.circle(surface, BORDER_COLOR, left_center, max(6, self.radius - 5), 1)
             pygame.draw.circle(surface, BORDER_COLOR, right_center, max(7, self.radius - 3), 1)
             return
-        draw_color = (255, 72, 72) if self.hit_flash_timer > 0 else self.get_visual_color()
         if self.shape in ROTATABLE_SHAPES:
             size = int(self.radius * 2 + 12)
             icon_surface = pygame.Surface((size, size), pygame.SRCALPHA)
@@ -10079,6 +10089,8 @@ class Character:
         surface.blit(overlay, (center_x - extents // 2, center_y - extents // 2))
 
     def draw_bars(self, surface, label_font):
+        # 小人造型的帽子/羽饰/光环更高：血条/蓝条整体上移 7px，避免压住头部装饰
+        bar_lift = 7 if supports_character_figure(self.job_name) else 0
         if self.is_twin_mirror():
             bar_width = 34
             bar_height = 4
@@ -10088,9 +10100,9 @@ class Character:
             passive_hp = getattr(self, self.twin_mirror_form_hp_attr(passive_form), 0.0)
             active_locked = getattr(self, self.twin_mirror_form_lock_attr(active_form), False)
             passive_locked = getattr(self, self.twin_mirror_form_lock_attr(passive_form), False)
-            active_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 16), bar_width, bar_height)
-            passive_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 10), bar_width, bar_height)
-            mp_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 4), bar_width, bar_height)
+            active_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 16 - bar_lift), bar_width, bar_height)
+            passive_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 10 - bar_lift), bar_width, bar_height)
+            mp_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 4 - bar_lift), bar_width, bar_height)
             for rect, hp_value, color, locked, label in (
                 (active_rect, active_hp, self.color, active_locked, "W" if active_form == "white" else "B"),
                 (passive_rect, passive_hp, TWIN_MIRROR_BLACK_COLOR if passive_form == "black" else TWIN_MIRROR_WHITE_COLOR, passive_locked, "W" if passive_form == "white" else "B"),
@@ -10133,8 +10145,8 @@ class Character:
             return
         bar_width = 34
         bar_height = 5
-        hp_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 12), bar_width, bar_height)
-        mp_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 5), bar_width, bar_height)
+        hp_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 12 - bar_lift), bar_width, bar_height)
+        mp_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 5 - bar_lift), bar_width, bar_height)
         pygame.draw.rect(surface, HEALTH_BG, hp_rect, border_radius=2)
         pygame.draw.rect(surface, MANA_BG, mp_rect, border_radius=2)
 

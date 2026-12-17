@@ -1,0 +1,976 @@
+# -*- coding: utf-8 -*-
+"""角色「小人」造型绘制。
+
+- 所有已登记角色按图鉴外观配置（game/figure_styles.py）绘制 Q 版小人。
+- 每个角色包含：服装剪影、头部/头饰、披风/翅膀/尾巴等附加件、主手武器与副手物品。
+- 武器随 facing_angle 旋转指示朝向；副手 "second" 为左右手各一件，其余副手物品放在左手。
+- 以 CHARACTER_RADIUS=15 为基准等比缩放，4x 超采样后缩小，保留扁平配色。
+- 基础造型按 (角色, 颜色, 半径) 缓存，武器按 (类型, 颜色, 半径) 缓存并做角度缓存。
+"""
+import math
+
+import pygame
+
+from game.data import CHARACTER_RADIUS, BORDER_COLOR, mix_color, shade_color
+from game.figure_styles import FIGURE_STYLES
+
+_SUPERSAMPLE = 4
+_BASE_HALF_UNITS = 28.0
+_WEAPON_HALF_UNITS = 40.0
+_ANGLE_STEP = 15.0
+
+_WEAPON_TYPES = frozenset({
+    "sword", "greatsword", "katana", "dagger", "axe", "hammer", "spear", "scythe",
+    "staff", "bow", "rifle", "pistol", "shotgun", "cannon", "fan", "book", "lute",
+    "tuning_fork", "baton", "bell", "lantern", "orb", "fists", "claws", "bomb",
+    "syringe", "shovel", "umbrella", "wrench", "flag", "brush", "mirror",
+    "telescope", "shuriken", "shield",
+})
+_OUTFIT_STYLES = frozenset({"armor", "robe", "coat", "dress", "tunic", "ninja", "mech", "bulk"})
+_HEAD_STYLES = frozenset({
+    "hair", "bald", "helmet", "hood", "hat", "wizard", "crown", "mask", "mask_dark",
+    "skull", "wrapped",
+})
+_EXTRAS = frozenset({
+    "cape", "wings", "tail", "halo", "ground_ring", "plume", "horns", "antlers",
+    "ears", "pointed_ears", "headband", "eyepatch", "goggles", "monocle", "beak",
+    "antennas", "facepaint", "pale", "cyclops", "tentacles", "spider_legs", "blindfold",
+})
+
+# 归一化后的配置：job -> (weapon, offhand, outfit, head, frozenset(extras))
+_NORMALIZED_STYLES = {}
+for _job_name, _raw in FIGURE_STYLES.items():
+    _weapon, _offhand, _outfit, _head, _extras = _raw
+    if isinstance(_extras, str):
+        _extras = frozenset(part for part in _extras.split(",") if part)
+    else:
+        _extras = frozenset(_extras)
+    _NORMALIZED_STYLES[_job_name] = (_weapon, _offhand, _outfit, _head, _extras)
+
+_BASE_CACHE = {}
+_WEAPON_CACHE = {}
+_ROTATED_WEAPON_CACHE = {}
+_MAX_ROTATED_CACHE = 512
+
+_BORDER = tuple(BORDER_COLOR[:3])
+_GOLD = (238, 198, 102)
+_STEEL = (222, 231, 248)
+_STEEL_EDGE = (126, 143, 176)
+_WOOD = (140, 100, 62)
+_WOOD_DARK = (82, 58, 40)
+_DARK = (38, 42, 54)
+_SKIN = (238, 208, 172)
+_SKIN_PALE = (224, 224, 234)
+
+
+def supports_character_figure(job_name):
+    return job_name in _NORMALIZED_STYLES
+
+
+def _darker(color, amount):
+    return shade_color(color, max(0.0, 1.0 - amount))
+
+
+def _lighter(color, amount):
+    return mix_color(color, (255, 255, 255), amount)
+
+
+def _px(value, scale):
+    return max(1, int(round(value * scale)))
+
+
+# ---------------------------------------------------------------------------
+# 基础人物
+# ---------------------------------------------------------------------------
+def _make_base(job_name, color, radius, style):
+    offhand, outfit_style, head_style, extras = style[1], style[2], style[3], style[4]
+    unit = radius / float(CHARACTER_RADIUS)
+    scale = unit * _SUPERSAMPLE
+    size = int(round(_BASE_HALF_UNITS * 2 * scale))
+    surface = pygame.Surface((size, size), pygame.SRCALPHA)
+    center = size / 2.0
+
+    def pos(x, y):
+        return (int(round(center + x * scale)), int(round(center + y * scale)))
+
+    def length(value):
+        return _px(value, scale)
+
+    border = _BORDER
+    white = (255, 255, 255)
+    outfit = tuple(color[:3])
+    outfit_light = mix_color(outfit, white, 0.30)
+    outfit_soft = mix_color(outfit, white, 0.48)
+    outfit_dark = mix_color(shade_color(outfit, 0.62), (16, 20, 28), 0.16)
+    pants = mix_color(shade_color(outfit, 0.62), (20, 24, 34), 0.18)
+    shoe = (26, 30, 40)
+    skin = _SKIN_PALE if "pale" in extras else _SKIN
+    hair = (42, 46, 70)
+    metal = _STEEL
+    gold = _GOLD
+
+    def poly(points, fill, width=0.9):
+        pts = [pos(x, y) for x, y in points]
+        pygame.draw.polygon(surface, fill, pts)
+        if width:
+            pygame.draw.polygon(surface, border, pts, length(width))
+
+    # ---- 地面光环 ----
+    if "ground_ring" in extras:
+        ring_color = mix_color(outfit, white, 0.45)
+        rect = pygame.Rect(0, 0, length(34.0), length(11.0))
+        rect.center = pos(0, 14.2)
+        pygame.draw.ellipse(surface, (*ring_color, 150), rect, length(1.2))
+
+    # ---- 背后附加件 ----
+    if "wings" in extras:
+        wing_color = mix_color(outfit, white, 0.40)
+        feather_shapes = (
+            ((4.0, -3.2), (17.5, -9.0), (18.5, -5.0), (7.0, -1.0)),
+            ((4.0, -2.0), (17.5, -3.0), (18.5, 1.0), (7.0, 1.0)),
+            ((4.0, 0.0), (15.5, 4.0), (14.5, 7.2), (6.0, 3.0)),
+        )
+        for side in (-1, 1):
+            for shape in feather_shapes:
+                poly([(side * x, y) for x, y in shape], wing_color, 0.9)
+
+    if "tail" in extras:
+        tail_color = mix_color(outfit_light, white, 0.15)
+        poly([(4.6, 6.0), (9.6, 7.0), (14.2, 11.0), (15.2, 14.6), (11.2, 13.3), (7.0, 11.5), (4.4, 10.0)],
+             tail_color, 0.9)
+
+    if "tentacles" in extras:
+        edge_color = (122, 88, 164)
+        fill_color = (62, 40, 92)
+        for start_x, tip_x in ((-5.0, -13.0), (0.0, -15.0), (5.0, -13.0)):
+            points = [(start_x, 4.0), (start_x * 1.7, 9.0), (start_x * 1.4, 14.0), (tip_x, 18.0)]
+            line = [pos(x, y) for x, y in points]
+            pygame.draw.lines(surface, edge_color, False, line, length(3.0))
+            pygame.draw.lines(surface, fill_color, False, line, length(1.8))
+
+    if "spider_legs" in extras:
+        leg_color = mix_color(outfit_dark, (16, 20, 26), 0.3)
+        for side in (-1, 1):
+            for shape in (
+                (5.0, -2.0, 12.0, -7.0, 15.0, -12.0),
+                (5.0, 1.0, 13.0, 0.0, 17.0, -3.0),
+                (5.0, 4.0, 12.0, 6.0, 15.0, 10.0),
+                (4.0, 7.0, 10.0, 10.0, 12.0, 14.0),
+            ):
+                pts = [pos(side * shape[0], shape[1]), pos(side * shape[2], shape[3]),
+                       pos(side * shape[4], shape[5])]
+                pygame.draw.lines(surface, border, False, pts, length(2.7))
+                pygame.draw.lines(surface, leg_color, False, pts, length(1.5))
+
+    if "cape" in extras:
+        cape_color = mix_color(shade_color(outfit, 0.62), (16, 20, 28), 0.20)
+        poly([(-7.5, -4.0), (7.5, -4.0), (11.5, 9.0), (5.2, 14.0), (0.0, 12.5), (-5.2, 14.0), (-11.5, 9.0)],
+             cape_color, 0.9)
+        pygame.draw.line(surface, mix_color(cape_color, white, 0.14), pos(0, 1), pos(0, 11.5), length(0.8))
+
+    # ---- 下装：裙摆 / 外套下摆 / 双腿 ----
+    if outfit_style in ("robe", "dress"):
+        top_y = 1.2
+        bottom_y = 14.0 if outfit_style == "robe" else 13.6
+        top_half = 5.2 if outfit_style == "robe" else 4.8
+        bottom_half = 11.0 if outfit_style == "robe" else 11.6
+        poly([(-top_half, top_y), (top_half, top_y), (bottom_half, bottom_y), (-bottom_half, bottom_y)],
+             outfit, 0.9)
+        for side in (-1, 1):
+            panel = [(side * top_half * 0.55, top_y + 0.2), (side * top_half, top_y + 0.2),
+                     (side * bottom_half * 0.92, bottom_y - 0.3),
+                     (side * bottom_half * 0.45, bottom_y - 0.3)]
+            pygame.draw.polygon(surface, outfit_dark, [pos(x, y) for x, y in panel])
+        pygame.draw.line(surface, outfit_light, pos(-bottom_half + 0.8, bottom_y - 1.2),
+                         pos(bottom_half - 0.8, bottom_y - 1.2), length(1.2))
+        for side in (-1, 1):
+            shoe_rect = pygame.Rect(0, 0, length(3.6), length(2.0))
+            shoe_rect.midbottom = pos(side * 3.0, bottom_y + 1.4)
+            pygame.draw.rect(surface, shoe, shoe_rect, border_radius=length(1.0))
+            pygame.draw.rect(surface, border, shoe_rect, length(0.7), border_radius=length(1.0))
+    else:
+        if outfit_style == "coat":
+            for side in (-1, 1):
+                poly([(side * 2.0, 2.0), (side * 7.2, 2.0), (side * 9.0, 13.0), (side * 4.6, 15.0)],
+                     mix_color(outfit_dark, (18, 22, 30), 0.15), 0.9)
+        leg_width = 4.2 if outfit_style in ("bulk", "mech") else 3.9
+        for side in (-1, 1):
+            leg_rect = pygame.Rect(0, 0, length(leg_width), length(9.2))
+            leg_rect.midtop = pos(side * 3.1, 3.4)
+            pygame.draw.rect(surface, pants, leg_rect, border_radius=length(1.9))
+            pygame.draw.rect(surface, border, leg_rect, length(0.9), border_radius=length(1.9))
+            shoe_rect = pygame.Rect(0, 0, length(4.9), length(3.0))
+            shoe_rect.midbottom = pos(side * 3.1, 14.1)
+            pygame.draw.rect(surface, shoe, shoe_rect, border_radius=length(1.5))
+            pygame.draw.rect(surface, border, shoe_rect, length(0.8), border_radius=length(1.5))
+
+    # ---- 躯干 ----
+    if outfit_style == "mech":
+        torso_w, torso_h, torso_cy = 14.2, 11.6, -0.9
+    elif outfit_style == "bulk":
+        torso_w, torso_h, torso_cy = 15.0, 11.4, -0.9
+    elif outfit_style in ("robe", "dress"):
+        torso_w, torso_h, torso_cy = 10.8, 10.4, -1.0
+    else:
+        torso_w, torso_h, torso_cy = 12.2, 11.0, -0.9
+    torso_rect = pygame.Rect(0, 0, length(torso_w), length(torso_h))
+    torso_rect.center = pos(0, torso_cy)
+    torso_radius = length(3.4)
+    pygame.draw.rect(surface, outfit, torso_rect, border_radius=torso_radius)
+
+    if outfit_style in ("armor", "mech"):
+        highlight_rect = pygame.Rect(0, 0, length(8.8 if outfit_style == "armor" else 10.0), length(4.4))
+        highlight_rect.midtop = pos(0, torso_cy - torso_h / 2.0 + 0.5)
+        pygame.draw.rect(surface, outfit_light, highlight_rect, border_radius=length(2.0))
+    elif outfit_style in ("tunic", "coat"):
+        collar_rect = pygame.Rect(0, 0, length(8.0), length(3.2))
+        collar_rect.midtop = pos(0, torso_cy - torso_h / 2.0 + 0.7)
+        pygame.draw.rect(surface, outfit_light, collar_rect, border_radius=length(1.6))
+    elif outfit_style in ("robe", "dress"):
+        trim_rect = pygame.Rect(0, 0, length(2.2), length(8.6))
+        trim_rect.center = pos(0, torso_cy + 0.4)
+        pygame.draw.rect(surface, outfit_light, trim_rect, border_radius=length(1.0))
+    elif outfit_style == "ninja":
+        for offset in (-2.6, 0, 2.6):
+            pygame.draw.line(surface, outfit_light, pos(-5.2, -3.0 + offset),
+                             pos(5.2, -1.2 + offset), length(1.0))
+    elif outfit_style == "bulk":
+        pygame.draw.line(surface, outfit_dark, pos(-5.6, -2.4), pos(5.6, -2.4), length(1.2))
+        pygame.draw.line(surface, outfit_dark, pos(0, -5.5), pos(0, 1.6), length(1.0))
+
+    if outfit_style == "mech":
+        core = pos(0, 0.6)
+        pygame.draw.circle(surface, outfit_light, core, length(2.3))
+        pygame.draw.circle(surface, border, core, length(2.3), length(0.8))
+        pygame.draw.circle(surface, _GOLD, core, length(1.0))
+    elif outfit_style == "coat":
+        pygame.draw.line(surface, outfit_light, pos(-2.2, -5.2), pos(0, -0.8), length(1.1))
+        pygame.draw.line(surface, outfit_light, pos(2.2, -5.2), pos(0, -0.8), length(1.1))
+
+    belt_rect = pygame.Rect(0, 0, length(max(8.0, torso_w - 1.6)), length(1.8))
+    belt_rect.center = pos(0, 1.7)
+    pygame.draw.rect(surface, (26, 30, 42), belt_rect, border_radius=length(0.9))
+    buckle_rect = pygame.Rect(0, 0, length(2.2), length(1.8))
+    buckle_rect.center = pos(0, 1.7)
+    pygame.draw.rect(surface, outfit_light, buckle_rect, border_radius=length(0.5))
+    pygame.draw.rect(surface, border, torso_rect, length(1.0), border_radius=torso_radius)
+
+    # ---- 肩部 ----
+    if outfit_style == "armor":
+        for side in (-1, 1):
+            shoulder = pos(side * 6.0, -4.3)
+            pygame.draw.circle(surface, outfit_light, shoulder, length(2.6))
+            pygame.draw.circle(surface, border, shoulder, length(2.6), length(0.9))
+    elif outfit_style == "mech":
+        for side in (-1, 1):
+            shoulder_rect = pygame.Rect(0, 0, length(5.6), length(5.2))
+            shoulder_rect.center = pos(side * 6.2, -4.2)
+            pygame.draw.rect(surface, outfit_light, shoulder_rect, border_radius=length(1.4))
+            pygame.draw.rect(surface, border, shoulder_rect, length(0.9), border_radius=length(1.4))
+            rivet = pos(side * 6.2, -4.2)
+            pygame.draw.circle(surface, border, rivet, length(0.8))
+    elif outfit_style == "bulk":
+        for side in (-1, 1):
+            shoulder = pos(side * 6.5, -4.0)
+            pygame.draw.circle(surface, outfit_light, shoulder, length(3.2))
+            pygame.draw.circle(surface, border, shoulder, length(3.2), length(0.9))
+    elif outfit_style in ("tunic", "coat", "ninja"):
+        for side in (-1, 1):
+            shoulder = pos(side * 5.9, -4.2)
+            pygame.draw.circle(surface, outfit_light, shoulder, length(2.1))
+            pygame.draw.circle(surface, border, shoulder, length(2.1), length(0.8))
+
+    # ---- 左手静态盾 ----
+    if offhand == "shield":
+        shield_color = mix_color(outfit, (236, 242, 255), 0.68)
+        shield_points = [(-4.3, -5.4), (4.3, -5.4), (4.3, 1.0), (0.0, 6.0), (-4.3, 1.0)]
+        polygon = [pos(-8.6 + px, 0.4 + py) for px, py in shield_points]
+        pygame.draw.polygon(surface, shield_color, polygon)
+        inner = [pos(-8.6 + px * 0.66, 0.4 + py * 0.66) for px, py in shield_points]
+        pygame.draw.polygon(surface, _darker(shield_color, 0.28), inner)
+        pygame.draw.polygon(surface, border, polygon, length(1.0))
+        emblem = pygame.Rect(0, 0, length(2.8), length(2.8))
+        emblem.center = pos(-8.6, 0.4)
+        pygame.draw.rect(surface, outfit, emblem, border_radius=length(0.4))
+
+    # ---- 脖子 ----
+    neck_rect = pygame.Rect(0, 0, length(3.2), length(2.4))
+    neck_rect.center = pos(0, -6.6)
+    neck_color = skin
+    if head_style in ("skull",):
+        neck_color = (228, 222, 202)
+    elif head_style in ("helmet", "mask", "mask_dark", "mech"):
+        neck_color = outfit_dark
+    pygame.draw.rect(surface, neck_color, neck_rect, border_radius=length(1.0))
+
+    # ---- 头部 ----
+    head_center = pos(0, -11.4)
+    head_radius = 5.7
+    cyclops = "cyclops" in extras
+    mask_color = (236, 238, 244) if head_style != "mask_dark" else (58, 62, 76)
+
+    def draw_eyes(eye_y, dx=1.9, radius=0.9, color=(24, 28, 38)):
+        if cyclops:
+            eye = pos(0, eye_y + 0.6)
+            pygame.draw.circle(surface, (246, 244, 232), eye, length(2.5))
+            pygame.draw.circle(surface, (60, 48, 96), eye, length(1.35))
+            pygame.draw.circle(surface, white, pos(0.5, eye_y + 0.1), length(0.45))
+            pygame.draw.circle(surface, border, eye, length(2.5), length(0.7))
+        else:
+            for side in (-1, 1):
+                pygame.draw.circle(surface, color, pos(side * dx, eye_y), length(radius))
+
+    def draw_hair_cap():
+        hair_points = []
+        for index in range(13):
+            angle = math.radians(180.0 + index * 15.0)
+            hair_points.append(pos(math.cos(angle) * head_radius, -11.4 + math.sin(angle) * head_radius))
+        pygame.draw.polygon(surface, hair, hair_points)
+        pygame.draw.circle(surface, hair, pos(-4.9, -10.7), length(1.3))
+        pygame.draw.circle(surface, hair, pos(4.9, -10.7), length(1.3))
+
+    def draw_skin_head(with_hair=True, eyes=True):
+        pygame.draw.circle(surface, skin, head_center, length(head_radius))
+        if with_hair:
+            draw_hair_cap()
+        pygame.draw.circle(surface, border, head_center, length(head_radius), length(1.0))
+        if eyes:
+            draw_eyes(-10.8)
+
+    def draw_hat(headstyle):
+        if headstyle == "wizard":
+            brim_rect = pygame.Rect(0, 0, length(22.0), length(6.0))
+            brim_rect.center = pos(0, -14.2)
+            pygame.draw.ellipse(surface, outfit_dark, brim_rect)
+            pygame.draw.ellipse(surface, border, brim_rect, length(0.9))
+            poly([(-7.6, -14.2), (7.6, -14.2), (0.0, -21.8)], outfit, 0.9)
+            pygame.draw.line(surface, outfit_light, pos(-5.6, -16.0), pos(5.6, -16.0), length(1.4))
+            pygame.draw.circle(surface, _GOLD, pos(2.4, -19.2), length(1.1))
+        else:
+            brim_rect = pygame.Rect(0, 0, length(23.0), length(6.4))
+            brim_rect.center = pos(0, -14.6)
+            pygame.draw.ellipse(surface, outfit_dark, brim_rect)
+            pygame.draw.ellipse(surface, border, brim_rect, length(0.9))
+            dome_rect = pygame.Rect(0, 0, length(11.5), length(7.6))
+            dome_rect.midbottom = pos(0, -14.2)
+            pygame.draw.rect(surface, outfit, dome_rect, border_radius=length(6.0))
+            pygame.draw.rect(surface, border, dome_rect, length(0.9), border_radius=length(6.0))
+            pygame.draw.line(surface, outfit_light, pos(-5.4, -16.4), pos(5.4, -16.4), length(1.2))
+
+    if head_style in ("hair", "hat", "wizard", "crown"):
+        draw_skin_head(with_hair=True, eyes=not ("blindfold" in extras))
+        if head_style in ("hat", "wizard"):
+            draw_hat(head_style)
+        elif head_style == "crown":
+            crown_rect = pygame.Rect(0, 0, length(8.4), length(2.4))
+            crown_rect.center = pos(0, -17.4)
+            pygame.draw.rect(surface, _GOLD, crown_rect, border_radius=length(0.6))
+            pygame.draw.rect(surface, border, crown_rect, length(0.7), border_radius=length(0.6))
+            for side, height in ((-1, 3.2), (0, 4.4), (1, 3.2)):
+                poly([(side * 3.0 - 1.3, -17.4), (side * 3.0, -17.4 - height),
+                      (side * 3.0 + 1.3, -17.4)], _GOLD, 0.7)
+    elif head_style == "bald":
+        draw_skin_head(with_hair=False, eyes=not ("blindfold" in extras))
+    elif head_style == "wrapped":
+        draw_skin_head(with_hair=True, eyes=False)
+        mask_rect = pygame.Rect(0, 0, length(10.2), length(5.4))
+        mask_rect.center = pos(0, -7.6)
+        pygame.draw.rect(surface, outfit_dark, mask_rect, border_radius=length(2.2))
+        pygame.draw.rect(surface, border, mask_rect, length(0.8), border_radius=length(2.2))
+        for offset in (-1.2, 1.2):
+            pygame.draw.line(surface, outfit_light, pos(-4.4, -7.8 + offset), pos(4.4, -8.6 + offset),
+                             length(0.7))
+        draw_eyes(-10.8)
+    elif head_style == "helmet":
+        helmet_color = mix_color(outfit, metal, 0.18)
+        pygame.draw.circle(surface, helmet_color, head_center, length(head_radius))
+        pygame.draw.circle(surface, border, head_center, length(head_radius), length(1.0))
+        visor_rect = pygame.Rect(0, 0, length(8.4), length(2.2))
+        visor_rect.center = pos(0, -11.0)
+        pygame.draw.rect(surface, (18, 22, 30), visor_rect, border_radius=length(0.8))
+        pygame.draw.line(surface, outfit_light, pos(-3.6, -14.4), pos(0, -16.2), length(1.2))
+        pygame.draw.line(surface, outfit_light, pos(0, -16.2), pos(3.6, -14.4), length(1.2))
+    elif head_style == "hood":
+        hood_color = mix_color(outfit_dark, outfit, 0.25)
+        pygame.draw.circle(surface, hood_color, pos(0, -11.8), length(7.4))
+        face_rect = pygame.Rect(0, 0, length(8.6), length(8.0))
+        face_rect.center = pos(0, -10.2)
+        pygame.draw.ellipse(surface, skin, face_rect)
+        draw_eyes(-10.5)
+        pygame.draw.circle(surface, border, pos(0, -11.8), length(7.4), length(1.0))
+        hood_arc = pygame.Rect(0, 0, length(11.2), length(11.2))
+        hood_arc.center = pos(0, -11.8)
+        pygame.draw.arc(surface, outfit_light, hood_arc, 0.4, 2.74, length(0.8))
+    elif head_style in ("mask", "mask_dark"):
+        pygame.draw.circle(surface, mask_color, head_center, length(head_radius))
+        pygame.draw.circle(surface, border, head_center, length(head_radius), length(1.0))
+        if head_style == "mask_dark":
+            eye_color = (208, 238, 255)
+        else:
+            eye_color = (34, 38, 48)
+        for side in (-1, 1):
+            eye = pos(side * 1.9, -10.8)
+            if head_style == "mask":
+                pygame.draw.circle(surface, eye_color, eye, length(1.15))
+                pygame.draw.circle(surface, (248, 248, 250), pos(side * 1.45, -11.15), length(0.35))
+            else:
+                pygame.draw.circle(surface, eye_color, eye, length(0.95))
+        pygame.draw.line(surface, _darker(mask_color, 0.30), pos(0, -14.4), pos(0, -9.4), length(0.8))
+        pygame.draw.line(surface, _darker(mask_color, 0.30), pos(-4.8, -12.2), pos(4.8, -12.2), length(0.7))
+    elif head_style == "skull":
+        bone = (232, 226, 206)
+        pygame.draw.circle(surface, bone, head_center, length(head_radius))
+        pygame.draw.circle(surface, border, head_center, length(head_radius), length(1.0))
+        for side in (-1, 1):
+            eye = pos(side * 1.9, -10.7)
+            pygame.draw.circle(surface, (28, 30, 38), eye, length(1.5))
+            pygame.draw.circle(surface, (248, 248, 240), pos(side * 1.5, -11.1), length(0.35))
+        poly([(-0.9, -9.5), (0.9, -9.5), (0.0, -8.1)], (40, 42, 50), 0)
+        for offset in (-0.8, 0.0, 0.8):
+            pygame.draw.line(surface, (100, 94, 82), pos(offset, -7.2), pos(offset, -6.1), length(0.6))
+
+    # 光环：在头部之后画一圈，使其像头后的光轮
+    if "halo" in extras:
+        halo_rect = pygame.Rect(0, 0, length(18.6), length(9.6))
+        halo_rect.center = pos(0, -12.2)
+        pygame.draw.ellipse(surface, (*_GOLD, 220), halo_rect, length(1.4))
+
+    # ---- 头部附加件 ----
+    if "horns" in extras:
+        horn_color = mix_color(shade_color(outfit, 0.45), (20, 18, 28), 0.35)
+        for side in (-1, 1):
+            poly([(side * 4.4, -15.0), (side * 8.0, -20.2), (side * 5.7, -13.6)], horn_color, 0.8)
+    if "antlers" in extras:
+        antler_color = (138, 102, 66)
+        for side in (-1, 1):
+            main = [pos(side * 3.0, -15.4), pos(side * 5.0, -18.8), pos(side * 6.6, -21.8)]
+            pygame.draw.lines(surface, border, False, main, length(2.2))
+            pygame.draw.lines(surface, antler_color, False, main, length(1.1))
+            branch = [pos(side * 5.0, -18.8), pos(side * 8.0, -19.6)]
+            pygame.draw.lines(surface, border, False, branch, length(1.8))
+            pygame.draw.lines(surface, antler_color, False, branch, length(0.9))
+    if "ears" in extras:
+        ear_color = mix_color(outfit, white, 0.32)
+        for side in (-1, 1):
+            poly([(side * 3.4, -14.8), (side * 7.0, -21.0), (side * 6.2, -14.4)], ear_color, 0.8)
+            poly([(side * 4.2, -15.2), (side * 6.2, -19.0), (side * 5.6, -15.2)],
+                 mix_color(outfit, (255, 170, 190), 0.55), 0)
+    if "pointed_ears" in extras:
+        for side in (-1, 1):
+            poly([(side * 5.0, -11.6), (side * 7.1, -10.9), (side * 5.0, -9.9)], skin, 0.7)
+    if "headband" in extras:
+        band_rect = pygame.Rect(0, 0, length(11.6), length(1.6))
+        band_rect.center = pos(0, -12.9)
+        band_color = mix_color(outfit_light, _GOLD, 0.20)
+        pygame.draw.rect(surface, band_color, band_rect, border_radius=length(0.5))
+        pygame.draw.rect(surface, border, band_rect, length(0.7), border_radius=length(0.5))
+    if "plume" in extras:
+        plume_color = (248, 248, 250)
+        poly([(1.2, -16.6), (4.4, -21.8), (6.6, -20.4), (4.4, -15.8)], plume_color, 0.8)
+        poly([(2.2, -16.6), (3.6, -20.4), (4.8, -19.2), (3.4, -16.0)], plume_color, 0.6)
+    if "goggles" in extras:
+        pygame.draw.line(surface, (26, 30, 40), pos(-5.2, -14.0), pos(5.2, -14.0), length(1.1))
+        for side in (-1, 1):
+            lens = pos(side * 2.2, -14.2)
+            pygame.draw.circle(surface, (176, 232, 255), lens, length(1.9))
+            pygame.draw.circle(surface, border, lens, length(1.9), length(0.8))
+            pygame.draw.circle(surface, white, pos(side * 2.2 - 0.6, -14.8), length(0.45))
+    if "monocle" in extras:
+        lens = pos(2.3, -10.8)
+        pygame.draw.circle(surface, (206, 236, 255), lens, length(2.5))
+        pygame.draw.circle(surface, _GOLD, lens, length(2.5), length(0.9))
+        pygame.draw.line(surface, _GOLD, pos(4.2, -9.2), pos(6.2, -2.2), length(0.6))
+    if "eyepatch" in extras:
+        pygame.draw.line(surface, (22, 24, 30), pos(-5.0, -12.0), pos(5.8, -9.4), length(1.1))
+        pygame.draw.circle(surface, (22, 24, 30), pos(-1.9, -10.8), length(2.1))
+        pygame.draw.circle(surface, border, pos(-1.9, -10.8), length(2.1), length(0.6))
+    if "blindfold" in extras:
+        blind_color = mix_color(outfit_light, (240, 236, 222), 0.55)
+        blind_rect = pygame.Rect(0, 0, length(12.0), length(3.6))
+        blind_rect.center = pos(0, -10.9)
+        pygame.draw.rect(surface, blind_color, blind_rect, border_radius=length(1.2))
+        pygame.draw.rect(surface, border, blind_rect, length(0.8), border_radius=length(1.2))
+        pygame.draw.line(surface, _GOLD, pos(-4.6, -10.9), pos(4.6, -10.9), length(0.7))
+    if "facepaint" in extras:
+        paint_color = mix_color(outfit, (228, 58, 72), 0.42)
+        for side in (-1, 1):
+            pygame.draw.line(surface, paint_color, pos(side * 3.2, -9.2),
+                             pos(side * 4.8, -7.8), length(1.1))
+            pygame.draw.line(surface, paint_color, pos(side * 2.7, -8.4),
+                             pos(side * 4.0, -7.2), length(0.9))
+    if "beak" in extras:
+        poly([(-1.7, -11.0), (1.7, -11.0), (0.4, -4.6)], mask_color, 0.9)
+        pygame.draw.line(surface, _darker(mask_color, 0.25), pos(0, -9.7), pos(0.2, -6.0), length(0.6))
+    if "antennas" in extras:
+        for side in (-1, 1):
+            points = [pos(side * 1.8, -16.6), pos(side * 2.8, -19.2), pos(side * 4.4, -21.4)]
+            pygame.draw.lines(surface, border, False, points, length(2.0))
+            pygame.draw.lines(surface, outfit_light, False, points, length(1.0))
+            tip = pos(side * 4.8, -21.8)
+            pygame.draw.circle(surface, outfit_light, tip, length(1.2))
+            pygame.draw.circle(surface, border, tip, length(1.2), length(0.6))
+
+    native_size = int(round(_BASE_HALF_UNITS * 2 * unit))
+    base = pygame.transform.smoothscale(surface, (native_size, native_size))
+    if pygame.display.get_surface() is not None:
+        base = base.convert_alpha()
+    return base
+
+
+# ---------------------------------------------------------------------------
+# 手部 / 武器
+# ---------------------------------------------------------------------------
+def _make_weapon(weapon, color, radius, skin):
+    unit = radius / float(CHARACTER_RADIUS)
+    scale = unit * _SUPERSAMPLE
+    size = int(round(_WEAPON_HALF_UNITS * 2 * scale))
+    surface = pygame.Surface((size, size), pygame.SRCALPHA)
+    center = size / 2.0
+
+    def pos(x, y):
+        return (int(round(center + x * scale)), int(round(center + y * scale)))
+
+    def length(value):
+        return _px(value, scale)
+
+    border = _BORDER
+    white = (255, 255, 255)
+    outfit = tuple(color[:3])
+    outfit_light = mix_color(outfit, white, 0.35)
+    outfit_dark = mix_color(shade_color(outfit, 0.62), (16, 20, 28), 0.16)
+    steel = _STEEL
+    steel_edge = _STEEL_EDGE
+    gold = _GOLD
+    wood = _WOOD
+    wood_dark = _WOOD_DARK
+    dark = _DARK
+
+    def poly(points, fill, width=0.9):
+        pts = [pos(x, y) for x, y in points]
+        pygame.draw.polygon(surface, fill, pts)
+        if width:
+            pygame.draw.polygon(surface, border, pts, length(width))
+
+    def draw_arm():
+        pygame.draw.line(surface, border, pos(0, 0), pos(7.2, 1.0), length(4.6))
+        pygame.draw.line(surface, outfit, pos(0, 0), pos(7.2, 1.0), length(2.8))
+
+    def draw_hand():
+        hand = pos(8.0, 1.0)
+        pygame.draw.circle(surface, skin, hand, length(2.1))
+        pygame.draw.circle(surface, border, hand, length(2.1), length(0.9))
+
+    if weapon == "fists":
+        draw_arm()
+        hand = pos(7.7, 1.0)
+        pygame.draw.circle(surface, skin, hand, length(2.9))
+        pygame.draw.circle(surface, border, hand, length(2.9), length(0.9))
+        fist_arc = pygame.Rect(0, 0, length(5.0), length(5.0))
+        fist_arc.center = hand
+        pygame.draw.arc(surface, mix_color(skin, (120, 100, 80), 0.35), fist_arc, 0.3, 2.2, length(0.7))
+        # 护手缠带
+        pygame.draw.line(surface, outfit_light, pos(5.6, -0.6), pos(6.6, 2.6), length(1.0))
+        return _finish(surface, unit)
+
+    draw_arm()
+
+    if weapon in ("sword", "greatsword", "katana", "dagger"):
+        if weapon == "dagger":
+            blade = [(11.7, 0.2), (18.0, -0.2), (23.0, -0.9), (25.5, 1.0), (22.6, 3.0), (18.0, 2.3), (11.7, 1.9)]
+            guard_x = 11.6
+        elif weapon == "katana":
+            blade = [(12.2, 0.2), (18.0, -0.1), (25.0, -1.2), (33.0, -1.8), (34.6, -0.8),
+                     (26.0, 0.9), (18.0, 1.7), (12.2, 1.9)]
+            guard_x = 12.0
+        elif weapon == "greatsword":
+            blade = [(12.2, -1.4), (27.0, -1.7), (34.0, 1.0), (27.0, 3.7), (12.2, 3.4)]
+            guard_x = 12.0
+        else:
+            blade = [(12.2, -0.9), (26.0, -1.1), (29.2, 1.0), (26.0, 3.1), (12.2, 3.0)]
+            guard_x = 12.0
+        poly(blade, steel, 0.8)
+        poly([(12.4, 0.0), (blade[2][0] - 3.0, 0.4), (blade[2][0] - 3.0, 1.6), (12.4, 2.0)], steel_edge, 0)
+        pygame.draw.line(surface, (250, 252, 255), pos(13.5, 0.35), pos(blade[2][0] - 3.5, 0.4), length(0.7))
+        # 剑柄
+        pygame.draw.line(surface, (86, 62, 40), pos(6.5, 1.0), pos(guard_x, 1.0), length(2.2))
+        if weapon == "katana":
+            for offset in (-2.0, 0.0, 2.0):
+                pygame.draw.line(surface, (210, 200, 170), pos(8.0 + offset, -0.2), pos(8.6 + offset, 2.2),
+                                 length(0.6))
+        pygame.draw.circle(surface, gold, pos(6.1, 1.0), length(1.4))
+        pygame.draw.circle(surface, border, pos(6.1, 1.0), length(1.4), length(0.7))
+        # 护手
+        guard_half = 4.6 if weapon in ("greatsword", "katana") else 3.6
+        if weapon == "katana":
+            guard_half = 3.0
+        pygame.draw.line(surface, border, pos(guard_x, 1.0 - guard_half), pos(guard_x, 1.0 + guard_half), length(3.4))
+        pygame.draw.line(surface, gold, pos(guard_x, 1.0 - guard_half), pos(guard_x, 1.0 + guard_half), length(2.2))
+    elif weapon == "axe":
+        pygame.draw.line(surface, wood, pos(1.0, 1.0), pos(33.0, 1.0), length(2.6))
+        pygame.draw.line(surface, border, pos(1.0, 1.0), pos(33.0, 1.0), length(3.8))
+        pygame.draw.line(surface, wood, pos(1.0, 1.0), pos(33.0, 1.0), length(2.2))
+        poly([(24.0, -1.6), (33.0, -9.0), (36.0, -2.0), (30.5, 1.0)], steel, 0.8)
+        poly([(24.0, 3.6), (33.0, 11.0), (36.0, 4.0), (30.5, 1.0)], steel, 0.8)
+        pygame.draw.line(surface, steel_edge, pos(27.0, -2.0), pos(33.0, -7.6), length(0.8))
+        pygame.draw.line(surface, steel_edge, pos(27.0, 4.0), pos(33.0, 9.6), length(0.8))
+    elif weapon == "hammer":
+        pygame.draw.line(surface, border, pos(1.0, 1.0), pos(28.0, 1.0), length(3.8))
+        pygame.draw.line(surface, wood, pos(1.0, 1.0), pos(28.0, 1.0), length(2.2))
+        head_rect = pygame.Rect(0, 0, length(8.0), length(12.0))
+        head_rect.center = pos(30.0, 1.0)
+        pygame.draw.rect(surface, steel, head_rect, border_radius=length(1.4))
+        pygame.draw.rect(surface, border, head_rect, length(0.9), border_radius=length(1.4))
+        pygame.draw.line(surface, steel_edge, pos(30.0, -4.4), pos(30.0, 6.4), length(0.8))
+        pygame.draw.rect(surface, gold, pygame.Rect(pos(26.4, -1.4), (length(0.9), length(4.8))))
+    elif weapon == "staff":
+        glow = pos(32.5, 1.0)
+        pygame.draw.circle(surface, (*outfit_light, 85), glow, length(7.0))
+        pygame.draw.line(surface, border, pos(-3.0, 1.0), pos(29.0, 1.0), length(3.4))
+        pygame.draw.line(surface, wood, pos(-3.0, 1.0), pos(29.0, 1.0), length(2.0))
+        pygame.draw.line(surface, gold, pos(8.5, 1.0), pos(9.5, 1.0), length(2.4))
+        pygame.draw.line(surface, gold, pos(22.0, 1.0), pos(23.0, 1.0), length(2.4))
+        pygame.draw.circle(surface, outfit_light, glow, length(4.0))
+        pygame.draw.circle(surface, border, glow, length(4.0), length(0.9))
+        pygame.draw.circle(surface, white, pos(31.6, 0.0), length(1.1))
+    elif weapon == "spear":
+        pygame.draw.line(surface, border, pos(-3.0, 1.0), pos(33.0, 1.0), length(3.2))
+        pygame.draw.line(surface, wood, pos(-3.0, 1.0), pos(33.0, 1.0), length(1.9))
+        poly([(29.5, -1.5), (38.0, 1.0), (29.5, 3.5)], steel, 0.8)
+        pygame.draw.line(surface, outfit_light, pos(28.0, -1.2), pos(28.0, 3.2), length(1.4))
+    elif weapon == "scythe":
+        pygame.draw.line(surface, border, pos(0.0, 1.2), pos(29.0, 1.2), length(3.2))
+        pygame.draw.line(surface, wood_dark, pos(0.0, 1.2), pos(29.0, 1.2), length(1.9))
+        poly([(28.0, 0.0), (32.0, -5.0), (30.0, -10.0), (23.0, -11.5),
+              (28.0, -7.5), (30.0, -3.0), (27.0, 2.2)], steel, 0.8)
+        pygame.draw.line(surface, steel_edge, pos(28.5, -1.2), pos(30.5, -5.6), length(0.8))
+    elif weapon == "bow":
+        arc_points = []
+        for index in range(17):
+            angle = math.radians(-82.0 + index * 164.0 / 16.0)
+            arc_points.append(pos(10.5 + 5.0 * math.cos(angle), 1.0 + 15.0 * math.sin(angle)))
+        pygame.draw.lines(surface, border, False, arc_points, length(3.2))
+        pygame.draw.lines(surface, wood, False, arc_points, length(1.8))
+        string_top = pos(10.5 + 5.0 * math.cos(math.radians(-82)), 1.0 + 15.0 * math.sin(math.radians(-82)))
+        string_bottom = pos(10.5 + 5.0 * math.cos(math.radians(82)), 1.0 + 15.0 * math.sin(math.radians(82)))
+        pygame.draw.line(surface, (232, 234, 240), string_top, string_bottom, length(0.8))
+        pygame.draw.line(surface, border, pos(5.0, 1.0), pos(25.0, 1.0), length(2.4))
+        pygame.draw.line(surface, steel, pos(5.0, 1.0), pos(24.0, 1.0), length(1.2))
+        poly([(24.0, -1.4), (29.0, 1.0), (24.0, 3.4)], outfit_light, 0.7)
+    elif weapon in ("rifle", "shotgun", "pistol", "cannon"):
+        stock = [(0.0, 0.4), (8.0, -1.5), (8.6, 3.6), (2.6, 4.2), (-1.0, 2.6)]
+        poly(stock, wood_dark, 0.9)
+        body_rect = pygame.Rect(0, 0, length(7.0), length(5.2))
+        body_rect.center = pos(9.0, 1.0)
+        pygame.draw.rect(surface, dark, body_rect, border_radius=length(1.0))
+        pygame.draw.rect(surface, border, body_rect, length(0.8), border_radius=length(1.0))
+        if weapon == "pistol":
+            pygame.draw.line(surface, border, pos(12.4, 0.8), pos(25.0, 0.8), length(2.8))
+            pygame.draw.line(surface, steel, pos(12.4, 0.8), pos(24.6, 0.8), length(1.6))
+            grip = [(7.6, 3.2), (12.2, 3.2), (13.0, 8.0), (9.2, 8.2), (6.2, 4.4)]
+            poly(grip, wood_dark, 0.8)
+            pygame.draw.line(surface, gold, pos(13.0, 0.8), pos(14.6, 0.8), length(2.2))
+        elif weapon == "shotgun":
+            for yy in (-0.6, 2.6):
+                pygame.draw.line(surface, border, pos(12.0, yy), pos(36.0, yy), length(2.7))
+                pygame.draw.line(surface, steel, pos(12.0, yy), pos(35.6, yy), length(1.5))
+            pump_rect = pygame.Rect(0, 0, length(7.0), length(4.2))
+            pump_rect.center = pos(20.0, 1.0)
+            pygame.draw.rect(surface, wood, pump_rect, border_radius=length(1.2))
+            pygame.draw.rect(surface, border, pump_rect, length(0.8), border_radius=length(1.2))
+        elif weapon == "cannon":
+            barrel = pygame.Rect(0, 0, length(28.0), length(8.0))
+            barrel.center = pos(17.0, 1.0)
+            pygame.draw.rect(surface, dark, barrel, border_radius=length(2.0))
+            pygame.draw.rect(surface, border, barrel, length(1.0), border_radius=length(2.0))
+            muzzle = pygame.Rect(0, 0, length(3.6), length(10.0))
+            muzzle.center = pos(30.0, 1.0)
+            pygame.draw.rect(surface, steel_edge, muzzle, border_radius=length(1.2))
+            pygame.draw.rect(surface, border, muzzle, length(0.9), border_radius=length(1.2))
+            pygame.draw.circle(surface, (18, 20, 26), pos(30.5, 1.0), length(2.6))
+            pygame.draw.line(surface, gold, pos(6.0, -2.0), pos(6.0, 4.0), length(1.0))
+        else:
+            pygame.draw.line(surface, border, pos(12.0, 0.8), pos(35.0, 0.8), length(2.8))
+            pygame.draw.line(surface, steel, pos(12.0, 0.8), pos(34.6, 0.8), length(1.6))
+            scope_rect = pygame.Rect(0, 0, length(8.0), length(2.4))
+            scope_rect.center = pos(12.0, -2.4)
+            pygame.draw.rect(surface, steel_edge, scope_rect, border_radius=length(1.0))
+            pygame.draw.rect(surface, border, scope_rect, length(0.7), border_radius=length(1.0))
+            fore = pygame.Rect(0, 0, length(6.0), length(3.2))
+            fore.center = pos(21.0, 2.8)
+            pygame.draw.rect(surface, wood, fore, border_radius=length(1.0))
+            pygame.draw.rect(surface, border, fore, length(0.7), border_radius=length(1.0))
+    elif weapon == "fan":
+        pivot = pos(8.0, 1.0)
+        radius_outer = 15.0
+        radius_inner = 3.2
+        points = []
+        for index in range(11):
+            angle = math.radians(-62.0 + index * 124.0 / 10.0)
+            points.append((8.0 + radius_outer * math.cos(angle), 1.0 + radius_outer * math.sin(angle)))
+        inner_points = []
+        for index in range(10, -1, -1):
+            angle = math.radians(-62.0 + index * 124.0 / 10.0)
+            inner_points.append((8.0 + radius_inner * math.cos(angle), 1.0 + radius_inner * math.sin(angle)))
+        poly(points + inner_points, outfit_light, 0.9)
+        for index in range(11):
+            angle = math.radians(-62.0 + index * 124.0 / 10.0)
+            end = (8.0 + radius_outer * math.cos(angle), 1.0 + radius_outer * math.sin(angle))
+            start = (8.0 + radius_inner * math.cos(angle), 1.0 + radius_inner * math.sin(angle))
+            pygame.draw.line(surface, mix_color(outfit_dark, white, 0.25), pos(*start), pos(*end), length(0.7))
+        pygame.draw.line(surface, gold, pos(5.2, 1.0), pos(8.4, 1.0), length(2.2))
+    elif weapon == "book":
+        cover = pygame.Rect(0, 0, length(12.5), length(12.0))
+        cover.center = pos(14.0, 1.0)
+        pygame.draw.rect(surface, outfit, cover, border_radius=length(1.2))
+        pages = cover.inflate(-length(2.4), -length(2.4))
+        pygame.draw.rect(surface, (242, 238, 222), pages, border_radius=length(0.8))
+        pygame.draw.rect(surface, border, cover, length(0.9), border_radius=length(1.2))
+        pygame.draw.line(surface, outfit_light, pos(10.0, -4.4), pos(10.0, 6.4), length(0.8))
+        pygame.draw.line(surface, steel_edge, pos(12.0, -2.6), pos(18.0, -2.6), length(0.6))
+        pygame.draw.line(surface, steel_edge, pos(12.0, -0.8), pos(18.0, -0.8), length(0.6))
+    elif weapon == "lute":
+        body_rect = pygame.Rect(0, 0, length(12.0), length(15.0))
+        body_rect.center = pos(14.0, 2.0)
+        pygame.draw.ellipse(surface, mix_color(outfit, wood, 0.55), body_rect)
+        pygame.draw.ellipse(surface, border, body_rect, length(0.9))
+        pygame.draw.circle(surface, (42, 30, 24), pos(14.0, 2.4), length(2.8))
+        pygame.draw.line(surface, border, pos(18.0, -2.6), pos(31.0, -7.0), length(3.0))
+        pygame.draw.line(surface, wood_dark, pos(18.0, -2.6), pos(31.0, -7.0), length(1.6))
+        for offset in (-0.8, 0.0, 0.8):
+            pygame.draw.line(surface, (230, 224, 200), pos(14.0 + offset, 1.0), pos(30.0 + offset, -5.6),
+                             length(0.35))
+    elif weapon == "tuning_fork":
+        glow = pos(30.0, 1.0)
+        pygame.draw.circle(surface, (*outfit_light, 70), glow, length(8.0))
+        pygame.draw.line(surface, border, pos(3.0, 1.0), pos(21.0, 1.0), length(3.0))
+        pygame.draw.line(surface, wood_dark, pos(3.0, 1.0), pos(21.0, 1.0), length(1.6))
+        for yy, end_y in ((-2.6, -2.6), (4.6, 4.6)):
+            pts = [pos(20.0, 1.0), pos(21.0, end_y), pos(33.0, end_y)]
+            pygame.draw.lines(surface, border, False, pts, length(3.0))
+            pygame.draw.lines(surface, steel, False, pts, length(1.6))
+        pygame.draw.line(surface, outfit_light, pos(30.0, -2.6), pos(30.0, 4.6), length(1.0))
+    elif weapon == "baton":
+        pygame.draw.line(surface, border, pos(3.0, 1.0), pos(27.0, 1.0), length(3.2))
+        pygame.draw.line(surface, (246, 246, 250), pos(3.0, 1.0), pos(26.6, 1.0), length(1.8))
+        pygame.draw.circle(surface, gold, pos(5.0, 1.0), length(1.4))
+        pygame.draw.circle(surface, gold, pos(26.6, 1.0), length(1.4))
+    elif weapon == "bell":
+        handle = [pos(4.0, 1.0), pos(11.0, 1.0)]
+        pygame.draw.lines(surface, border, False, handle, length(2.8))
+        pygame.draw.lines(surface, gold, False, handle, length(1.6))
+        poly([(11.0, -2.0), (16.0, -2.0), (19.0, 5.5), (8.0, 5.5)], gold, 0.9)
+        pygame.draw.ellipse(surface, gold, pygame.Rect(pos(8.0, 4.0), (length(11.0), length(3.4))))
+        pygame.draw.circle(surface, (60, 50, 36), pos(13.5, 8.4), length(1.2))
+        pygame.draw.line(surface, white, pos(11.6, -1.0), pos(13.4, -1.0), length(0.7))
+        for radius in (7.2, 9.0):
+            bell_arc = pygame.Rect(0, 0, length(radius * 2), length(radius * 2))
+            bell_arc.center = pos(13.5, 2.0)
+            pygame.draw.arc(surface, (*gold, 140), bell_arc, 0.4, 1.7, length(0.6))
+    elif weapon == "lantern":
+        glow = pos(16.0, 2.0)
+        pygame.draw.circle(surface, (*gold, 80), glow, length(10.0))
+        pygame.draw.lines(surface, border, False, [pos(4.0, 1.0), pos(11.0, 1.0), pos(15.0, -3.0)],
+                          length(2.8))
+        pygame.draw.lines(surface, gold, False, [pos(4.0, 1.0), pos(11.0, 1.0), pos(15.0, -3.0)],
+                          length(1.4))
+        body_rect = pygame.Rect(0, 0, length(8.5), length(11.5))
+        body_rect.center = pos(16.0, 2.0)
+        pygame.draw.rect(surface, (255, 224, 150), body_rect, border_radius=length(2.2))
+        pygame.draw.rect(surface, gold, body_rect, length(1.1), border_radius=length(2.2))
+        pygame.draw.line(surface, gold, pos(12.0, -3.4), pos(20.0, -3.4), length(1.4))
+        pygame.draw.line(surface, gold, pos(12.0, 7.4), pos(20.0, 7.4), length(1.4))
+        pygame.draw.line(surface, white, pos(16.0, -2.4), pos(16.0, 6.6), length(0.7))
+    elif weapon == "orb":
+        center_orb = pos(16.0, 1.0)
+        orb_color = mix_color(outfit_light, white, 0.15)
+        pygame.draw.circle(surface, (*orb_color, 75), center_orb, length(8.0))
+        pygame.draw.circle(surface, orb_color, center_orb, length(4.8))
+        pygame.draw.circle(surface, border, center_orb, length(4.8), length(0.9))
+        pygame.draw.circle(surface, white, pos(14.4, -0.5), length(1.3))
+        pygame.draw.circle(surface, white, pos(17.2, 2.4), length(0.6))
+    elif weapon == "bomb":
+        sphere = pos(14.0, 1.4)
+        pygame.draw.circle(surface, (46, 46, 54), sphere, length(5.0))
+        pygame.draw.circle(surface, border, sphere, length(5.0), length(0.9))
+        pygame.draw.circle(surface, (120, 120, 134), pos(12.2, -0.4), length(1.2))
+        fuse = [pos(14.0, -3.6), pos(16.2, -5.4), pos(18.0, -6.2)]
+        pygame.draw.lines(surface, (204, 176, 120), False, fuse, length(1.4))
+        for angle in (0, 60, 120, 180, 240, 300):
+            spark = pos(18.0 + 1.5 * math.cos(math.radians(angle)),
+                        -6.2 + 1.5 * math.sin(math.radians(angle)))
+            pygame.draw.line(surface, (255, 180, 80), pos(18.0, -6.2), spark, length(1.0))
+        pygame.draw.circle(surface, (255, 238, 160), pos(18.0, -6.2), length(1.0))
+    elif weapon == "syringe":
+        plunger = pygame.Rect(0, 0, length(7.5), length(2.0))
+        plunger.center = pos(5.0, 1.0)
+        pygame.draw.rect(surface, steel_edge, plunger, border_radius=length(0.8))
+        barrel = pygame.Rect(0, 0, length(13.0), length(5.6))
+        barrel.center = pos(15.0, 1.0)
+        pygame.draw.rect(surface, (230, 240, 248), barrel, border_radius=length(1.2))
+        liquid = pygame.Rect(0, 0, length(7.5), length(3.6))
+        liquid.center = pos(14.0, 1.0)
+        pygame.draw.rect(surface, mix_color(outfit, (120, 255, 170), 0.55), liquid, border_radius=length(0.8))
+        pygame.draw.rect(surface, border, barrel, length(0.9), border_radius=length(1.2))
+        for offset in (11.5, 14.2, 16.9, 19.6):
+            pygame.draw.line(surface, steel_edge, pos(offset, -1.2), pos(offset, 3.2), length(0.4))
+        pygame.draw.line(surface, border, pos(21.5, 1.0), pos(31.0, 1.0), length(2.6))
+        pygame.draw.line(surface, steel, pos(21.5, 1.0), pos(30.6, 1.0), length(1.1))
+    elif weapon == "shovel":
+        pygame.draw.line(surface, border, pos(0.0, 1.0), pos(27.0, 1.0), length(3.2))
+        pygame.draw.line(surface, wood, pos(0.0, 1.0), pos(27.0, 1.0), length(1.8))
+        spade = [(22.0, -4.6), (29.0, -3.0), (35.0, 1.0), (30.0, 5.6), (23.0, 6.0), (20.0, 2.0)]
+        poly(spade, steel, 0.9)
+        pygame.draw.line(surface, steel_edge, pos(24.0, 0.0), pos(31.0, 1.2), length(0.7))
+    elif weapon == "umbrella":
+        canopy = [(10.0, 1.0), (14.0, -8.0), (24.0, -13.0), (34.0, -10.0), (38.0, 1.0)]
+        poly(canopy, outfit, 0.9)
+        for index in range(5):
+            x = 14.0 + index * 5.0
+            pygame.draw.line(surface, outfit_light, pos(24.0, -13.0), pos(x, 0.0), length(0.7))
+        pygame.draw.line(surface, border, pos(0.0, 1.0), pos(29.0, 1.0), length(2.6))
+        pygame.draw.line(surface, wood_dark, pos(0.0, 1.0), pos(28.5, 1.0), length(1.4))
+        handle_arc = pygame.Rect(0, 0, length(5.0), length(7.0))
+        handle_arc.center = pos(3.0, 3.0)
+        pygame.draw.arc(surface, gold, handle_arc, 0.0, 3.14, length(1.2))
+    elif weapon == "wrench":
+        handle = [pos(2.0, 1.0), pos(29.0, 1.0)]
+        pygame.draw.lines(surface, border, False, handle, length(4.0))
+        pygame.draw.lines(surface, steel, False, handle, length(2.2))
+        jaw = [(27.0, -3.6), (33.0, -4.0), (35.0, -1.0), (31.0, -0.6), (31.0, 2.6), (35.0, 3.0),
+               (33.0, 6.0), (27.0, 5.6)]
+        poly(jaw, steel, 0.9)
+        pygame.draw.circle(surface, (36, 40, 50), pos(29.0, 1.0), length(1.2))
+    elif weapon == "flag":
+        pygame.draw.line(surface, border, pos(0.0, 1.0), pos(36.0, 1.0), length(3.2))
+        pygame.draw.line(surface, wood_dark, pos(0.0, 1.0), pos(35.4, 1.0), length(1.7))
+        cloth = [(12.0, -10.4), (31.0, -12.0), (35.0, -4.0), (31.0, 5.0), (12.0, 3.4)]
+        poly(cloth, outfit_light, 0.9)
+        for x in (17.0, 22.0, 27.0):
+            pygame.draw.line(surface, outfit, pos(x, -10.2 + (x - 12.0) * 0.08),
+                             pos(x, 3.0 + (x - 12.0) * 0.07), length(0.7))
+    elif weapon == "brush":
+        pygame.draw.line(surface, border, pos(0.0, 1.0), pos(26.0, 1.0), length(3.0))
+        pygame.draw.line(surface, wood_dark, pos(0.0, 1.0), pos(26.0, 1.0), length(1.6))
+        pygame.draw.line(surface, gold, pos(24.0, 1.0), pos(25.2, 1.0), length(2.2))
+        tip = [(26.0, -1.6), (32.0, -3.2), (37.0, 1.0), (32.0, 5.2), (26.0, 3.4)]
+        poly(tip, outfit_dark, 0.8)
+        pygame.draw.line(surface, outfit_light, pos(28.0, -0.2), pos(35.0, 1.0), length(0.8))
+    elif weapon == "mirror":
+        disc = pos(18.0, 1.0)
+        pygame.draw.circle(surface, outfit, disc, length(9.0))
+        pygame.draw.circle(surface, (226, 236, 250), disc, length(7.4))
+        pygame.draw.circle(surface, border, disc, length(9.0), length(1.0))
+        disc_arc = pygame.Rect(0, 0, length(14.0), length(14.0))
+        disc_arc.center = disc
+        pygame.draw.arc(surface, white, disc_arc, 1.2, 2.8, length(1.0))
+        pygame.draw.circle(surface, white, pos(15.0, -2.6), length(1.0))
+    elif weapon == "telescope":
+        tube = [(2.0, 0.0), (34.0, -2.4), (34.0, 4.8), (2.0, 2.4)]
+        poly(tube, gold, 0.9)
+        pygame.draw.ellipse(surface, (176, 230, 255), pygame.Rect(pos(31.0, -2.4), (length(4.2), length(7.2))))
+        pygame.draw.ellipse(surface, border, pygame.Rect(pos(31.0, -2.4), (length(4.2), length(7.2))),
+                            length(0.8))
+        pygame.draw.line(surface, steel_edge, pos(12.0, 0.0), pos(12.0, 2.8), length(1.6))
+        pygame.draw.line(surface, steel_edge, pos(23.0, -0.8), pos(23.0, 3.8), length(1.6))
+        pygame.draw.circle(surface, white, pos(14.0, -1.0), length(0.7))
+    elif weapon == "shuriken":
+        center_star = pos(13.0, 1.0)
+        points = []
+        for index in range(8):
+            angle = math.radians(index * 45.0)
+            radius_star = 7.6 if index % 2 == 0 else 2.8
+            points.append(pos(13.0 + radius_star * math.cos(angle), 1.0 + radius_star * math.sin(angle)))
+        poly(points, steel, 0.9)
+        pygame.draw.circle(surface, dark, center_star, length(1.4))
+        pygame.draw.circle(surface, border, center_star, length(1.4), length(0.5))
+    elif weapon == "shield":
+        shield_points = [(-6.0, -8.0), (6.0, -8.0), (7.0, 2.0), (0.0, 10.0), (-7.0, 2.0)]
+        polygon = [pos(18.0 + px, 1.0 + py) for px, py in shield_points]
+        shield_color = mix_color(outfit, (236, 242, 255), 0.62)
+        pygame.draw.polygon(surface, shield_color, polygon)
+        inner = [pos(18.0 + px * 0.7, 1.0 + py * 0.7) for px, py in shield_points]
+        pygame.draw.polygon(surface, _darker(shield_color, 0.25), inner)
+        pygame.draw.polygon(surface, border, polygon, length(1.0))
+        emblem = pygame.Rect(0, 0, length(3.0), length(3.0))
+        emblem.center = pos(18.0, 1.0)
+        pygame.draw.rect(surface, outfit, emblem, border_radius=length(0.5))
+    elif weapon == "claws":
+        for offset in (-1.6, 1.0, 3.6):
+            poly([(8.2, offset), (17.0, offset - 0.4), (14.5, offset + 1.4)], steel, 0.7)
+
+    draw_hand()
+    return _finish(surface, unit)
+
+
+def _finish(surface, unit):
+    native_size = int(round(_WEAPON_HALF_UNITS * 2 * unit))
+    native = pygame.transform.smoothscale(surface, (native_size, native_size))
+    if pygame.display.get_surface() is not None:
+        native = native.convert_alpha()
+    return native
+
+
+# ---------------------------------------------------------------------------
+# 缓存与入口
+# ---------------------------------------------------------------------------
+def _get_base(job_name, color, radius, style):
+    key = (job_name, tuple(color[:3]), round(radius, 2))
+    base = _BASE_CACHE.get(key)
+    if base is None:
+        base = _make_base(job_name, color, radius, style)
+        _BASE_CACHE[key] = base
+    return base
+
+
+def _get_weapon(weapon, color, radius, skin):
+    key = (weapon, tuple(color[:3]), round(radius, 2), skin)
+    sprite = _WEAPON_CACHE.get(key)
+    if sprite is None:
+        sprite = _make_weapon(weapon, color, radius, skin)
+        _WEAPON_CACHE[key] = sprite
+    return sprite
+
+
+def _get_rotated_weapon(weapon, color, radius, skin, angle_bucket):
+    if angle_bucket == 0:
+        return _get_weapon(weapon, color, radius, skin)
+    key = (weapon, tuple(color[:3]), round(radius, 2), skin, angle_bucket)
+    rotated = _ROTATED_WEAPON_CACHE.get(key)
+    if rotated is None:
+        base_weapon = _get_weapon(weapon, color, radius, skin)
+        rotated = pygame.transform.rotozoom(base_weapon, -angle_bucket, 1.0)
+        if len(_ROTATED_WEAPON_CACHE) >= _MAX_ROTATED_CACHE:
+            _ROTATED_WEAPON_CACHE.clear()
+        _ROTATED_WEAPON_CACHE[key] = rotated
+    return rotated
+
+
+def draw_character_figure(surface, job_name, color, center, radius, facing_angle=0.0):
+    """为已登记角色绘制小人；未登记角色返回 False。"""
+    style = _NORMALIZED_STYLES.get(job_name)
+    if style is None:
+        return False
+    weapon, offhand, outfit_style, head_style, extras = style
+    outfit = tuple(color[:3])
+    skin = _SKIN_PALE if "pale" in extras else _SKIN
+    unit = radius / float(CHARACTER_RADIUS)
+    base = _get_base(job_name, outfit, radius, style)
+    cx, cy = round(center[0]), round(center[1])
+    surface.blit(base, base.get_rect(center=(cx, cy)))
+
+    bucket = int(round(facing_angle / _ANGLE_STEP)) * _ANGLE_STEP % 360
+    # 左右手同时持物时略微张开，避免两件武器在正前方向完全重叠
+    has_left_item = bool(offhand and offhand != "shield")
+    primary_angle = bucket - 8 if has_left_item else bucket
+    offhand_angle = bucket + 8 if has_left_item else bucket
+    weapon_sprite = _get_rotated_weapon(weapon, outfit, radius, skin, primary_angle)
+    shoulder_x = cx + int(round(5.0 * unit))
+    shoulder_y = cy + int(round(-0.6 * unit))
+    surface.blit(weapon_sprite, weapon_sprite.get_rect(center=(shoulder_x, shoulder_y)))
+
+    if offhand and offhand != "shield":
+        offhand_name = weapon if offhand == "second" else offhand
+        off_sprite = _get_rotated_weapon(offhand_name, outfit, radius, skin, offhand_angle)
+        off_x = cx - int(round(5.0 * unit))
+        surface.blit(off_sprite, off_sprite.get_rect(center=(off_x, shoulder_y)))
+    return True
