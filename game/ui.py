@@ -247,7 +247,10 @@ def draw_result_summary(surface, title_font, body_font, game_state, panel_rect, 
     if alive_winner is not None:
         champ_rect = pygame.Rect(panel_rect.left + 24, panel_rect.top + 52, panel_rect.width - 48, 58)
         draw_panel(surface, champ_rect, (30, 38, 50), accent_color=(255, 214, 120), radius=10, shadow_offset=(2, 2))
-        draw_shape_icon(surface, alive_winner.shape, alive_winner.color, (champ_rect.left + 32, champ_rect.centery), 20)
+        draw_character_icon(
+            surface, alive_winner.job_name, alive_winner.shape, alive_winner.color,
+            pygame.Rect(champ_rect.left + 4, champ_rect.top + 4, 60, champ_rect.height - 8),
+        )
         name = body_font.render(f"冠军：{get_character_display_name(alive_winner)}", True, TEXT_COLOR)
         surface.blit(name, (champ_rect.left + 66, champ_rect.top + 6))
         stats_line = body_font.render(
@@ -275,12 +278,15 @@ def draw_result_summary(surface, title_font, body_font, game_state, panel_rect, 
             item_y = col_rect.top + 42 + rank * 38
             rank_color = (255, 214, 120) if rank == 0 else (200, 208, 220)
             rank_text = body_font.render(f"{rank + 1}.", True, rank_color)
-            surface.blit(rank_text, (col_rect.left + 10, item_y))
-            name_text = body_font.render(truncate_text(get_character_display_name(character), body_font, 74), True, TEXT_COLOR)
-            surface.blit(name_text, (col_rect.left + 40, item_y))
+            surface.blit(rank_text, (col_rect.left + 6, item_y))
+            name_text = body_font.render(truncate_text(get_character_display_name(character), body_font, 58), True, TEXT_COLOR)
+            surface.blit(name_text, (col_rect.left + 48, item_y))
             value_text = body_font.render(str(int(round(float(getattr(character, attr, 0.0))))), True, color)
             surface.blit(value_text, value_text.get_rect(right=col_rect.right - 10, centery=item_y + 10))
-            draw_shape_icon(surface, character.shape, character.color, (col_rect.left + 26, item_y + 10), 8)
+            draw_character_icon(
+                surface, character.job_name, character.shape, character.color,
+                pygame.Rect(col_rect.left + 22, item_y - 1, 24, 26),
+            )
 
     # MVP
     best = max(participants, key=lambda character: float(getattr(character, "damageDealt", 0.0) or 0.0), default=None)
@@ -406,10 +412,10 @@ def draw_pokedex(screen, title_font, subtitle_font, body_font, button_font, sele
         draw_panel(screen, item_rect, color, border_color=(74, 82, 92), radius=10, shadow_offset=(1, 1))
         localized = get_pokedex_data(name)
         num = get_role_display_number(name)
-        color_dot = (item_rect.left + 16, item_rect.centery)
-        pygame.draw.circle(screen, localized["color"], color_dot, 6)
-        pygame.draw.circle(screen, BORDER_COLOR, color_dot, 6, 1)
-        draw_shape_icon(screen, localized["shape"], localized["color"], (item_rect.left + 34, item_rect.centery), 8, True)
+        draw_character_icon(
+            screen, name, localized["shape"], localized["color"],
+            pygame.Rect(item_rect.left + 6, item_rect.top + 2, 38, item_rect.height - 4),
+        )
         if num is not None:
             num_surface = body_font.render(f"#{num:02d}", True, (140, 152, 168))
             screen.blit(num_surface, (item_rect.left + 46, item_rect.centery - num_surface.get_height() // 2 + 1))
@@ -574,8 +580,10 @@ def draw_win_rate_screen(screen, title_font, subtitle_font, body_font, button_fo
         draw_panel(screen, row_rect, fill, border_color=(46, 52, 64), radius=10, shadow_offset=(1, 1))
 
         is_top_three = row["job_name"] in top_three_jobs
-        icon_center = (row_rect.left + 22, row_rect.centery)
-        draw_shape_icon(screen, row["shape"], row["color"], icon_center, 9)
+        draw_character_icon(
+            screen, row["job_name"], row["shape"], row["color"],
+            pygame.Rect(row_rect.left + 20, row_rect.top + 2, 28, row_rect.height - 4),
+        )
         if is_top_three:
             crown_points = [
                 (row_rect.left + 6, row_rect.top + 8),
@@ -588,7 +596,7 @@ def draw_win_rate_screen(screen, title_font, subtitle_font, body_font, button_fo
             pygame.draw.polygon(screen, (255, 208, 54), crown_points)
         name_text = truncate_text(row["display_name"], body_font, 290)
         name_color = (255, 214, 120) if is_top_three else TEXT_COLOR
-        screen.blit(body_font.render(name_text, True, name_color), (row_rect.left + 34, row_rect.top + 8))
+        screen.blit(body_font.render(name_text, True, name_color), (row_rect.left + 52, row_rect.top + 8))
         screen.blit(body_font.render(str(row["matches"]), True, TEXT_COLOR), (columns["matches"], row_rect.top + 8))
         screen.blit(body_font.render(str(row["wins"]), True, TEXT_COLOR), (columns["wins"], row_rect.top + 8))
         rate_text = f"{row['win_rate']:.1f}%"
@@ -972,7 +980,10 @@ def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_fo
         chosen = name in selected
         draw_panel(screen, row_rect, (54, 84, 66) if chosen else MENU_BUTTON, border_color=(94, 128, 100), radius=8, shadow_offset=(1, 1))
         data = get_pokedex_data(name)
-        draw_shape_icon(screen, data.get("shape", "circle"), data.get("color", (180, 180, 180)), (row_rect.left + 20, row_rect.centery), 9)
+        draw_character_icon(
+            screen, name, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
+            pygame.Rect(row_rect.left + 4, row_rect.top + 2, 34, row_rect.height - 4),
+        )
         label = body_font.render(data.get("display_name", name), True, TEXT_COLOR)
         screen.blit(label, (row_rect.left + 40, row_rect.centery - label.get_height() // 2))
         if chosen:
@@ -1002,7 +1013,10 @@ def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_fo
     y = team_panel.top + 44
     for name in list(selected):
         data = get_pokedex_data(name)
-        draw_shape_icon(screen, data.get("shape", "circle"), data.get("color", (180, 180, 180)), (team_panel.left + 24, y + 8), 8)
+        draw_character_icon(
+            screen, name, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
+            pygame.Rect(team_panel.left + 6, y - 2, 32, 24),
+        )
         line = subtitle_font.render(data.get("display_name", name), True, TEXT_COLOR)
         screen.blit(line, (team_panel.left + 40, y))
         y += 26
@@ -1345,7 +1359,10 @@ def draw_battle_sidebar(surface, title_font, subtitle_font, body_font, game_stat
         pygame.draw.rect(surface, (46, 52, 64), row_rect, 1, border_radius=10)
 
         icon_color = character.color if character.alive else tuple(max(0, int(channel * 0.55)) for channel in character.color)
-        draw_shape_icon(surface, character.shape, icon_color, (row_rect.left + 16, row_rect.top + 16), 9)
+        draw_character_icon(
+            surface, character.job_name, character.shape, icon_color,
+            pygame.Rect(row_rect.left + 4, row_rect.top + 2, 28, row_rect.height - 4),
+        )
 
         name_color = TEXT_COLOR if character.alive else (160, 168, 176)
         if is_follow:

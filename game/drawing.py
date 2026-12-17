@@ -1132,7 +1132,10 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
 
     content_surface = pygame.Surface((content_width, int(math.ceil(content_height))), pygame.SRCALPHA)
     preview_center = (content_width // 2, 108)
-    draw_shape_icon(content_surface, data["shape"], data["color"], preview_center, 58)
+    draw_character_icon(
+        content_surface, job_name, data["shape"], data["color"],
+        pygame.Rect(preview_center[0] - 82, 18, 164, 164),
+    )
     shape_label = subtitle_font.render(data["display_name"], True, TEXT_COLOR)
     content_surface.blit(shape_label, shape_label.get_rect(center=(content_width // 2, 200)))
 
@@ -1206,6 +1209,21 @@ def build_pokedex_detail_surface(detail_panel, data, subtitle_font, body_font, s
     return content_surface, detail_viewport, max_scroll
 
 
+def draw_character_icon(surface, job_name, shape, color, rect, facing_angle=0.0):
+    """在 rect 内绘制角色小人图标（完整人物 + 武器）；未登记造型的角色回退为旧形状图标。"""
+    rect = pygame.Rect(rect)
+    if rect.width <= 0 or rect.height <= 0:
+        return
+    from game.character_figure import get_fitted_character_icon, supports_character_figure
+
+    if job_name and supports_character_figure(job_name):
+        icon = get_fitted_character_icon(job_name, color, rect.width, rect.height, facing_angle)
+        if icon is not None:
+            surface.blit(icon, icon.get_rect(center=rect.center))
+            return
+    draw_shape_icon(surface, shape, color, rect.center, max(4, min(rect.width, rect.height) // 2 - 1))
+
+
 def build_effect_detail_surface(detail_panel, data, subtitle_font, body_font):
     detail_viewport = pygame.Rect(detail_panel.left + 12, detail_panel.top + 12, detail_panel.width - 24, detail_panel.height - 24)
     content_width = detail_viewport.width
@@ -1252,4 +1270,3 @@ def build_effect_detail_surface(detail_panel, data, subtitle_font, body_font):
     content_surface.blit(helper_surface, helper_surface.get_rect(midbottom=(content_width // 2, content_height - 8)))
     max_scroll = max(0, int(math.ceil(content_height - detail_viewport.height)))
     return content_surface, detail_viewport, max_scroll
-

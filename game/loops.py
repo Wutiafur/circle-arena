@@ -8,6 +8,7 @@ import sys
 import pygame
 
 from game.data import *
+from game.drawing import draw_character_icon
 from game.engine import *
 from game.ui import *
 from game.world import *
@@ -344,7 +345,10 @@ def ban_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
             fill = (52, 30, 34) if disabled else (24, 30, 40)
             border = (232, 96, 96) if disabled else (60, 70, 84)
             draw_panel(canvas, rect, fill, border_color=border, radius=8, shadow_offset=(1, 1))
-            draw_shape_icon(canvas, data.get("shape", "circle"), data.get("color", (180, 180, 180)), (rect.left + 20, rect.centery), 9)
+            draw_character_icon(
+                canvas, name, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
+                pygame.Rect(rect.left + 2, rect.top + 4, 30, rect.height - 8),
+            )
             label = body_font.render(truncate_text(get_pokedex_data(name).get("display_name", name), body_font, rect.width - 40), True, TEXT_COLOR)
             canvas.blit(label, (rect.left + 34, rect.top + 6))
             detail = subtitle_font.render(f"#{get_role_display_number(name)}", True, (150, 164, 180))
@@ -432,7 +436,10 @@ def bet_loop(screen, clock, title_font, subtitle_font, body_font, button_font, g
             rect = cell_rects[id(char)]
             data = get_pokedex_data(char.job_name)
             draw_panel(canvas, rect, (24, 30, 40), border_color=(60, 70, 84), radius=8, shadow_offset=(1, 1))
-            draw_shape_icon(canvas, data.get("shape", "circle"), data.get("color", (180, 180, 180)), (rect.left + 24, rect.top + 24), 12)
+            draw_character_icon(
+                canvas, char.job_name, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
+                pygame.Rect(rect.left + 4, rect.top + 4, 42, rect.height - 8),
+            )
             name = body_font.render(truncate_text(data.get("display_name", char.job_name), body_font, rect.width - 56), True, TEXT_COLOR)
             canvas.blit(name, (rect.left + 50, rect.top + 8))
             num = subtitle_font.render(f"#{get_role_display_number(char.job_name)}", True, (150, 164, 180))
@@ -558,7 +565,13 @@ def setup_loop(screen, clock, title_font, subtitle_font, body_font, button_font,
 
         for unit in units:
             data = get_pokedex_data(unit["job"])
-            draw_shape_icon(canvas, data.get("shape", "circle"), data.get("color", (180, 180, 180)), (round(unit["pos"].x), round(unit["pos"].y)), unit["radius"])
+            frame_size = int(unit["radius"] * 2) + 8
+            frame = pygame.Rect(0, 0, frame_size, frame_size)
+            frame.center = (round(unit["pos"].x), round(unit["pos"].y))
+            draw_character_icon(
+                canvas, unit["job"], data.get("shape", "circle"), data.get("color", (180, 180, 180)),
+                frame,
+            )
             ring = (224, 84, 76) if unit["team"] == 1 else (96, 160, 255)
             pygame.draw.circle(canvas, ring, (round(unit["pos"].x), round(unit["pos"].y)), unit["radius"] + 4, 2)
             name_s = subtitle_font.render(truncate_text(data.get("display_name", unit["job"]), subtitle_font, 70), True, TEXT_COLOR)
@@ -747,8 +760,13 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
         pygame.draw.line(scene, (90, 110, 130), (mid_x, ARENA_RECT.top), (mid_x, ARENA_RECT.bottom), 1)
         for unit in units:
             data = get_pokedex_data(unit["job"])
-            draw_shape_icon(scene, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
-                            (round(unit["pos"].x), round(unit["pos"].y)), unit["radius"])
+            frame_size = int(unit["radius"] * 2) + 4
+            frame = pygame.Rect(0, 0, frame_size, frame_size)
+            frame.center = (round(unit["pos"].x), round(unit["pos"].y))
+            draw_character_icon(
+                scene, unit["job"], data.get("shape", "circle"), data.get("color", (180, 180, 180)),
+                frame,
+            )
             name_surface = subtitle_font.render(data.get("display_name", unit["job"]), True, (220, 232, 240))
             scene.blit(name_surface, name_surface.get_rect(center=(round(unit["pos"].x), round(unit["pos"].y) + 30)))
 
@@ -778,11 +796,13 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                 row = pygame.Rect(card_x, y, card_w, row_h)
                 border = (232, 120, 96) if is_boss else (84, 92, 104)
                 draw_panel(scene, row, (26, 30, 38), border_color=border, radius=8, shadow_offset=(1, 1))
-                draw_shape_icon(scene, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
-                                (row.left + 16, row.centery - 10), 8)
+                draw_character_icon(
+                    scene, enemy_job, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
+                    pygame.Rect(row.left + 4, row.top + 6, 38, row.height - 12),
+                )
                 name_color = (255, 180, 150) if is_boss else (216, 226, 236)
                 name_surface = subtitle_font.render(data.get("display_name", enemy_job), True, name_color)
-                scene.blit(name_surface, (row.left + 30, row.top + 5))
+                scene.blit(name_surface, (row.left + 46, row.top + 5))
                 hp_value = data.get("max_hp", 0) * scale
                 stats_surface = subtitle_font.render("HP %d" % int(hp_value), True, (150, 210, 170))
                 scene.blit(stats_surface, (row.right - stats_surface.get_width() - 10, row.top + 5))
@@ -794,7 +814,7 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                 if data.get("attack_type") == "ranged":
                     detail += " %d" % int(data.get("attack_range", 0))
                 detail_surface = subtitle_font.render(detail, True, (160, 172, 186))
-                scene.blit(detail_surface, (row.left + 30, row.top + 26))
+                scene.blit(detail_surface, (row.left + 46, row.top + 26))
                 if is_boss:
                     badge = pygame.Rect(row.right - 44, row.top + 26, 34, 16)
                     pygame.draw.rect(scene, (232, 96, 84), badge, border_radius=4)
@@ -805,15 +825,15 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                         detail_lines = [data.get("skill_description", "").replace("BOSS：", "")]
                     line_y = row.top + 47
                     for entry in detail_lines[:3]:
-                        for line in wrap_text(entry, body_font, card_w - 44)[:1]:
+                        for line in wrap_text(entry, body_font, card_w - 60)[:1]:
                             line_surface = body_font.render(line, True, (244, 176, 150))
-                            scene.blit(line_surface, (row.left + 30, line_y))
+                            scene.blit(line_surface, (row.left + 46, line_y))
                         line_y += 20
                 else:
                     tidbit = data.get("skill_description", "").replace("闯关小兵：", "")
-                    for line in wrap_text(tidbit, body_font, card_w - 44)[:1]:
+                    for line in wrap_text(tidbit, body_font, card_w - 60)[:1]:
                         line_surface = body_font.render(line, True, (156, 176, 196))
-                        scene.blit(line_surface, (row.left + 30, row.top + 47))
+                        scene.blit(line_surface, (row.left + 46, row.top + 47))
                 if mouse_pos is not None and row.collidepoint(mouse_pos):
                     hover_info = (data, is_boss, scale)
                 y += row_h + 6
@@ -829,8 +849,10 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                     mine = get_pokedex_data(my_job)
                     mini = pygame.Rect(card_x, y, card_w, 44)
                     draw_panel(scene, mini, (22, 34, 26), border_color=(84, 124, 92), radius=6, shadow_offset=(1, 1))
-                    draw_shape_icon(scene, mine.get("shape", "circle"), mine.get("color", (180, 180, 180)),
-                                    (mini.left + 14, mini.top + 14), 7)
+                    draw_character_icon(
+                        scene, my_job, mine.get("shape", "circle"), mine.get("color", (180, 180, 180)),
+                        pygame.Rect(mini.left + 2, mini.top + 2, 22, 40),
+                    )
                     mine_name = subtitle_font.render(mine.get("display_name", my_job), True, (210, 236, 214))
                     scene.blit(mine_name, (mini.left + 26, mini.top + 3))
                     slot_index = my_jobs.index(my_job)
@@ -1294,7 +1316,10 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
                 fill = (58, 26, 24) if selected and side == "red" else (24, 34, 56) if selected else (24, 30, 40)
                 border = team_color if selected else (60, 70, 84)
                 draw_panel(canvas, rect, fill, border_color=border, radius=8, shadow_offset=(1, 1))
-                draw_shape_icon(canvas, data.get("shape", "circle"), data.get("color", (180, 180, 180)), (rect.left + 20, rect.centery), 10)
+                draw_character_icon(
+                    canvas, name, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
+                    pygame.Rect(rect.left + 4, rect.top + 2, 34, rect.height - 4),
+                )
                 label = body_font.render(truncate_text(data.get("display_name", name), body_font, rect.width - 130), True, TEXT_COLOR)
                 canvas.blit(label, (rect.left + 40, rect.top + 6))
                 num = subtitle_font.render(f"#{get_role_display_number(name)} · {data.get('display_attack_tag', '')}", True, (150, 164, 180))

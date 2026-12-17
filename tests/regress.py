@@ -539,8 +539,12 @@ def check_character_figures():
         color = game.JOB_DEFS[name]["color"]
         drawn = figure_mod.draw_character_figure(canvas, name, color, (60, 70), 15, 0)
         assert drawn is True, "%s 的小人绘制失败" % name
+        icon = figure_mod.get_fitted_character_icon(name, color, 34, 30, 0)
+        assert icon is not None, "%s 的小人图标生成失败" % name
+        assert 1 <= icon.get_width() <= 34 and 1 <= icon.get_height() <= 30, \
+            "%s 的小人图标超出 34x30 框: %sx%s" % (name, icon.get_width(), icon.get_height())
     used = sorted({style[0] for style in figure_mod._NORMALIZED_STYLES.values()})
-    print("[figure] 小人造型 OK（%d / %d 个角色，武器 %d 类）"
+    print("[figure] 小人造型 OK（%d / %d 个角色，武器 %d 类，图标缩放通过）"
           % (len(names), len(names), len(used)))
 
 

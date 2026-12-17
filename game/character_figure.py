@@ -50,6 +50,7 @@ for _job_name, _raw in FIGURE_STYLES.items():
 _BASE_CACHE = {}
 _WEAPON_CACHE = {}
 _ROTATED_WEAPON_CACHE = {}
+_FITTED_ICON_CACHE = {}
 _MAX_ROTATED_CACHE = 512
 
 _BORDER = tuple(BORDER_COLOR[:3])
@@ -974,3 +975,45 @@ def draw_character_figure(surface, job_name, color, center, radius, facing_angle
         off_x = cx - int(round(5.0 * unit))
         surface.blit(off_sprite, off_sprite.get_rect(center=(off_x, shoulder_y)))
     return True
+
+
+def get_fitted_character_icon(job_name, color, width, height, facing_angle=0.0):
+    """返回按比例完整缩放进 width x height 的小人图标（含武器），未登记角色返回 None。
+
+    用于图鉴列表、选人卡片等小尺寸位置；直接缓存最终图标，避免每帧重绘。
+    """
+    style = _NORMALIZED_STYLES.get(job_name)
+    if style is None:
+        return None
+    width = max(4, int(round(width)))
+    height = max(4, int(round(height)))
+    bucket = int(round(facing_angle / _ANGLE_STEP)) * _ANGLE_STEP % 360
+    key = (job_name, tuple(color[:3]), width, height, bucket)
+    icon = _FITTED_ICON_CACHE.get(key)
+    if icon is not None:
+        return icon
+    if max(width, height) >= 48:
+        reference_radius = 45.0
+        canvas_size = 360
+    else:
+        reference_radius = 15.0
+        canvas_size = 160
+    source = pygame.Surface((canvas_size, canvas_size), pygame.SRCALPHA)
+    draw_character_figure(
+        source, job_name, color,
+        (canvas_size // 2, canvas_size // 2), reference_radius, bucket,
+    )
+    bounds = source.get_bounding_rect(min_alpha=1)
+    if bounds.width <= 0 or bounds.height <= 0:
+        return None
+    cropped = source.subsurface(bounds).copy()
+    scale = min(width / float(cropped.get_width()), height / float(cropped.get_height()))
+    target_size = (
+        max(1, int(round(cropped.get_width() * scale))),
+        max(1, int(round(cropped.get_height() * scale))),
+    )
+    icon = pygame.transform.smoothscale(cropped, target_size)
+    if pygame.display.get_surface() is not None:
+        icon = icon.convert_alpha()
+    _FITTED_ICON_CACHE[key] = icon
+    return icon
