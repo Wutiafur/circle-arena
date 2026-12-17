@@ -18,6 +18,26 @@ _SUPERSAMPLE = 4
 _BASE_HALF_UNITS = 28.0
 _WEAPON_HALF_UNITS = 40.0
 _ANGLE_STEP = 15.0
+ATTACK_ANIM_DURATION = 0.24
+_ATTACK_ANGLE_STEP = 7.5
+
+# 基础攻击动作：近战/施法类挥动武器，枪械/弓弩沿瞄准反方向后坐
+_SWING_ANGLES = {
+    "greatsword": 68.0, "axe": 68.0, "hammer": 70.0, "scythe": 72.0, "shield": 58.0,
+    "shovel": 62.0, "flag": 62.0, "umbrella": 52.0,
+    "sword": 54.0, "katana": 54.0, "dagger": 44.0, "spear": 54.0, "wrench": 48.0,
+    "brush": 46.0, "syringe": 40.0, "baton": 40.0, "telescope": 36.0,
+    "staff": 40.0, "fan": 42.0, "book": 38.0, "lute": 42.0, "tuning_fork": 40.0,
+    "bell": 42.0, "lantern": 42.0, "mirror": 40.0, "orb": 26.0,
+    "fists": 44.0, "claws": 46.0, "shuriken": 48.0, "bomb": 42.0,
+}
+_RECOIL_KICKS = {
+    "bow": 2.2, "rifle": 2.8, "pistol": 2.4, "shotgun": 3.4, "cannon": 4.2,
+}
+_RECOIL_TILTS = {
+    "bow": -10.0, "rifle": -12.0, "pistol": -14.0, "shotgun": -16.0, "cannon": -18.0,
+}
+_NO_ATTACK_TRAIL = frozenset({"fists", "claws", "orb", "bomb"})
 
 _WEAPON_TYPES = frozenset({
     "sword", "greatsword", "katana", "dagger", "axe", "hammer", "spear", "scythe",
@@ -946,8 +966,94 @@ def _get_rotated_weapon(weapon, color, radius, skin, angle_bucket):
     return rotated
 
 
-def draw_character_figure(surface, job_name, color, center, radius, facing_angle=0.0):
-    """为已登记角色绘制小人；未登记角色返回 False。"""
+def _clamp01(value):
+    return 0.0 if value <= 0.0 else 1.0 if value >= 1.0 else value
+
+
+def _ease_out_cubic(t):
+    return 1.0 - (1.0 - t) ** 3
+
+
+def _ease_in_out_cubic(t):
+    if t < 0.5:
+        return 4.0 * t * t * t
+    return 1.0 - ((-2.0 * t + 2.0) ** 3) / 2.0
+
+
+def _snap_weapon_angle(angle):
+    return round(angle / _ATTACK_ANGLE_STEP) * _ATTACK_ANGLE_STEP
+
+
+def _attack_pose(weapon, progress):
+    """返回 (武器角度偏移, 后坐位移单位, 拖尾起始角, 拖尾结束角, 拖尾强度)。"""
+    p = _clamp01(progress)
+    if weapon in _RECOIL_KICKS:
+        if p <= 0.15:
+            pulse = _ease_out_cubic(p / 0.15)
+        elif p <= 0.75:
+            pulse = 1.0 - _ease_in_out_cubic((p - 0.15) / 0.60)
+        else:
+            pulse = 0.0
+        return _RECOIL_TILTS.get(weapon, -12.0) * pulse, _RECOIL_KICKS[weapon] * pulse, 0.0, 0.0, 0.0
+
+    amplitude = _SWING_ANGLES.get(weapon, 50.0)
+    start = -0.65 * amplitude
+    peak = amplitude
+    if p <= 0.42:
+        t = p / 0.42
+        angle = start + (peak - start) * _ease_out_cubic(t)
+        trail_alpha = t * 0.95
+        trail_end = angle
+    elif p <= 0.58:
+        angle = peak
+        trail_alpha = 0.95 - 0.25 * ((p - 0.42) / 0.16)
+        trail_end = peak
+    else:
+        t = (p - 0.58) / 0.42
+        angle = peak * (1.0 - _ease_in_out_cubic(t))
+        trail_alpha = 0.70 * (1.0 - t)
+        trail_end = peak
+    if weapon in _NO_ATTACK_TRAIL:
+        trail_alpha = 0.0
+    return angle, 0.0, start, trail_end, trail_alpha
+
+
+def _draw_attack_trail(surface, cx, cy, radius, facing_bucket, trail_start, trail_end, trail_alpha, color):
+    sweep = trail_end - trail_start
+    if trail_alpha <= 0.02 or abs(sweep) < 8.0:
+        return
+    trail_color = mix_color(tuple(color[:3]), (255, 255, 255), 0.68)
+    alpha = max(0, min(255, int(165 * trail_alpha)))
+    if alpha <= 3:
+        return
+    trail_radius = radius * (2.0 + 0.22 * min(1.0, abs(sweep) / 90.0))
+    width = max(2, int(round(radius * 0.30)))
+    ext = int(math.ceil(trail_radius + width + 4))
+    overlay = pygame.Surface((ext * 2, ext * 2), pygame.SRCALPHA)
+    origin = ext
+    steps = 10
+    points = []
+    inner_points = []
+    inner_radius = max(1.0, trail_radius - width * 0.6)
+    for index in range(steps + 1):
+        relative = trail_start + sweep * (index / steps)
+        angle = math.radians(facing_bucket + relative)
+        cos_a = math.cos(angle)
+        sin_a = math.sin(angle)
+        points.append((origin + cos_a * trail_radius, origin + sin_a * trail_radius))
+        inner_points.append((origin + cos_a * inner_radius, origin + sin_a * inner_radius))
+    # 外层宽淡光 + 内层亮边，形成弧形挥砍拖尾
+    pygame.draw.lines(overlay, (*trail_color, max(1, alpha // 2)), False, points, width)
+    pygame.draw.lines(overlay, (*trail_color, alpha), False, inner_points, max(1, width // 2))
+    surface.blit(overlay, (int(round(cx - ext)), int(round(cy - ext))))
+
+
+def draw_character_figure(surface, job_name, color, center, radius, facing_angle=0.0, attack_progress=None):
+    """为已登记角色绘制小人；未登记角色返回 False。
+
+    attack_progress 为 None 时保持待机姿态；0.0~1.0 时播放一次普通攻击的
+    挥武器 / 后坐动作（由 Character.update 内的攻击动画计时器驱动）。
+    """
     style = _NORMALIZED_STYLES.get(job_name)
     if style is None:
         return False
@@ -964,9 +1070,27 @@ def draw_character_figure(surface, job_name, color, center, radius, facing_angle
     has_left_item = bool(offhand and offhand != "shield")
     primary_angle = bucket - 8 if has_left_item else bucket
     offhand_angle = bucket + 8 if has_left_item else bucket
-    weapon_sprite = _get_rotated_weapon(weapon, outfit, radius, skin, primary_angle)
+    attack_angle = 0.0
+    attack_kick = 0.0
+    trail = None
+    if attack_progress is not None:
+        attack_angle, attack_kick, trail_start, trail_end, trail_alpha = _attack_pose(weapon, attack_progress)
+        primary_angle += attack_angle
+        offhand_angle += attack_angle
+        if trail_alpha > 0.0:
+            trail = (trail_start, trail_end, trail_alpha)
+    primary_angle = _snap_weapon_angle(primary_angle)
+    offhand_angle = _snap_weapon_angle(offhand_angle)
     shoulder_x = cx + int(round(5.0 * unit))
     shoulder_y = cy + int(round(-0.6 * unit))
+    if attack_kick:
+        facing_rad = math.radians(bucket)
+        kick_px = attack_kick * unit
+        shoulder_x -= int(round(math.cos(facing_rad) * kick_px))
+        shoulder_y -= int(round(math.sin(facing_rad) * kick_px))
+    if trail is not None:
+        _draw_attack_trail(surface, cx, cy, radius, bucket, trail[0], trail[1], trail[2], outfit)
+    weapon_sprite = _get_rotated_weapon(weapon, outfit, radius, skin, primary_angle)
     surface.blit(weapon_sprite, weapon_sprite.get_rect(center=(shoulder_x, shoulder_y)))
 
     if offhand and offhand != "shield":

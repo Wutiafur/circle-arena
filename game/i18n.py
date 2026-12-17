@@ -25,8 +25,8 @@ TEXTS = {
     "menu.settings": {"zh": "设置", "en": "Settings"},
     "menu.weapon_drops": {"zh": "关闭定时武器掉落", "en": "Disable timed weapon drops"},
     "menu.footer": {
-        "zh": "已收录 {} 名角色 · 圆环斗场 v0.9.5.3 · Enter 进入死斗战",
-        "en": "{} characters · Circle Arena v0.9.5.3 · Enter to start",
+        "zh": "已收录 {} 名角色 · 圆环斗场 v0.9.5.4 · Enter 进入死斗战",
+        "en": "{} characters · Circle Arena v0.9.5.4 · Enter to start",
     },
     "menu.language": {"zh": "EN", "en": "中文"},
     # ===== 通用 =====

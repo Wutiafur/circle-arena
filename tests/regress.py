@@ -548,6 +548,37 @@ def check_character_figures():
           % (len(names), len(names), len(used)))
 
 
+def check_attack_swing():
+    """普通攻击挥武器：近战/远程姿态有帧差，且真实普攻会启动动画计时器。"""
+    from game.character import Character
+    import game.character_figure as figure_mod
+
+    def render(job_name, progress):
+        canvas = pygame.Surface((160, 160), pygame.SRCALPHA)
+        canvas.fill((12, 16, 22))
+        figure_mod.draw_character_figure(
+            canvas, job_name, game.JOB_DEFS[job_name]["color"], (80, 90), 15, 0,
+            attack_progress=progress,
+        )
+        return pygame.image.tostring(canvas, "RGB")
+
+    idle_knight = render("Knight", None)
+    swing_knight = render("Knight", 0.30)
+    assert idle_knight != swing_knight, "近战角色攻击帧与待机帧完全一致"
+    idle_sniper = render("Sniper", None)
+    recoil_sniper = render("Sniper", 0.20)
+    assert idle_sniper != recoil_sniper, "远程角色攻击帧与待机帧完全一致"
+
+    state = game.create_game_state(2, True)
+    attacker = Character("Knight", 99001, (100, 100))
+    target = Character("Mage", 99002, (135, 100))
+    state["characters"] = [attacker, target]
+    attacker.fire_basic_attack(target, state)
+    assert attacker.attack_anim_timer == figure_mod.ATTACK_ANIM_DURATION, \
+        "普通攻击没有启动挥武器动画计时器"
+    print("[swing] 普通攻击挥武器 OK（近战/远程帧差 + 计时器触发）")
+
+
 if __name__ == "__main__":
     check_data()
     run_simulation()
@@ -561,4 +592,5 @@ if __name__ == "__main__":
     check_pokedex_numbering()
     check_role_appearance()
     check_character_figures()
+    check_attack_swing()
     print("ALL PASS")

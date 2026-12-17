@@ -12,7 +12,7 @@ import pygame
 from game.data import *
 from game.utils import *
 from game.drawing import *
-from game.character_figure import draw_character_figure, supports_character_figure
+from game.character_figure import ATTACK_ANIM_DURATION, draw_character_figure, supports_character_figure
 from game import runtime
 
 # 149 共鸣咏者【慈光共鸣】：治疗事件广播的递归深度（共鸣产生的治疗不再触发共鸣）
@@ -322,6 +322,7 @@ class Character:
         self.wander_timer = random.uniform(0.8, 1.6)
         self.recent_move_dir = pygame.Vector2(self.wander_dir)
         self.facing_angle = 0.0
+        self.attack_anim_timer = 0.0
         self.strafe_sign = random.choice((-1, 1))
         self.strafe_timer = random.uniform(*STRAFE_SWITCH_INTERVAL)
         self.melee_gap_dash_timer = 0.0
@@ -7573,6 +7574,7 @@ class Character:
             self.mech_burst_target = None
 
     def fire_basic_attack(self, target, game_state):
+        self.attack_anim_timer = ATTACK_ANIM_DURATION
         if self.job_name == "Mech Armor":
             self.fire_mech_burst(target, game_state)
             return
@@ -7949,6 +7951,7 @@ class Character:
     def fire_equipped_weapon(self, target, game_state):
         if self.held_weapon is None:
             return
+        self.attack_anim_timer = ATTACK_ANIM_DURATION
 
         weapon_def = WEAPON_DEFS[self.held_weapon["weapon_id"]]
         if weapon_def.get("special_kind") == "spear_thrust":
@@ -9532,6 +9535,9 @@ class Character:
         if not self.alive:
             return
 
+        if self.attack_anim_timer > 0.0:
+            self.attack_anim_timer = max(0.0, self.attack_anim_timer - dt)
+
         self.heal(self.hp_regen * dt)
 
         self.spawn_fx_timer = max(0.0, self.spawn_fx_timer - dt)
@@ -9911,6 +9917,10 @@ class Character:
     def draw_shape(self, surface):
         center = pygame.Vector2(self.pos)
         draw_color = (255, 72, 72) if self.hit_flash_timer > 0 else self.get_visual_color()
+        attack_progress = None
+        if self.attack_anim_timer > 0.0:
+            attack_progress = 1.0 - self.attack_anim_timer / ATTACK_ANIM_DURATION
+            attack_progress = max(0.0, min(1.0, attack_progress))
         if draw_character_figure(
             surface,
             self.job_name,
@@ -9918,6 +9928,7 @@ class Character:
             (round(center.x), round(center.y)),
             self.radius,
             self.facing_angle,
+            attack_progress=attack_progress,
         ):
             return
         if self.is_twin_mirror():
