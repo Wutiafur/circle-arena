@@ -510,6 +510,40 @@ def check_role_appearance():
           % (len(game.ROLE_APPEARANCE), len(names)))
 
 
+def check_character_figures():
+    """全部图鉴角色都有小人造型配置，且逐角色离屏绘制不报错。"""
+    import game.character_figure as figure_mod
+
+    names = game.get_pokedex_ordered_names()
+    missing = [name for name in names if not figure_mod.supports_character_figure(name)]
+    assert not missing, "以下角色缺少小人造型: %s" % missing[:8]
+    assert len(figure_mod._NORMALIZED_STYLES) == len(names), \
+        "小人造型条目数 %d 与图鉴角色数 %d 不一致" % (len(figure_mod._NORMALIZED_STYLES), len(names))
+
+    weapon_types = set(figure_mod._WEAPON_TYPES)
+    for name in names:
+        weapon, offhand, outfit, head, extras = figure_mod._NORMALIZED_STYLES[name]
+        assert weapon in weapon_types, "%s 的主手类型未知: %s" % (name, weapon)
+        assert offhand is None or offhand == "second" or offhand == "shield" or offhand in weapon_types, \
+            "%s 的副手类型未知: %s" % (name, offhand)
+        assert outfit in figure_mod._OUTFIT_STYLES, "%s 的服装类型未知: %s" % (name, outfit)
+        assert head in figure_mod._HEAD_STYLES, "%s 的头部类型未知: %s" % (name, head)
+        unknown = set(extras) - figure_mod._EXTRAS
+        assert not unknown, "%s 的附加件未知: %s" % (name, unknown)
+
+    if pygame.display.get_surface() is None:
+        pygame.display.set_mode((120, 120))
+    canvas = pygame.Surface((120, 120))
+    for name in names:
+        canvas.fill((12, 16, 22))
+        color = game.JOB_DEFS[name]["color"]
+        drawn = figure_mod.draw_character_figure(canvas, name, color, (60, 70), 15, 0)
+        assert drawn is True, "%s 的小人绘制失败" % name
+    used = sorted({style[0] for style in figure_mod._NORMALIZED_STYLES.values()})
+    print("[figure] 小人造型 OK（%d / %d 个角色，武器 %d 类）"
+          % (len(names), len(names), len(used)))
+
+
 if __name__ == "__main__":
     check_data()
     run_simulation()
@@ -522,4 +556,5 @@ if __name__ == "__main__":
     check_twin_sword_boss_forms()
     check_pokedex_numbering()
     check_role_appearance()
+    check_character_figures()
     print("ALL PASS")

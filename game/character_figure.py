@@ -303,6 +303,12 @@ def _make_base(job_name, color, radius, style):
         neck_color = outfit_dark
     pygame.draw.rect(surface, neck_color, neck_rect, border_radius=length(1.0))
 
+    # 光环在头后：先画，再让头发/帽子/脸部盖住中间
+    if "halo" in extras:
+        halo_rect = pygame.Rect(0, 0, length(18.6), length(9.6))
+        halo_rect.center = pos(0, -12.2)
+        pygame.draw.ellipse(surface, (*_GOLD, 220), halo_rect, length(1.4))
+
     # ---- 头部 ----
     head_center = pos(0, -11.4)
     head_radius = 5.7
@@ -428,12 +434,6 @@ def _make_base(job_name, color, radius, style):
         poly([(-0.9, -9.5), (0.9, -9.5), (0.0, -8.1)], (40, 42, 50), 0)
         for offset in (-0.8, 0.0, 0.8):
             pygame.draw.line(surface, (100, 94, 82), pos(offset, -7.2), pos(offset, -6.1), length(0.6))
-
-    # 光环：在头部之后画一圈，使其像头后的光轮
-    if "halo" in extras:
-        halo_rect = pygame.Rect(0, 0, length(18.6), length(9.6))
-        halo_rect.center = pos(0, -12.2)
-        pygame.draw.ellipse(surface, (*_GOLD, 220), halo_rect, length(1.4))
 
     # ---- 头部附加件 ----
     if "horns" in extras:
@@ -874,12 +874,12 @@ def _make_weapon(weapon, color, radius, skin):
         pygame.draw.line(surface, steel_edge, pos(23.0, -0.8), pos(23.0, 3.8), length(1.6))
         pygame.draw.circle(surface, white, pos(14.0, -1.0), length(0.7))
     elif weapon == "shuriken":
-        center_star = pos(13.0, 1.0)
+        center_star = pos(8.0, 1.0)
         points = []
         for index in range(8):
             angle = math.radians(index * 45.0)
-            radius_star = 7.6 if index % 2 == 0 else 2.8
-            points.append(pos(13.0 + radius_star * math.cos(angle), 1.0 + radius_star * math.sin(angle)))
+            radius_star = 6.6 if index % 2 == 0 else 2.4
+            points.append((8.0 + radius_star * math.cos(angle), 1.0 + radius_star * math.sin(angle)))
         poly(points, steel, 0.9)
         pygame.draw.circle(surface, dark, center_star, length(1.4))
         pygame.draw.circle(surface, border, center_star, length(1.4), length(0.5))
