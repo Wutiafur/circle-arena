@@ -187,6 +187,43 @@ def check_menu_rect_consistency():
     print("[menu] 按钮矩形一致性 OK")
 
 
+def check_menu_art():
+    """主界面美术：背景/徽记可加载，中英文布局都能渲染且按钮矩形一致。"""
+    import game.ui as ui_mod
+    from game import menu_art, i18n
+
+    if pygame.display.get_surface() is None:
+        pygame.display.set_mode((880, 880))
+    background = menu_art.get_menu_background()
+    assert background is not None, "主界面背景资源缺失"
+    assert background.get_size() == (880, 880), "主界面背景尺寸不是 880x880"
+    emblem = menu_art.get_menu_emblem()
+    assert emblem is not None, "主界面徽记资源缺失"
+    masks = emblem.get_masks()
+    assert len(masks) >= 4 and masks[3] != 0, "主界面徽记缺少透明通道"
+
+    surface = pygame.Surface((880, 880))
+    title_font = ui_mod.create_ui_font(24, bold=True)
+    subtitle_font = ui_mod.create_ui_font(18)
+    button_font = ui_mod.create_ui_font(28, bold=True)
+    original_language = i18n.get_language()
+    try:
+        for language in ("zh", "en"):
+            i18n.set_language(language)
+            drawn_rects = ui_mod.draw_menu(
+                surface, title_font, subtitle_font, button_font, 20, None, True, 0,
+            )
+            assert set(drawn_rects) == set(ui_mod.get_menu_button_rects()), \
+                "主界面绘制按钮与点击区域不一致: %s" % language
+            # 悬停状态也要能正常绘制
+            ui_mod.draw_menu(
+                surface, title_font, subtitle_font, button_font, 20, "start", True, 0,
+            )
+    finally:
+        i18n.set_language(original_language)
+    print("[menu art] 主界面美术 OK（880x880 背景、256x256 徽记、中英渲染与悬停）")
+
+
 def check_loop_module_aliases():
     """静态检查：loops.py 中若使用 campaign_mod 等局部别名，必须先在其作用域内导入。"""
     import ast
@@ -619,6 +656,7 @@ if __name__ == "__main__":
     check_campaign_smoke()
     check_loop_module_aliases()
     check_menu_rect_consistency()
+    check_menu_art()
     check_constant_references()
     check_abyss_boss_phases()
     check_twin_sword_boss_forms()

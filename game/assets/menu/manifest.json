@@ -1,0 +1,26 @@
+{
+  "asset_set": "main_menu",
+  "engine": "pygame",
+  "source": "procedural vector illustration",
+  "generator": "tools/generate_menu_art.py",
+  "license": "project-original",
+  "items": {
+    "menu_background": {
+      "file": "menu_background.png",
+      "size": [
+        880,
+        880
+      ],
+      "concept": "暗夜圆环斗场：右侧虚空圆环门、地面透视法阵、星光与光束、薄雾光尘"
+    },
+    "menu_emblem": {
+      "file": "menu_emblem.png",
+      "size": [
+        256,
+        256
+      ],
+      "transparent": true,
+      "concept": "金蓝圆环星盘徽记：外金环、节点宝石、内蓝环与八芒星"
+    }
+  }
+}
