@@ -975,6 +975,172 @@ def check_cultist_rework():
     print("[cultist] 狂热者重做 OK（HP 700 / 攻击 34 / 鲜血祭祀吸取 + 血肉追击）")
 
 
+def check_elementalist_rework():
+    """元素使：每 10 秒切换三形态，普攻倍率、形态效果与切换冲击。"""
+    from game.character import Character
+    from game.engine import apply_design_hit_effects, cast_design_skill
+
+    job = "DesignRole50_elementalist"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "元素使"
+    assert data.get("category") == "输出", "元素使定位不是输出"
+    assert data.get("display_attack_type") == "远程", "元素使攻击类型不是远程"
+    assert data.get("display_attack_tag") == "远法", "元素使伤害类型不是远法"
+    assert abs(data["max_hp"] - 820.0) < 1e-6, "元素使生命不是 820"
+    assert abs(data["attack_damage"] - 34.0) < 1e-6, "元素使攻击不是 34"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "元素使攻速不是 2s/次"
+    assert abs(data["move_speed"] - 110.0) < 1e-6, "元素使移速不是 110"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6, \
+        "元素使充能未同步为每秒 10%（10 秒切换一次）"
+    description = data.get("display_skill_description", "")
+    for phrase in ("每10秒", "105%攻击力", "80%攻击力", "125%攻击力",
+                   "40%攻击力伤害", "30%概率击晕2秒", "30+20%攻击力",
+                   "40+30%攻击力", "30+50%攻击力"):
+        assert phrase in description, "元素切换描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join(value for _, value in rows)
+    assert "105%" in rows_text and "80%" in rows_text and "125%" in rows_text, \
+        "元素切换技能伤害展示未同步三形态倍率"
+
+    state = game.create_game_state(2, True)
+    caster = Character(job, 99511, (300, 300))
+    target = Character("Sniper", 99512, (400, 300))
+    for character in (caster, target):
+        character.spawn_fx_timer = 0.0
+    target.physical_resistance = 1.0
+    target.spell_resistance = 1.0
+    state["characters"] = [caster, target]
+    state["elapsed_time"] = 10.0
+    assert caster.design_element_mode in ("ice", "fire", "electric"), \
+        "元素使开局没有进入冰 / 火 / 电任一形态"
+
+    # 三形态普攻伤害倍率
+    base_damage = caster.get_current_basic_damage()
+    for mode, multiplier in (("ice", 1.05), ("fire", 0.80), ("electric", 1.25)):
+        caster.design_element_mode = mode
+        state["projectiles"].clear()
+        caster.attack_cooldown = 0.0
+        caster.fire_basic_attack(target, state)
+        assert state["projectiles"], "%s 形态普攻没有发射弹丸" % mode
+        projectile = state["projectiles"][-1]
+        assert abs(projectile.damage - base_damage * multiplier) < 1e-6, \
+            "%s 形态普攻倍率不是 %.0f%%" % (mode, multiplier * 100)
+
+    # 冰：普攻减速目标 50% 攻速 2 秒；每 4 秒获得 40 护盾
+    caster.design_element_mode = "ice"
+    target.design_freeze_debuff_timer = 0.0
+    target.design_freeze_debuff_slow = 0.0
+    base_cooldown = target.get_basic_attack_cooldown()
+    apply_design_hit_effects(caster, target, state, False)
+    assert abs(target.design_freeze_debuff_timer - 2.0) < 1e-6, \
+        "冰形态普攻没有使目标攻速 -50% 持续 2 秒"
+    assert abs(target.design_freeze_debuff_slow - 0.5) < 1e-6
+    assert target.get_basic_attack_cooldown() > base_cooldown * 1.5
+    caster.true_shield = 0.0
+    caster.design_element_ice_shield_timer = 0.0
+    caster.update_elementalist(3.9, state)
+    assert abs(caster.true_shield) < 1e-6, "冰形态护盾不应在 4 秒前获得"
+    caster.update_elementalist(0.2, state)
+    assert abs(caster.true_shield - 40.0) < 1e-6, "冰形态没有每 4 秒获得 40 护盾"
+    caster.design_element_mode = "fire"
+    caster.update_elementalist(5.0, state)
+    assert abs(caster.true_shield - 40.0) < 1e-6, "离开冰形态后仍在获得冰护盾"
+
+    # 火：普攻附加 1 层燃烧；自身火形态免疫燃烧
+    caster.design_element_mode = "fire"
+    target.clear_burn_effects()
+    apply_design_hit_effects(caster, target, state, False)
+    assert len(target.hell_burn_timers) == 1, "火形态普攻没有给予 1 层燃烧"
+    caster.clear_burn_effects()
+    caster.apply_hell_burn(2)
+    caster.apply_burn(2)
+    assert not caster.hell_burn_timers and caster.burn_stacks == 0, \
+        "火形态没有免疫燃烧"
+    caster.design_element_mode = "ice"
+    caster.apply_hell_burn(2)
+    assert len(caster.hell_burn_timers) == 2, "非火形态应能正常获得燃烧"
+    caster.elementalist_switch_mode("fire")
+    assert caster.design_element_mode == "fire" and not caster.hell_burn_timers, \
+        "切入火形态时没有清除已有燃烧"
+
+    # 电：普攻 30% 概率击晕 2 秒；受击反弹 40% 攻击力
+    caster.design_element_mode = "electric"
+    stuns = 0
+    for _ in range(200):
+        target.stun_timer = 0.0
+        apply_design_hit_effects(caster, target, state, False)
+        if target.stun_timer > 0:
+            stuns += 1
+    assert 0 < stuns < 200, "电形态普攻的 30% 击晕概率未生效"
+    target.hp = target.max_hp
+    target_hp = target.hp
+    caster.hp = caster.max_hp
+    caster.take_damage(10.0, source=target, damage_type="basic", game_state=state)
+    expected_reflect = caster.get_current_basic_damage() * 0.4
+    assert abs((target_hp - target.hp) - expected_reflect) < 1e-6, \
+        "电形态受击没有对来源造成 40% 攻击力伤害"
+
+    # 切换冲击：按新形态对最近敌人结算
+    for old_mode, new_mode, expected_status in (
+        ("fire", "ice", "slow"),
+        ("ice", "fire", "burn"),
+        ("fire", "electric", "stun"),
+    ):
+        caster.design_element_mode = old_mode
+        caster.elementalist_switch_mode(new_mode)
+        target.hp = target.max_hp
+        target.stun_timer = 0.0
+        target.slow_timer = 0.0
+        target.clear_burn_effects()
+        target_hp = target.hp
+        caster.apply_elementalist_impact(target, state)
+        attack = caster.get_current_basic_damage()
+        if new_mode == "ice":
+            expected = 30.0 + attack * 0.20
+            assert target.slow_timer > 0, "冰冲击没有减速"
+        elif new_mode == "fire":
+            expected = 40.0 + attack * 0.30
+            assert len(target.hell_burn_timers) == 2, "火冲击没有施加 2 层燃烧"
+        else:
+            expected = 30.0 + attack * 0.50
+            assert target.stun_timer > 0, "电冲击没有眩晕 0.3 秒"
+        assert abs((target_hp - target.hp) - expected) < 1e-6, \
+            "%s 切换冲击伤害不是 %s" % (new_mode, expected)
+
+    # 技能令牌：切换到一个不同元素，并按新形态冲击最近敌人
+    caster.design_element_mode = "ice"
+    target.hp = target.max_hp
+    target.stun_timer = 0.0
+    target.clear_burn_effects()
+    target_hp = target.hp
+    cast_design_skill(caster, state, "element_switch")
+    assert caster.design_element_mode != "ice", "元素切换没有切换到另一种元素"
+    assert target.hp < target_hp, "元素切换没有对最近敌人造成冲击"
+    if caster.design_element_mode == "fire":
+        assert len(target.hell_burn_timers) == 2
+    elif caster.design_element_mode == "electric":
+        assert target.stun_timer > 0
+
+    # 充能 10 秒：9.9 秒前保持形态，10 秒后切换到另一形态
+    timing_state = game.create_game_state(2, True)
+    timed = Character(job, 99513, (150, 200))
+    far_dummy = Character("Mage", 99514, (700, 700))
+    timed.spawn_fx_timer = 0.0
+    far_dummy.spawn_fx_timer = 0.0
+    timing_state["characters"] = [timed, far_dummy]
+    timing_state["elapsed_time"] = 10.0
+    timed.mp = 0.0
+    start_mode = timed.design_element_mode
+    for _ in range(594):
+        timed.update(1.0 / 60.0, timing_state)
+    assert timed.design_element_mode == start_mode, "元素切换早于 10 秒触发"
+    for _ in range(12):
+        timed.update(1.0 / 60.0, timing_state)
+    assert timed.design_element_mode != start_mode, "元素切换没有在 10 秒触发"
+    print("[elementalist] 元素使重做 OK（HP 820 / 三形态普攻 / 10 秒切换 / 元素冲击）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -1029,5 +1195,6 @@ if __name__ == "__main__":
     check_astromancer_rework()
     check_corsair_rework()
     check_cultist_rework()
+    check_elementalist_rework()
     check_boss_portraits()
     print("ALL PASS")

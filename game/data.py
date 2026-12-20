@@ -4063,6 +4063,13 @@ TOKEN_DAMAGE_ROWS = {
     "trap": [("陷阱伤害", "40（进入范围触发）")],
     "meteor_storm": [("陨石伤害", "{ASTROMANCER_METEOR_BASE_DAMAGE:g} + {ASTROMANCER_METEOR_ATTACK_RATIO:.0%} × 攻击力（半径 {ASTROMANCER_METEOR_RADIUS:g}）")],
     "cannon_support": [("每枚炮弹伤害", "{CANNON_SUPPORT_BASE_DAMAGE:g} + {CANNON_SUPPORT_ATTACK_RATIO:.0%} × 攻击力"), ("炮弹数量", "横向 12 发 + 竖向 12 发")],
+    "element_switch": [
+        ("切换间隔", "每 10 秒随机切换冰 / 火 / 电"),
+        ("冰形态普攻", "105% 攻击力；每 4 秒获得 40 护盾；命中使目标攻速 -50%，2 秒"),
+        ("火形态普攻", "80% 攻击力；自身免疫燃烧；命中附加 1 层燃烧"),
+        ("电形态普攻", "125% 攻击力；30% 概率击晕 2 秒；受击反弹 40% 攻击力"),
+        ("切换冲击", "冰 30+20% 攻击力法伤+减速 / 火 40+30% 攻击力法伤+2 层燃烧 / 电 30+50% 攻击力法伤+击退+0.3 秒眩晕"),
+    ],
     "black_hole": [("黑洞持续伤害", "每跳 15")],
     "aurora_wall": [("极光墙伤害", "60")],
     # ---- 第九批（apply_aoe_damage 范围伤害）----
@@ -4077,7 +4084,6 @@ AUTO_TOKEN_DAMAGE = {
     "blood_slash": 8,
     "chain_net": 15,
     "dice_roll": 15,
-    "element_switch": 35,
     "frost_burst": 20,
     "glacier_shock": 25,
     "phantom_lancer_throw": 30,
@@ -6079,6 +6085,32 @@ CANNON_SUPPORT_OUTSIDE_MARGIN = 18.0
 CANNON_SUPPORT_LANE_MARGIN = 26.0
 CANNON_SUPPORT_COLOR = (232, 190, 112)
 CANNON_SUPPORT_VISUAL_RADIUS = 7.0
+# 50 元素使【元素切换】
+ELEMENTALIST_JOB_NAME = "DesignRole50_elementalist"
+ELEMENTALIST_SWITCH_INTERVAL = 10.0
+ELEMENTALIST_MODE_IDS = ("ice", "fire", "electric")
+ELEMENTALIST_BASIC_DAMAGE_MULT = {"ice": 1.05, "fire": 0.80, "electric": 1.25}
+ELEMENTALIST_ICE_SHIELD_INTERVAL = 4.0
+ELEMENTALIST_ICE_SHIELD_AMOUNT = 40.0
+ELEMENTALIST_ICE_AS_SLOW = 0.50
+ELEMENTALIST_ICE_AS_SLOW_DURATION = 2.0
+ELEMENTALIST_ELECTRIC_STUN_CHANCE = 0.30
+ELEMENTALIST_ELECTRIC_STUN_DURATION = 2.0
+ELEMENTALIST_ELECTRIC_REFLECT_RATIO = 0.40
+ELEMENTALIST_SWITCH_ICE_BASE = 30.0
+ELEMENTALIST_SWITCH_ICE_RATIO = 0.20
+ELEMENTALIST_SWITCH_ICE_SLOW = 0.50
+ELEMENTALIST_SWITCH_ICE_SLOW_DURATION = 2.0
+ELEMENTALIST_SWITCH_FIRE_BASE = 40.0
+ELEMENTALIST_SWITCH_FIRE_RATIO = 0.30
+ELEMENTALIST_SWITCH_FIRE_BURN_STACKS = 2
+ELEMENTALIST_SWITCH_ELECTRIC_BASE = 30.0
+ELEMENTALIST_SWITCH_ELECTRIC_RATIO = 0.50
+ELEMENTALIST_SWITCH_ELECTRIC_KNOCKBACK = 35.0
+ELEMENTALIST_SWITCH_ELECTRIC_STUN = 0.3
+ELEMENTALIST_ICE_COLOR = (160, 220, 255)
+ELEMENTALIST_FIRE_COLOR = (246, 128, 72)
+ELEMENTALIST_ELECTRIC_COLOR = (176, 220, 255)
 # 49 狂热者【鲜血祭祀】
 CULTIST_JOB_NAME = "DesignRole49_cultist"
 CULTIST_BLOOD_RITUAL_RADIUS = 100.0

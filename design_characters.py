@@ -215,7 +215,7 @@ ROLE_CONFIG_OVERRIDES = {
     47: {"skill_token": "fortress", "mp_mode": "damage_taken_scaled", "mp_rate": 1.2, "radius_scale": 1.16},
    48: {"skill_token": "cannon_support", "shotgun_pellets": 12, "shotgun_damage": 18.0, "shotgun_spread": 40.0, "shotgun_range": 180.0, "mp_mode": "timed_random", "mp_rate": 0.0, "mp_interval": 3.0, "mp_random_range": (5.0, 25.0)},
     49: {"skill_token": "blood_ritual", "mp_mode": "passive", "mp_rate": 16.0},
-    50: {"skill_token": "element_switch", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 12.0},
+   50: {"skill_token": "element_switch", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 10.0},
     51: {"skill_token": "mimic", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 33.0},
     52: {"skill_token": "grave_swamp", "mp_mode": "death_count", "mp_rate": 40.0, "radius_scale": 1.12},
     53: {"skill_token": "eagle_eye", "mp_mode": "stationary", "mp_rate": 25.0, "attack_range": 420.0},

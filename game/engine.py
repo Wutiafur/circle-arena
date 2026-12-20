@@ -3487,29 +3487,18 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
         call_target_method(target, "apply_slow", 0.2, 1.0)
     if role_num == 69 and random.random() < 0.2:
         call_target_method(target, "apply_stun", 0.3)
-    if attacker.design_element_mode == "ice":
-        call_target_method(target, "apply_slow", 0.5, 2.0)
-    elif attacker.design_element_mode == "fire":
-        target.mage_burn_timer = max(getattr(target, "mage_burn_timer", 0.0), 2.5)
-    elif attacker.design_element_mode == "electric":
-        call_target_method(target, "apply_knockback", target.pos - attacker.pos, 30.0)
     if role_num == 50 and attacker.design_element_mode:
         elem = attacker.design_element_mode
-        prev = getattr(target, "design_last_element", None)
-        if prev == elem:
-            target.design_element_stacks = min(ELEMENTALIST_RESONANCE_MAX, getattr(target, "design_element_stacks", 0) + 1)
-        else:
-            target.design_element_stacks = 1
-        target.design_last_element = elem
-        if target.design_element_stacks >= ELEMENTALIST_RESONANCE_MAX:
-            target.design_element_stacks = 0
-            if elem == "ice":
-                call_target_method(target, "apply_freeze", 1.0)
-            elif elem == "fire":
-                target.take_damage(22.0, source=attacker, damage_type="design_spell_elemental_ignite", game_state=game_state)
-                target.mage_burn_timer = max(getattr(target, "mage_burn_timer", 0.0), 3.0)
-            else:
-                call_target_method(target, "apply_stun", 0.8)
+        if elem == "ice":
+            call_target_method(
+                target, "apply_attack_speed_slow",
+                ELEMENTALIST_ICE_AS_SLOW, ELEMENTALIST_ICE_AS_SLOW_DURATION,
+            )
+        elif elem == "fire":
+            call_target_method(target, "apply_hell_burn", 1, HELLBRINGER_BURN_DURATION, attacker)
+        elif elem == "electric":
+            if random.random() < ELEMENTALIST_ELECTRIC_STUN_CHANCE:
+                call_target_method(target, "apply_stun", ELEMENTALIST_ELECTRIC_STUN_DURATION)
     if role_num == 71 and is_melee:
         spawn_design_projectile(attacker, game_state, target.pos - attacker.pos, 3.0, "design_spell_spellblade_orb", (214, 168, 255), speed=280.0, max_range=160.0)
     # 近战命中火花（克制档）：重击大粒少 / 轻灵细粒多，统一在命中入口接入
@@ -3603,6 +3592,8 @@ def fire_design_basic_attack(attacker, target, game_state):
         return
     repeats = max(1, int(attacker.config.get("attack_repeat", 1)))
     damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target)
+    if role_num == 50:
+        damage *= attacker.get_elementalist_basic_damage_multiplier()
     if role_num == 134 or role_num == 135 or role_num == 147:
         # 134/135/147 治疗型：没有可治疗的友方时对敌人只造成衰减普攻伤害
         damage *= RAINMENDER_ENEMY_DAMAGE_RATIO if role_num != 147 else HYMN_ENEMY_DAMAGE_RATIO
@@ -4460,8 +4451,6 @@ def fire_design_basic_attack(attacker, target, game_state):
                     attacker.get_design_damage_type("basic"),
                     max_range=1200.0 if role_num == 53 and attacker.design_sentinel_lock else attacker.get_current_attack_range(),
                     pierce=role_num == 59,
-                    slow_amount=0.5 if attacker.design_element_mode == "ice" else 0.0,
-                    slow_duration=2.0 if attacker.design_element_mode == "ice" else 0.0,
                     on_hit=(lambda proj, tgt, dealt, hgs: apply_design_hit_effects(attacker, tgt, hgs, False)) if role_num in {104, 106, 108} else None,
                 )
         attacker.design_sentinel_lock = False
@@ -5509,20 +5498,10 @@ def cast_design_skill(caster, game_state, token=None):
             if (enemy.pos - caster.pos).length() <= 60.0 + enemy.radius:
                 enemy.take_damage(25.0, source=caster, damage_type="design_spell_soul_purge", game_state=game_state)
     elif token == "element_switch":
-        current_mode = caster.design_element_mode
+        caster.elementalist_switch_mode()
         impact_target = select_nearest_enemy(caster, game_state["characters"])
-        if impact_target is not None and current_mode is not None:
-            if current_mode == "ice":
-                impact_target.take_damage(35.0, source=caster, damage_type="design_spell_elemental_ice_burst", game_state=game_state)
-                impact_target.apply_slow(0.5, 2.0)
-            elif current_mode == "fire":
-                impact_target.take_damage(45.0, source=caster, damage_type="design_spell_elemental_fire_burst", game_state=game_state)
-                impact_target.mage_burn_timer = max(getattr(impact_target, "mage_burn_timer", 0.0), 2.5)
-            else:
-                impact_target.take_damage(30.0, source=caster, damage_type="design_spell_elemental_bolt_burst", game_state=game_state)
-                impact_target.apply_knockback(impact_target.pos - caster.pos, 35.0)
-                impact_target.apply_stun(0.3)
-        caster.design_element_mode = random.choice(("ice", "fire", "electric"))
+        if impact_target is not None:
+            caster.apply_elementalist_impact(impact_target, game_state)
     elif token == "mimic":
         copied = game_state.get("last_design_skill_token")
         if copied and copied != "mimic":

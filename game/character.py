@@ -534,6 +534,7 @@ class Character:
         self.design_shadow_idle = 0.0
         self.design_crit_multiplier = 1.0
         self.design_element_mode = None
+        self.design_element_ice_shield_timer = 0.0
         self.design_sentinel_lock = False
         self.design_can_gain_mp = True
         self.design_recent_attack_target = None
@@ -943,6 +944,8 @@ class Character:
             self.design_blood_essence_max = self.max_hp * BLOOD_ESSENCE_CAP_RATIO
         if self.is_twin_mirror():
             self.init_twin_mirror_state()
+        if self.is_elementalist() and self.design_element_mode is None:
+            self.design_element_mode = random.choice(ELEMENTALIST_MODE_IDS)
         self.update_rect()
 
     def update_rect(self):
@@ -2023,6 +2026,8 @@ class Character:
         duration = max(0.0, float(duration))
         if duration <= 0:
             return
+        if self.is_burn_immune():
+            return
         # 163 三相咒士【三相免疫】：免疫灼烧
         if self.is_triad_hexer():
             return
@@ -2317,6 +2322,8 @@ class Character:
         self.prelate_elder_mark += self.prelate_resentment // PRELATE_ELDER_PER
 
     def apply_burn(self, stacks):
+        if self.is_burn_immune():
+            return
         self.burn_stacks += max(0, stacks)
 
     def unwrap_packaging(self, game_state):
@@ -2641,6 +2648,114 @@ class Character:
                 text="+%d" % round(healed), color=CULTIST_FLESH_HEAL_COLOR,
             )
         return dealt, healed
+
+    def is_elementalist(self):
+        return self.job_name == ELEMENTALIST_JOB_NAME
+
+    def is_burn_immune(self):
+        """50 元素使：火形态期间免疫燃烧。"""
+        return self.is_elementalist() and self.design_element_mode == "fire"
+
+    def get_elementalist_basic_damage_multiplier(self):
+        if not self.is_elementalist():
+            return 1.0
+        return float(ELEMENTALIST_BASIC_DAMAGE_MULT.get(self.design_element_mode, 1.0))
+
+    def clear_burn_effects(self):
+        """清除燃烧相关状态（火形态免疫时使用）。"""
+        self.hell_burn_timers = []
+        self.hell_burn_source = None
+        self.burn_stacks = 0
+        self.burn_tick_timer = 0.0
+        self.burn_decay_timer = 0.0
+        self.mage_burn_timer = 0.0
+
+    def apply_attack_speed_slow(self, amount, duration):
+        """施加可刷新的攻速减速；与结冰的攻速部分共用同一乘区。"""
+        if not self.alive or duration <= 0:
+            return
+        amount = max(0.0, min(0.95, float(amount)))
+        current = self.design_freeze_debuff_slow if self.design_freeze_debuff_timer > 0 else 0.0
+        self.design_freeze_debuff_slow = max(current, amount)
+        self.design_freeze_debuff_timer = max(self.design_freeze_debuff_timer, float(duration))
+
+    def elementalist_switch_mode(self, forced_mode=None):
+        """随机切换到另一个元素；可选 forced_mode 供测试 / 调试强制指定。"""
+        current = self.design_element_mode
+        if forced_mode in ELEMENTALIST_MODE_IDS and forced_mode != current:
+            new_mode = forced_mode
+        else:
+            choices = [mode for mode in ELEMENTALIST_MODE_IDS if mode != current]
+            new_mode = random.choice(choices or list(ELEMENTALIST_MODE_IDS))
+        self.design_element_mode = new_mode
+        if new_mode == "fire":
+            self.clear_burn_effects()
+        return new_mode
+
+    def apply_elementalist_impact(self, target, game_state=None):
+        """元素切换时对最近敌人的对应元素冲击（按切换后的新形态结算）。"""
+        if target is None or not getattr(target, "alive", False):
+            return
+        mode = self.design_element_mode
+        attack = self.get_current_basic_damage()
+        if mode == "ice":
+            target.take_damage(
+                ELEMENTALIST_SWITCH_ICE_BASE + attack * ELEMENTALIST_SWITCH_ICE_RATIO,
+                source=self, damage_type="design_spell_elementalist_ice_burst",
+                game_state=game_state,
+            )
+            call_target_method(
+                target, "apply_slow",
+                ELEMENTALIST_SWITCH_ICE_SLOW, ELEMENTALIST_SWITCH_ICE_SLOW_DURATION,
+            )
+            color = ELEMENTALIST_ICE_COLOR
+        elif mode == "fire":
+            target.take_damage(
+                ELEMENTALIST_SWITCH_FIRE_BASE + attack * ELEMENTALIST_SWITCH_FIRE_RATIO,
+                source=self, damage_type="design_spell_elementalist_fire_burst",
+                game_state=game_state,
+            )
+            call_target_method(
+                target, "apply_hell_burn",
+                ELEMENTALIST_SWITCH_FIRE_BURN_STACKS, HELLBRINGER_BURN_DURATION, self,
+            )
+            color = ELEMENTALIST_FIRE_COLOR
+        else:
+            target.take_damage(
+                ELEMENTALIST_SWITCH_ELECTRIC_BASE + attack * ELEMENTALIST_SWITCH_ELECTRIC_RATIO,
+                source=self, damage_type="design_spell_elementalist_bolt_burst",
+                game_state=game_state,
+            )
+            knock = target.pos - self.pos
+            if knock.length_squared() <= 1e-6:
+                knock = pygame.Vector2(1.0, 0.0)
+            call_target_method(
+                target, "apply_knockback",
+                knock, ELEMENTALIST_SWITCH_ELECTRIC_KNOCKBACK,
+            )
+            call_target_method(target, "apply_stun", ELEMENTALIST_SWITCH_ELECTRIC_STUN)
+            color = ELEMENTALIST_ELECTRIC_COLOR
+        if game_state is not None:
+            spawn_attack_impact(
+                game_state, target.pos, color, radius=18, thickness=3, burst_count=10,
+            )
+
+    def update_elementalist(self, dt, game_state=None):
+        """50 元素使：冰形态每 4 秒获得 40 护盾。"""
+        if not self.is_elementalist():
+            return
+        if self.design_element_mode != "ice":
+            self.design_element_ice_shield_timer = 0.0
+            return
+        self.design_element_ice_shield_timer += dt
+        while self.design_element_ice_shield_timer >= ELEMENTALIST_ICE_SHIELD_INTERVAL:
+            self.design_element_ice_shield_timer -= ELEMENTALIST_ICE_SHIELD_INTERVAL
+            self.add_true_shield(ELEMENTALIST_ICE_SHIELD_AMOUNT)
+            if game_state is not None:
+                spawn_attack_impact(
+                    game_state, self.pos, ELEMENTALIST_ICE_COLOR,
+                    radius=14, thickness=2, burst_count=6,
+                )
 
     def begin_riftblade(self, game_state, candidates=None):
         """145 断界剑豪【十方断界】：排定瞬斩名单（优先刃痕层数最多者，其次最近）。"""
@@ -6506,6 +6621,28 @@ class Character:
             if game_state is not None:
                 cast_design_skill(self, game_state, "powder_blast")
             return 0.0
+        # 50 元素使【电形态】：每次受到攻击对攻击来源造成 40% 攻击力伤害。
+        # 放在护盾吸收前：即使本次伤害被护盾完全吸收，被攻击这一事实仍会触发反击。
+        if (
+            damage > 0
+            and self.is_elementalist()
+            and self.design_element_mode == "electric"
+            and source_character is not None
+            and source_character is not self
+            and source_character.owner_id != self.owner_id
+            and source_character.alive
+        ):
+            dt_str = str(damage_type)
+            if not any(
+                token in dt_str
+                for token in ("elementalist_shock", "burn", "poison", "bleed", "tick", "thorn")
+            ):
+                shock_damage = self.get_current_basic_damage() * ELEMENTALIST_ELECTRIC_REFLECT_RATIO
+                source_character.take_damage(
+                    shock_damage, source=self,
+                    damage_type="design_spell_elementalist_shock",
+                    game_state=game_state,
+                )
         if self.bloodwraith_shield_hp > 0:
             absorbed = min(self.bloodwraith_shield_hp, damage)
             self.bloodwraith_shield_hp -= absorbed
@@ -8971,7 +9108,11 @@ class Character:
         if self.envy_blessing_timer > 0:
             self.envy_blessing_timer = max(0.0, self.envy_blessing_timer - dt)
         # 燃烧：每2秒造成层数×2伤害，每5秒衰减1层
-        if self.burn_stacks > 0:
+        if self.is_burn_immune():
+            self.burn_stacks = 0
+            self.burn_tick_timer = 0.0
+            self.burn_decay_timer = 0.0
+        elif self.burn_stacks > 0:
             self.burn_tick_timer += dt
             while self.burn_tick_timer >= PRELATE_BURN_TICK_INTERVAL:
                 self.burn_tick_timer -= PRELATE_BURN_TICK_INTERVAL
@@ -9143,7 +9284,11 @@ class Character:
             self.poison_decay_accumulator = 0.0
         if self.toxicologist_corrosion_stacks > 0:
             self.toxicologist_corrosion_timer = max(self.toxicologist_corrosion_timer, TOXICOLOGIST_CORROSION_DURATION)
-        if self.hell_burn_timers:
+        if self.is_burn_immune():
+            if self.hell_burn_timers:
+                self.hell_burn_timers = []
+                self.hell_burn_source = None
+        elif self.hell_burn_timers:
             updated = []
             for timer in self.hell_burn_timers:
                 timer -= dt
@@ -9236,6 +9381,8 @@ class Character:
                         game_state=game_state,
                     )
 
+        if self.is_burn_immune():
+            self.mage_burn_timer = 0.0
         if self.mage_burn_timer > 0:
             self.mage_burn_timer = max(0.0, self.mage_burn_timer - dt)
             burn_rate = self.max_hp * MAGE_SELF_DOT_PORTION / MAGE_SELF_DOT_DURATION
@@ -9614,6 +9761,7 @@ class Character:
         self.update_verdict(dt, game_state)
         self.update_rites(dt, game_state)
         self.update_star_mark(dt, game_state)
+        self.update_elementalist(dt, game_state)
         self.update_rift_mark(dt, game_state)
         self.update_riftblade(dt, game_state)
         self.update_oath(dt, game_state)
