@@ -1141,6 +1141,162 @@ def check_elementalist_rework():
     print("[elementalist] 元素使重做 OK（HP 820 / 三形态普攻 / 10 秒切换 / 元素冲击）")
 
 
+def check_gravekeeper_rework():
+    """守墓人：安息领域、强化普攻、墓碑、阴土与怨魂。"""
+    from game.character import Character
+
+    job = "DesignRole52_gravekeeper"
+    data = game.get_pokedex_data(job)
+    assert data.get("display_name") == "守墓人"
+    assert data.get("category") == "坦克", "守墓人定位不是坦克"
+    assert data.get("display_attack_type") == "近战", "守墓人攻击类型不是近战"
+    assert data.get("display_attack_tag") == "近物", "守墓人伤害类型不是近物"
+    assert abs(data["max_hp"] - 2000.0) < 1e-6, "守墓人生命不是 2000"
+    assert abs(data["attack_damage"] - 50.0) < 1e-6, "守墓人攻击不是 50"
+    assert abs(data["attack_interval"] - 4.0) < 1e-6, "守墓人攻速不是 4s/次"
+    assert abs(data["move_speed"] - 85.0) < 1e-6, "守墓人移速不是 85"
+    description = data.get("display_skill_description", "")
+    for phrase in ("最近墓碑(200范围内)", "半径160", "持续5秒", "下3次普攻",
+                   "30+150%攻击力", "移速降低50%", "提升至60%", "半径+20",
+                   "持续时间+1秒", "按消耗层数生成怨魂", "300距离范围内",
+                   "200距离每有1块墓碑", "法术伤害-2%"):
+        assert phrase in description, "安息领域描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join(value for _, value in rows)
+    assert "160" in rows_text and "150%" in rows_text and "2%" in rows_text, \
+        "安息领域技能伤害展示未同步新数值"
+
+    state = game.create_game_state(2, True)
+    caster = Character(job, 99521, (300, 300))
+    enemy = Character("Sniper", 99522, (360, 300))
+    for character in (caster, enemy):
+        character.spawn_fx_timer = 0.0
+    state["characters"] = [caster, enemy]
+    state["elapsed_time"] = 10.0
+
+    # 无墓碑时在脚下展开；基础半径 160 / 持续 5 秒 / 下 3 次普攻强化
+    caster.use_gravekeeper_skill(state)
+    field = caster.get_gravekeeper_active_field(state)
+    assert field is not None, "安息领域没有展开"
+    assert field.pos == caster.pos, "无墓碑时领域没有在自身脚下展开"
+    assert abs(field.radius - 160.0) < 1e-6, "安息领域基础半径不是 160"
+    assert abs(field.lifetime - 5.0) < 1e-6, "安息领域基础持续时间不是 5 秒"
+    assert caster.gravekeeper_empowered_hits == 3, "安息领域没有强化下 3 次普攻"
+
+    enemy_hp = enemy.hp
+    field.update(0.1, state)
+    assert abs(enemy.slow_factor - 0.50) < 1e-6, "无墓碑时领域减速不是 50%"
+    assert abs(enemy.hp - enemy_hp) < 1e-6, "安息领域不应再造成旧版的持续伤害"
+
+    # 领域内角色死亡：获得阴土，半径 +20 / 持续 +1；死后生成墓碑并提升减速
+    fallen = Character("Sniper", 99523, (360, 300))
+    fallen.alive = False
+    caster.on_character_death(fallen, state)
+    assert int(field.data.get("grave_stacks", 0)) == 1, "领域内死亡没有获得 1 层阴土"
+    assert abs(field.radius - 180.0) < 1e-6, "每层阴土没有使半径 +20"
+    markers = caster.get_gravekeeper_effects(state, "grave_marker")
+    assert len(markers) == 1 and (markers[0].pos - fallen.pos).length() < 1e-6, \
+        "守墓人 300 距离内角色死亡没有在原地生成墓碑"
+    field.update(0.1, state)
+    assert abs(enemy.slow_factor - 0.60) < 1e-6, "领域内有墓碑时减速没有提升至 60%"
+    for index, pos in enumerate(((330, 260), (300, 270), (270, 300))):
+        extra = Character("Sniper", 99524 + index, pos)
+        extra.alive = False
+        caster.on_character_death(extra, state)
+    assert int(field.data.get("grave_stacks", 0)) == 3, "领域内死亡阴土层数没有封顶 3"
+    assert abs(field.radius - 220.0) < 1e-6, "3 层阴土后半径不是 220"
+    assert abs(field.lifetime - 8.0) < 1e-6, "3 层阴土后持续时间不是 8 秒"
+    marker_count = len(caster.get_gravekeeper_effects(state, "grave_marker"))
+    far = Character("Sniper", 99530, (700, 300))
+    far.alive = False
+    caster.on_character_death(far, state)
+    assert int(field.data.get("grave_stacks", 0)) == 3, "领域外死亡不应获得阴土"
+    assert len(caster.get_gravekeeper_effects(state, "grave_marker")) == marker_count, \
+        "300 距离外角色死亡不应生成墓碑"
+
+    # 强化普攻：下 3 次为 30+150% 攻击力，第 4 次恢复普通 50 攻击
+    enemy.physical_resistance = 1.0
+    enemy.spell_resistance = 1.0
+    enemy.pos = pygame.Vector2(caster.pos) + pygame.Vector2(30, 0)
+    enemy.hp = enemy.max_hp
+    for expected in (105.0, 105.0, 105.0, 50.0):
+        hp_before = enemy.hp
+        caster.fire_basic_attack(enemy, state)
+        assert abs((hp_before - enemy.hp) - expected) < 1e-6, \
+            "强化普攻伤害不是 30+150% 攻击力（期望 %s）" % expected
+    assert caster.gravekeeper_empowered_hits == 0, "强化普攻次数没有消耗完"
+
+    # 再次施放：结算旧领域，按阴土层数生成 3 个怨魂，并展开新的领域
+    wraith_before = sum(
+        1 for effect in state["design_effects"] if effect.effect_type == "grave_wraith"
+    )
+    caster.use_gravekeeper_skill(state)
+    wraith_after = sum(
+        1 for effect in state["design_effects"] if effect.effect_type == "grave_wraith"
+    )
+    assert wraith_after - wraith_before == 3, "再次施放时没有按 3 层阴土生成 3 个怨魂"
+    new_field = caster.get_gravekeeper_active_field(state)
+    assert new_field is not None and abs(new_field.radius - 160.0) < 1e-6, \
+        "再次施放没有展开新的安息领域"
+    assert int(new_field.data.get("grave_stacks", 0)) == 0
+    assert caster.gravekeeper_empowered_hits == 3, "再次施放没有刷新强化普攻次数"
+    wraith_before = sum(
+        1 for effect in state["design_effects"] if effect.effect_type == "grave_wraith"
+    )
+    caster.use_gravekeeper_skill(state)
+    wraith_after = sum(
+        1 for effect in state["design_effects"] if effect.effect_type == "grave_wraith"
+    )
+    assert wraith_after == wraith_before, "0 层阴土不应生成怨魂"
+
+    # 墓碑生成距离 300；200 距离内每块使自身受到法术伤害 -2%
+    state2 = game.create_game_state(2, True)
+    caster2 = Character(job, 99531, (300, 300))
+    caster2.spawn_fx_timer = 0.0
+    state2["characters"] = [caster2]
+    state2["elapsed_time"] = 10.0
+    for index, distance in enumerate((100, 250, 400)):
+        fallen = Character("Sniper", 99532 + index, (300 + distance, 300))
+        fallen.alive = False
+        caster2.on_character_death(fallen, state2)
+    markers = caster2.get_gravekeeper_effects(state2, "grave_marker")
+    assert len(markers) == 2, "守墓人墓碑生成距离不是 300"
+    caster2.physical_resistance = 1.0
+    caster2.spell_resistance = 1.0
+    caster2.true_shield = 0.0
+    caster2.hp = caster2.max_hp
+    hp_before = caster2.hp
+    caster2.take_damage(100.0, damage_type="design_spell_test", game_state=state2)
+    assert abs((hp_before - caster2.hp) - 98.0) < 1e-6, \
+        "200 距离内 1 块墓碑没有使法术伤害 -2%"
+    hp_before = caster2.hp
+    caster2.take_damage(100.0, damage_type="design_physical_test", game_state=state2)
+    assert abs((hp_before - caster2.hp) - 100.0) < 1e-6, \
+        "墓碑法术减伤错误地影响了物理伤害"
+
+    # 最近墓碑在 200 范围内：领域落在墓碑上；超过 200 则回到自身脚下
+    nearest_marker = min(markers, key=lambda effect: (effect.pos - caster2.pos).length_squared())
+    caster2.use_gravekeeper_skill(state2)
+    field2 = caster2.get_gravekeeper_active_field(state2)
+    assert field2 is not None and (field2.pos - nearest_marker.pos).length() < 1e-6, \
+        "安息领域没有选 200 范围内最近的墓碑作为落点"
+
+    state3 = game.create_game_state(2, True)
+    caster3 = Character(job, 99541, (300, 300))
+    caster3.spawn_fx_timer = 0.0
+    state3["characters"] = [caster3]
+    state3["elapsed_time"] = 10.0
+    far_marker_fallen = Character("Sniper", 99542, (550, 300))
+    far_marker_fallen.alive = False
+    caster3.on_character_death(far_marker_fallen, state3)
+    assert len(caster3.get_gravekeeper_effects(state3, "grave_marker")) == 1
+    caster3.use_gravekeeper_skill(state3)
+    field3 = caster3.get_gravekeeper_active_field(state3)
+    assert field3 is not None and field3.pos == caster3.pos, \
+        "墓碑超过 200 距离时领域没有回到自身脚下"
+    print("[gravekeeper] 守墓人重做 OK（HP 2000 / 安息领域 / 强化普攻 / 墓碑 / 怨魂）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -1196,5 +1352,6 @@ if __name__ == "__main__":
     check_corsair_rework()
     check_cultist_rework()
     check_elementalist_rework()
+    check_gravekeeper_rework()
     check_boss_portraits()
     print("ALL PASS")

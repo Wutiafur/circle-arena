@@ -2310,52 +2310,11 @@ class DesignEffect:
                 lambda target: (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0),
                 lambda target: target.apply_slow(slow_amount, 0.25) if hasattr(target, "apply_slow") else None,
             )
-            erosion_accum = self.data.get("erosion_accum", 0.0) + dt
-            if erosion_accum >= GRAVEKEEPER_FIELD_TICK_INTERVAL:
-                self.data["erosion_accum"] = 0.0
-                stacks = int(self.data.get("grave_stacks", 0))
-                tick_dps = GRAVEKEEPER_FIELD_BASE_DPS + stacks * GRAVEKEEPER_FIELD_STACK_DPS
-                if marker_present:
-                    tick_dps *= GRAVEKEEPER_FIELD_MARKER_DPS_MULTIPLIER
-                self.affect_targets(
-                    game_state,
-                    lambda target: (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0),
-                    lambda target: target.take_damage(
-                        tick_dps * GRAVEKEEPER_FIELD_TICK_INTERVAL,
-                        source=self.owner,
-                        damage_type="design_spell_grave_erosion",
-                        game_state=game_state,
-                    ),
-                )
-            else:
-                self.data["erosion_accum"] = erosion_accum
             if self.data.get("grave_detonate", False) or self.lifetime <= 0:
                 if self.owner is not None and hasattr(self.owner, "resolve_gravekeeper_field"):
                     self.owner.resolve_gravekeeper_field(self, game_state)
                 else:
                     self.alive = False
-        elif self.effect_type == "grave_marker":
-            drain_timer = self.data.get("drain_timer", 0.0) + dt
-            if drain_timer >= GRAVEKEEPER_MARKER_DRAIN_INTERVAL:
-                self.data["drain_timer"] = 0.0
-                nearest = None
-                nearest_distance = None
-                for candidate in get_targetables(game_state):
-                    if not candidate.alive or candidate.owner_id == self.owner_id:
-                        continue
-                    distance = (candidate.pos - self.pos).length()
-                    if nearest is None or distance < nearest_distance:
-                        nearest = candidate
-                        nearest_distance = distance
-                if nearest is not None:
-                    nearest.take_damage(
-                        GRAVEKEEPER_MARKER_DRAIN_DAMAGE,
-                        source=self.owner,
-                        damage_type="design_spell_grave_drain",
-                        game_state=game_state,
-                    )
-            else:
-                self.data["drain_timer"] = drain_timer
         elif self.effect_type == "grave_wraith":
             max_hits = int(self.data.get("max_hits", 1))
             target = None
@@ -2387,16 +2346,6 @@ class DesignEffect:
                         )
                         if hasattr(target, "apply_slow"):
                             target.apply_slow(self.data.get("slow", GRAVEKEEPER_WRAITH_SLOW), self.data.get("slow_duration", GRAVEKEEPER_WRAITH_SLOW_DURATION))
-                        field_px = self.data.get("field_px")
-                        if field_px is not None:
-                            field_center = pygame.Vector2(float(field_px), float(self.data.get("field_py", 0.0)))
-                            if (target.pos - field_center).length() <= float(self.data.get("field_r", 0.0)) + getattr(target, "radius", 0):
-                                target.take_damage(
-                                    GRAVEKEEPER_WRAITH_FIELD_BONUS,
-                                    source=self.owner,
-                                    damage_type="true_grave_wraith",
-                                    game_state=game_state,
-                                )
                         hits_done += 1
                         self.data["hits_done"] = hits_done
                         self.hit_counts[target_id] = GRAVEKEEPER_GUARD_HIT_COOLDOWN if max_hits > 1 else 0.0
@@ -2804,10 +2753,6 @@ class DesignEffect:
             pygame.draw.rect(overlay, (*GRAVEKEEPER_MARKER_COLOR, alpha), top, border_radius=2)
             pygame.draw.line(overlay, (126, 126, 132, min(255, alpha + 20)), (body.left + 3, body.centery - 2), (body.right - 4, body.centery + 4), 1)
             pygame.draw.line(overlay, (74, 74, 78, min(255, alpha + 20)), (body.left + 4, body.top + 5), (body.right - 3, body.bottom - 6), 1)
-            drain_progress = float(self.data.get("drain_timer", 0.0)) / GRAVEKEEPER_MARKER_DRAIN_INTERVAL
-            if self.data.get("drain_timer", 0.0) > 0 or drain_progress > 0:
-                pulse_alpha = int(30 + 26 * math.sin(self.timer * 7.0))
-                pygame.draw.circle(overlay, (150, 214, 170, pulse_alpha), center, round(self.radius * (1.55 + 0.25 * drain_progress)), 2)
         elif self.effect_type == "grave_wraith":
             is_guard = int(self.data.get("max_hits", 1)) > 1
             alpha = 90 + max(0, int(90 * clamp(self.lifetime / max(0.1, self.data.get("lifetime", 1.0)), 0.0, 1.0)))
@@ -3401,20 +3346,6 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
         call_target_method(target, "add_poison_progress", 1.0)
     if role_num == 62 and random.random() < 0.1:
         call_target_method(target, "apply_cold", 1)
-    if role_num == 52:
-        current_rot = getattr(target, "gravekeeper_rot_stacks", 0)
-        if current_rot >= GRAVEKEEPER_ROT_MAX:
-            target.take_damage(
-                GRAVEKEEPER_ROT_BONUS_DAMAGE,
-                source=attacker,
-                damage_type="true_gravekeeper_rot",
-                game_state=game_state,
-            )
-            target.gravekeeper_rot_stacks = 0
-            target.gravekeeper_rot_timer = 0.0
-        else:
-            target.gravekeeper_rot_stacks = current_rot + 1
-            target.gravekeeper_rot_timer = GRAVEKEEPER_ROT_DURATION
     if role_num == 64 and random.random() < 0.01:
         call_target_method(target, "apply_sleep", 5.0)
     if role_num == 104:
@@ -3592,6 +3523,12 @@ def fire_design_basic_attack(attacker, target, game_state):
         return
     repeats = max(1, int(attacker.config.get("attack_repeat", 1)))
     damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target)
+    if role_num == 52 and getattr(attacker, "gravekeeper_empowered_hits", 0) > 0:
+        damage = (
+            GRAVEKEEPER_EMPOWERED_BASE_DAMAGE
+            + attacker.get_current_basic_damage() * GRAVEKEEPER_EMPOWERED_ATTACK_RATIO
+        )
+        attacker.gravekeeper_empowered_hits = max(0, int(attacker.gravekeeper_empowered_hits) - 1)
     if role_num == 50:
         damage *= attacker.get_elementalist_basic_damage_multiplier()
     if role_num == 134 or role_num == 135 or role_num == 147:

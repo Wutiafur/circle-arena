@@ -892,6 +892,7 @@ class Character:
         self.design_ray_channel_timer = 0.0
         self.gravekeeper_rot_stacks = 0
         self.gravekeeper_rot_timer = 0.0
+        self.gravekeeper_empowered_hits = 0
         self.design_xuan_bulwark_timer = 0.0
         self.design_xuan_bulwark_shield = 0.0
         self.design_xuan_bulwark_broken_triggered = False
@@ -1245,13 +1246,22 @@ class Character:
         fields = self.get_gravekeeper_effects(game_state, "grave_field")
         return fields[0] if fields else None
 
+    def count_gravekeeper_tombstones(self, game_state, max_distance=None):
+        markers = self.get_gravekeeper_effects(game_state, "grave_marker")
+        if max_distance is None:
+            return len(markers)
+        return sum(
+            1 for marker in markers
+            if (marker.pos - self.pos).length() <= max_distance
+        )
+
     def resolve_gravekeeper_field(self, field, game_state):
         if field is None or game_state is None or not field.alive:
             return
         stacks = int(field.data.get("grave_stacks", 0))
         field.data["grave_resolved"] = True
         field.alive = False
-        wraith_count = max(1, stacks)
+        wraith_count = stacks
         center = pygame.Vector2(field.pos)
         for index in range(wraith_count):
             angle = math.tau * index / max(1, wraith_count) + random.uniform(-0.35, 0.35)
@@ -1269,9 +1279,6 @@ class Character:
                     damage=GRAVEKEEPER_WRAITH_DAMAGE,
                     slow=GRAVEKEEPER_WRAITH_SLOW,
                     slow_duration=GRAVEKEEPER_WRAITH_SLOW_DURATION,
-                    field_px=center.x,
-                    field_py=center.y,
-                    field_r=field.radius,
                 ),
             )
 
@@ -1281,12 +1288,16 @@ class Character:
         field = self.get_gravekeeper_active_field(game_state)
         if field is not None:
             self.resolve_gravekeeper_field(field, game_state)
-            return
         markers = self.get_gravekeeper_effects(game_state, "grave_marker")
         anchor = pygame.Vector2(self.pos)
         if markers:
-            markers.sort(key=lambda effect: (effect.pos - self.pos).length_squared())
-            anchor = pygame.Vector2(markers[0].pos)
+            near_markers = [
+                marker for marker in markers
+                if (marker.pos - self.pos).length() <= GRAVEKEEPER_ANCHOR_RANGE
+            ]
+            if near_markers:
+                near_markers.sort(key=lambda effect: (effect.pos - self.pos).length_squared())
+                anchor = pygame.Vector2(near_markers[0].pos)
         add_design_effect(
             game_state,
             DesignEffect(
@@ -1300,26 +1311,7 @@ class Character:
                 grave_detonate=False,
             ),
         )
-        if markers:
-            add_design_effect(
-                game_state,
-                DesignEffect(
-                    "grave_wraith",
-                    self,
-                    pygame.Vector2(anchor),
-                    radius=12.0,
-                    lifetime=2.6,
-                    direction=random_unit_vector(),
-                    speed=GRAVEKEEPER_WRAITH_SPEED,
-                    damage=GRAVEKEEPER_GUARD_DAMAGE,
-                    slow=GRAVEKEEPER_WRAITH_SLOW,
-                    slow_duration=GRAVEKEEPER_WRAITH_SLOW_DURATION,
-                    max_hits=GRAVEKEEPER_GUARD_HITS,
-                    field_px=anchor.x,
-                    field_py=anchor.y,
-                    field_r=GRAVEKEEPER_FIELD_RADIUS,
-                ),
-            )
+        self.gravekeeper_empowered_hits = GRAVEKEEPER_EMPOWERED_HITS
 
     def get_design_damage_kind(self):
         if self.is_dragon():
@@ -5970,7 +5962,11 @@ class Character:
             self.gain_mp_scaled(TIGER_KILL_CHARGE, "tiger_laceration_kill")
         if self.is_gravekeeper() and game_state is not None:
             field = self.get_gravekeeper_active_field(game_state)
-            if field is not None:
+            inside_field = (
+                field is not None
+                and (fallen.pos - field.pos).length() <= field.radius + getattr(fallen, "radius", 0)
+            )
+            if field is not None and inside_field:
                 stacks = min(GRAVEKEEPER_FIELD_MAX_STACKS, int(field.data.get("grave_stacks", 0)) + 1)
                 field.data["grave_stacks"] = stacks
                 field.radius = GRAVEKEEPER_FIELD_RADIUS + stacks * GRAVEKEEPER_FIELD_STACK_RADIUS
@@ -5978,23 +5974,21 @@ class Character:
                     field.lifetime + GRAVEKEEPER_FIELD_STACK_DURATION,
                     GRAVEKEEPER_FIELD_DURATION + GRAVEKEEPER_FIELD_MAX_STACKS * GRAVEKEEPER_FIELD_STACK_DURATION,
                 )
+            if (fallen.pos - self.pos).length() <= GRAVEKEEPER_TOMBSTONE_RANGE + getattr(fallen, "radius", 0):
+                game_state["design_effects"].append(
+                    DesignEffect(
+                        "grave_marker",
+                        self,
+                        fallen.pos,
+                        radius=12.0,
+                        lifetime=GRAVEKEEPER_MARKER_DURATION,
+                    )
+                )
             if (
                 (fallen.pos - self.pos).length() <= GRAVEKEEPER_NEARBY_CHARGE_RANGE + getattr(fallen, "radius", 0)
-                or (
-                    field is not None
-                    and (fallen.pos - field.pos).length() <= field.radius + getattr(fallen, "radius", 0)
-                )
+                or inside_field
             ):
                 self.gain_mp_scaled(GRAVEKEEPER_NEARBY_CHARGE_BONUS, "gravekeeper_bonus")
-            game_state["design_effects"].append(
-                DesignEffect(
-                    "grave_marker",
-                    self,
-                    fallen.pos,
-                    radius=12.0,
-                    lifetime=GRAVEKEEPER_MARKER_DURATION,
-                )
-            )
         if self.job_name == "DesignRole65_mechanist" and (fallen.pos - self.pos).length() <= 120.0:
             self.heal(10.0)
         if self.job_name == "DesignRole72_soul_eater" and fallen.owner_id != self.owner_id:
@@ -6668,6 +6662,19 @@ class Character:
             armor = self.ley_armor_reduction()
             if armor > 0:
                 damage *= max(0.0, 1.0 - armor)
+        # 52 守墓人：自身 200 距离内每有 1 块墓碑，受到的法术伤害 -2%
+        if (
+            self.is_gravekeeper()
+            and damage_kind == DAMAGE_KIND_SPELL
+            and not is_true_damage
+            and game_state is not None
+            and damage > 0
+        ):
+            tombstone_count = self.count_gravekeeper_tombstones(
+                game_state, GRAVEKEEPER_TOMBSTONE_SPELL_RANGE,
+            )
+            if tombstone_count > 0:
+                damage *= max(0.0, 1.0 - tombstone_count * GRAVEKEEPER_TOMBSTONE_SPELL_REDUCTION)
         if self.true_shield > 0 and not ignore_shields:
             absorbed = min(self.true_shield, damage)
             self.true_shield -= absorbed
