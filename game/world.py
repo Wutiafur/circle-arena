@@ -525,6 +525,11 @@ def draw_world(surface, game_state, label_font):
         surface.blit(rift_overlay, (0, 0))
     for character in game_state["characters"]:
         character.draw(surface, label_font)
+    # 陨石等需要盖在角色之上的前景特效
+    for effect in game_state["design_effects"]:
+        draw_foreground = getattr(effect, "draw_foreground", None)
+        if callable(draw_foreground):
+            draw_foreground(surface)
     # 近战命中火花：盖在角色之上，短促迸溅
     for spark in game_state.get("melee_sparks", []):
         spark.draw(surface)

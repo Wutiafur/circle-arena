@@ -1799,6 +1799,16 @@ class DesignEffect:
                     source=self.owner,
                     damage_type=self.data.get("damage_type", "design_spell_meteor"),
                 )
+                if game_state is not None:
+                    impact_radius = max(18, int(round(self.radius * 0.42)))
+                    spawn_attack_impact(
+                        game_state, self.pos, METEOR_FX_IMPACT_COLOR,
+                        radius=impact_radius, thickness=4,
+                        lifetime=0.34, burst_count=22,
+                    )
+                    shake = 2.0 + min(4.5, self.radius * 0.03)
+                    game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.14)
+                    game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), shake)
                 self.alive = False
         elif self.effect_type == "windstorm_blades":
             interval = float(self.data.get("interval", 0.10))
@@ -2812,6 +2822,83 @@ class DesignEffect:
             wave_surface = pygame.transform.rotate(wave_surface, angle)
             overlay.blit(wave_surface, wave_surface.get_rect(center=(round(center.x), round(center.y))))
         surface.blit(overlay, (0, 0))
+
+
+    def draw_foreground(self, surface):
+        """陨石等需要盖在角色之上的前景特效。"""
+        if not self.alive or self.effect_type != "meteor":
+            return
+        total = float(self.data.get("lifetime", self.lifetime + self.timer))
+        if total <= 0.001:
+            total = 1.0
+        progress = clamp(1.0 - self.lifetime / total, 0.0, 1.0)
+        fall = progress ** METEOR_FX_FALL_EASE
+        start = pygame.Vector2(self.pos.x, self.pos.y - METEOR_FX_FALL_HEIGHT)
+        head = start.lerp(self.pos, fall)
+        trail_len = 72.0 + 160.0 * progress
+        tail = head - pygame.Vector2(0.0, trail_len)
+
+        # 使用局部叠加层，避免为每颗陨石每帧分配整屏 Surface
+        pad = 48
+        min_x = int(math.floor(min(head.x, tail.x, self.pos.x) - pad))
+        max_x = int(math.ceil(max(head.x, tail.x, self.pos.x) + pad))
+        min_y = int(math.floor(min(head.y, tail.y, self.pos.y) - pad))
+        max_y = int(math.ceil(max(head.y, tail.y, self.pos.y) + pad))
+        overlay = pygame.Surface((max(1, max_x - min_x), max(1, max_y - min_y)), pygame.SRCALPHA)
+
+        def local(point):
+            return (round(point.x - min_x), round(point.y - min_y))
+
+        head_local = local(head)
+        tail_local = local(tail)
+        head_half = 10.0 + 7.0 * progress
+        tail_half = 1.5
+        pygame.draw.polygon(
+            overlay, (*METEOR_FX_TRAIL_COLOR, int(55 + 80 * progress)),
+            [
+                (head_local[0] + head_half, head_local[1]),
+                (tail_local[0] + tail_half, tail_local[1]),
+                (tail_local[0] - tail_half, tail_local[1]),
+                (head_local[0] - head_half, head_local[1]),
+            ],
+        )
+        inner_head = head_half * 0.5
+        pygame.draw.polygon(
+            overlay, (*METEOR_FX_CORE_COLOR, int(150 + 80 * progress)),
+            [
+                (head_local[0] + inner_head, head_local[1]),
+                (tail_local[0] + 0.5, tail_local[1]),
+                (tail_local[0] - 0.5, tail_local[1]),
+                (head_local[0] - inner_head, head_local[1]),
+            ],
+        )
+        glow_radius = max(8, int(round(22 + 16 * progress)))
+        pygame.draw.circle(overlay, (*METEOR_FX_TRAIL_COLOR, 50), head_local, glow_radius)
+        pygame.draw.circle(
+            overlay, (*METEOR_FX_IMPACT_COLOR, 190), head_local,
+            max(8, int(round(12 + 6 * progress))),
+        )
+        pygame.draw.circle(
+            overlay, (*METEOR_FX_CORE_COLOR, 240), head_local,
+            max(4, int(round(6 + 3 * progress))),
+        )
+        for index in range(6):
+            phase = (self.timer * 2.4 + index * 0.173) % 1.0
+            spark = tail.lerp(head, 1.0 - phase * 0.85)
+            spark_x = spark.x + math.sin(index * 2.1 + self.timer * 9.0) * (5.0 + 8.0 * (1.0 - phase))
+            spark_y = spark.y
+            spark_pos = (round(spark_x - min_x), round(spark_y - min_y))
+            spark_radius = max(1, int(round(1 + 2.4 * (1.0 - phase))))
+            spark_alpha = int(80 + 160 * (1.0 - phase))
+            pygame.draw.circle(overlay, (*METEOR_FX_CORE_COLOR, spark_alpha), spark_pos, spark_radius)
+        if progress > 0.45:
+            flare = (progress - 0.45) / 0.55
+            ring_radius = max(8, int(round(self.radius * (0.28 + 0.20 * flare))))
+            pygame.draw.circle(
+                overlay, (*METEOR_FX_IMPACT_COLOR, int(40 + 90 * flare)),
+                local(self.pos), ring_radius, 2,
+            )
+        surface.blit(overlay, (min_x, min_y))
 
 
 class DesignSummon(_TargetableProps):

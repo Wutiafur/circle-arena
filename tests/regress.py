@@ -802,12 +802,32 @@ def check_astromancer_rework():
             "陨石坐标不在斗场范围内"
     assert all((effect.pos - target.pos).length() > 1e-6 for effect in meteors), \
         "陨石仍固定锁定在敌人身上，而不是全场随机坐标"
+
+    # 陨石前景：从目标上方坠落，进度越靠后位置越低
+    visual = meteors[1]
+    visual.pos = pygame.Vector2(440, 620)
+    visual.timer = 0.30
+    visual.lifetime = 0.70
+    canvas_early = pygame.Surface((game.SCREEN_WIDTH, game.SCREEN_HEIGHT), pygame.SRCALPHA)
+    visual.draw_foreground(canvas_early)
+    early_bounds = canvas_early.get_bounding_rect(min_alpha=1)
+    assert early_bounds.width > 0 and early_bounds.height > 0, "陨石前景没有绘制任何内容"
+    assert early_bounds.top < visual.pos.y - 40, "陨石没有出现在目标上方"
+    visual.timer = 0.85
+    visual.lifetime = 0.15
+    canvas_late = pygame.Surface((game.SCREEN_WIDTH, game.SCREEN_HEIGHT), pygame.SRCALPHA)
+    visual.draw_foreground(canvas_late)
+    late_bounds = canvas_late.get_bounding_rect(min_alpha=1)
+    assert late_bounds.width > 0 and late_bounds.top > early_bounds.top, \
+        "陨石没有随时间从上方落向目标"
     hp_before = target.hp
+    impact_before = len(state["attack_fx"])
     meteors[0].pos = pygame.Vector2(target.pos)
     meteors[0].lifetime = 0.0
     meteors[0].update(0.01, state)
     assert target.hp < hp_before, "星陨落地后没有对范围内目标造成伤害"
     assert not meteors[0].alive, "星陨落地后没有消失"
+    assert len(state["attack_fx"]) > impact_before, "星陨落地后没有生成冲击特效"
     print("[astro] 占星师重做 OK（HP 850 / 攻击 20 / 4 枚 120 半径星陨）")
 
 
