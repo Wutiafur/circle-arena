@@ -231,6 +231,7 @@ def load_settings():
         "fullscreen": False,
         "disable_timed_weapon_drops": True,  # 关闭定时武器掉落：默认常驻开启
         "language": "zh",
+        "last_player_count": 20,  # 主菜单上次选择的参赛人数
     }
     try:
         with open(_settings_path(), "r", encoding="utf-8") as handle:

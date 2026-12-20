@@ -224,6 +224,58 @@ def check_menu_art():
     print("[menu art] 主界面美术 OK（880x880 背景、256x256 徽记、中英渲染与悬停）")
 
 
+def check_menu_keyboard():
+    """主菜单：方向 / Tab 焦点移动、Enter 确认与记住人数。"""
+    import game.loops as loops_mod
+    import game.ui as ui_mod
+
+    rects = ui_mod.get_menu_button_rects()
+    assert ui_mod.menu_move_focus(rects, "minus", "right") == "plus"
+    assert ui_mod.menu_move_focus(rects, "plus", "left") == "minus"
+    assert ui_mod.menu_move_focus(rects, "pokedex", "up") == "start"
+    assert ui_mod.menu_move_focus(rects, "start", "down") in ("pokedex", "duel")
+    assert ui_mod.menu_move_focus(rects, "start", "tab") == "pokedex"
+
+    if pygame.display.get_surface() is None:
+        pygame.display.set_mode((880, 880))
+    display_surface = pygame.display.get_surface()
+    title_font = ui_mod.create_ui_font(24, bold=True)
+    subtitle_font = ui_mod.create_ui_font(18)
+    button_font = ui_mod.create_ui_font(28, bold=True)
+    try:
+        expected_count = int(game.GAME_SETTINGS.get("last_player_count", game.MAX_CHARACTERS))
+    except (TypeError, ValueError):
+        expected_count = game.MAX_CHARACTERS
+    expected_count = max(game.MIN_CHARACTERS, min(game.MAX_CHARACTERS, expected_count))
+
+    pygame.event.clear()
+    try:
+        pygame.event.post(pygame.event.Event(
+            pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode="\r", scancode=0,
+        ))
+        result = loops_mod.main_menu(
+            display_surface, pygame.time.Clock(), title_font, subtitle_font, button_font,
+        )
+        assert result is not None and result[0] == "battle", "主菜单 Enter 未开始死斗战"
+        assert result[1] == expected_count, "主菜单没有读取上次的参赛人数"
+        assert result[2] == bool(game.GAME_SETTINGS.get("disable_timed_weapon_drops", True))
+
+        pygame.event.clear()
+        pygame.event.post(pygame.event.Event(
+            pygame.KEYDOWN, key=pygame.K_TAB, mod=0, unicode="\t", scancode=0,
+        ))
+        pygame.event.post(pygame.event.Event(
+            pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode="\r", scancode=0,
+        ))
+        result = loops_mod.main_menu(
+            display_surface, pygame.time.Clock(), title_font, subtitle_font, button_font,
+        )
+        assert result == ("pokedex", None), "主菜单 Tab + Enter 未打开图鉴"
+    finally:
+        pygame.event.clear()
+    print("[menu keys] 主菜单键盘 OK（方向/Tab/Enter、记住参赛人数）")
+
+
 def check_loop_module_aliases():
     """静态检查：loops.py 中若使用 campaign_mod 等局部别名，必须先在其作用域内导入。"""
     import ast
@@ -657,6 +709,7 @@ if __name__ == "__main__":
     check_loop_module_aliases()
     check_menu_rect_consistency()
     check_menu_art()
+    check_menu_keyboard()
     check_constant_references()
     check_abyss_boss_phases()
     check_twin_sword_boss_forms()

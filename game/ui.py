@@ -20,6 +20,19 @@ _MENU_COUNT_FONT = None
 _MENU_LOGO_FONT = None
 _MENU_PANEL_CACHE = {}
 _MENU_PANEL_SHADOW_CACHE = {}
+_MENU_TITLE_CACHE = {}
+_MENU_LOGO_FONT_FILES = {
+    "zh": (
+        "C:/Windows/Fonts/STXINGKA.TTF",
+        "C:/Windows/Fonts/STKAITI.TTF",
+        "C:/Windows/Fonts/STZHONGS.TTF",
+    ),
+    "en": (
+        "C:/Windows/Fonts/georgiab.ttf",
+        "C:/Windows/Fonts/constanb.ttf",
+        "C:/Windows/Fonts/palab.ttf",
+    ),
+}
 
 
 def get_menu_label_font():
@@ -44,6 +57,83 @@ def get_menu_logo_font():
     if _MENU_LOGO_FONT is None:
         _MENU_LOGO_FONT = create_ui_font(46, bold=True)
     return _MENU_LOGO_FONT
+
+
+def _get_menu_title_font(language, size):
+    cache_key = ("title-font", language, size)
+    cached = _MENU_TITLE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    font = None
+    for candidate in _MENU_LOGO_FONT_FILES.get(language, ()):
+        if not os.path.exists(candidate):
+            continue
+        try:
+            font = pygame.font.Font(candidate, size)
+            break
+        except Exception:  # noqa: BLE001 - 字体文件异常时继续找备用字体
+            continue
+    if font is None:
+        font = get_menu_logo_font()
+    _MENU_TITLE_CACHE[cache_key] = font
+    return font
+
+
+def _mix_rgb(color_a, color_b, amount):
+    amount = max(0.0, min(1.0, amount))
+    return tuple(int(round(a * (1.0 - amount) + b * amount)) for a, b in zip(color_a, color_b))
+
+
+def get_menu_title_surface():
+    """主菜单 Logo 标题：书法 / 衬线展示字体 + 金箔渐变 + 深色描边与投影。"""
+    language = "en" if i18n.is_english() else "zh"
+    text = i18n.t("menu.title")
+    cache_key = ("title", language, text)
+    cached = _MENU_TITLE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    size = 64 if language == "zh" else 46
+    font = _get_menu_title_font(language, size)
+    mask = font.render(text, True, (255, 255, 255))
+    width, height = mask.get_size()
+    pad_x, pad_y = 14, 12
+    surface = pygame.Surface((width + pad_x * 2, height + pad_y * 2), pygame.SRCALPHA)
+    # 深色投影
+    shadow = font.render(text, True, (0, 0, 0))
+    shadow_copy = shadow.copy()
+    shadow_copy.set_alpha(135)
+    surface.blit(shadow_copy, (pad_x + 5, pad_y + 6))
+    # 深棕描边
+    outline = font.render(text, True, (25, 14, 8))
+    for radius in (1.6, 2.6):
+        for index in range(16):
+            angle = index * math.tau / 16.0
+            dx = int(round(math.cos(angle) * radius))
+            dy = int(round(math.sin(angle) * radius))
+            surface.blit(outline, (pad_x + dx, pad_y + dy))
+    # 金箔竖向渐变：象牙白 -> 琥珀金
+    gradient = pygame.Surface((width, height), pygame.SRCALPHA)
+    stops = (
+        (0.0, (255, 250, 231)),
+        (0.34, (255, 232, 180)),
+        (0.64, (242, 200, 124)),
+        (0.84, (223, 164, 86)),
+        (1.0, (188, 128, 64)),
+    )
+    for y in range(height):
+        t = y / float(max(1, height - 1))
+        color = stops[-1][1]
+        for index in range(len(stops) - 1):
+            if stops[index][0] <= t <= stops[index + 1][0]:
+                local = (t - stops[index][0]) / float(stops[index + 1][0] - stops[index][0])
+                color = _mix_rgb(stops[index][1], stops[index + 1][1], local)
+                break
+        pygame.draw.line(gradient, (*color, 255), (0, y), (width, y))
+    colored = mask.copy()
+    colored.blit(gradient, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    surface.blit(colored, (pad_x, pad_y))
+    _MENU_TITLE_CACHE[cache_key] = surface
+    return surface
 
 
 def _get_menu_panel_surface(width, height, radius=20, fill=(10, 18, 32), alpha=218,
@@ -153,6 +243,11 @@ def _draw_menu_mode_button(screen, rect, label, icon_kind, accent, hovered, spec
         fill = (32, 52, 82) if hovered else (16, 27, 44)
         border = accent if hovered else (64, 88, 122)
         text_color = (255, 255, 255) if hovered else (224, 234, 246)
+    if hovered:
+        pulse = 42 + int(16 * math.sin(pygame.time.get_ticks() * 0.006))
+        menu_art.draw_pulse_glow(
+            screen, rect.center, int(rect.width * 0.60) + 20, accent, pulse, power=2.1, steps=14,
+        )
     draw_panel(screen, rect, fill, border_color=border, radius=11, shadow_offset=(1, 2))
     icon_color = accent if not hovered else mix_color(accent, (255, 255, 255), 0.22)
     _draw_menu_icon(screen, icon_kind, (rect.left + 26, rect.centery), icon_color, icon_scale)
@@ -160,12 +255,16 @@ def _draw_menu_mode_button(screen, rect, label, icon_kind, accent, hovered, spec
     screen.blit(label_surface, label_surface.get_rect(center=(rect.centerx + 8, rect.centery)))
 
 
-def _draw_menu_small_button(screen, rect, label, icon_kind, hovered, active=False, icon_scale=0.88):
+def _draw_menu_small_button(screen, rect, label, icon_kind, hovered, active=False, icon_scale=0.88,
+                            glow_color=(110, 170, 255)):
     fill = (28, 46, 72) if hovered else (14, 24, 40)
     border = (120, 156, 206) if hovered else (62, 84, 116)
     if active:
         fill = (24, 42, 68)
         border = (128, 176, 238)
+    if hovered:
+        pulse = 36 + int(14 * math.sin(pygame.time.get_ticks() * 0.006))
+        menu_art.draw_pulse_glow(screen, rect.center, 150, glow_color, pulse, power=2.0, steps=12)
     draw_panel(screen, rect, fill, border_color=border, radius=8, shadow_offset=(1, 2))
     _draw_menu_icon(
         screen, icon_kind, (rect.left + 23, rect.centery),
@@ -176,7 +275,7 @@ def _draw_menu_small_button(screen, rect, label, icon_kind, hovered, active=Fals
 
 
 def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hover_name, disable_timed_weapon_drops, disabled_count=0):
-    """暗夜圆环斗场主界面：左侧玻璃控制面板 + 右侧展示立绘。"""
+    """史诗圆环斗场主界面：玻璃控制面板、徽记标题与动态斗场背景。"""
     rects = get_menu_button_rects()
     minus_rect = rects["minus"]
     plus_rect = rects["plus"]
@@ -203,6 +302,8 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
             pygame.draw.line(screen, (22, 28, 36), (gx, 0), (gx, SCREEN_HEIGHT), 1)
         for gy in range(0, SCREEN_HEIGHT, 40):
             pygame.draw.line(screen, (22, 28, 36), (0, gy), (SCREEN_WIDTH, gy), 1)
+    ticks = pygame.time.get_ticks()
+    menu_art.draw_menu_ambient(screen, ticks)
 
     # 左侧玻璃面板
     panel_rect = pygame.Rect(40, 150, 504, 586)
@@ -219,6 +320,9 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
         hovered = hover_name == name and not disabled
         fill = (34, 54, 82) if hovered else ((22, 30, 42) if not disabled else (17, 23, 33))
         border = (120, 170, 230) if hovered else ((68, 92, 124) if not disabled else (42, 52, 66))
+        if hovered:
+            pulse = 30 + int(12 * math.sin(ticks * 0.006))
+            menu_art.draw_pulse_glow(screen, rect.center, 72, (120, 170, 230), pulse, power=2.0, steps=12)
         draw_panel(screen, rect, fill, border_color=border, radius=12, shadow_offset=(2, 2))
         glyph_color = (150, 166, 186) if disabled else ((255, 255, 255) if hovered else (222, 232, 244))
         pygame.draw.line(screen, glyph_color, (rect.centerx - 9, rect.centery),
@@ -263,6 +367,9 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     start_hover = hover_name == "start"
     start_fill = (255, 224, 144) if start_hover else (234, 194, 110)
     start_border = (255, 246, 212) if start_hover else (238, 212, 152)
+    if start_hover:
+        pulse = 46 + int(18 * math.sin(ticks * 0.007))
+        menu_art.draw_pulse_glow(screen, start_rect.center, 240, (255, 190, 104), pulse, power=2.0, steps=16)
     draw_panel(screen, start_rect, start_fill, border_color=start_border, radius=14,
                shadow_offset=(3, 5), accent_color=(255, 246, 212) if start_hover else (255, 238, 196))
     tri = [(start_rect.left + 40, start_rect.centery - 10),
@@ -282,29 +389,30 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     _draw_menu_mode_button(screen, campaign_rect, i18n.t("menu.campaign"), "campaign", (255, 214, 120),
                            hover_name == "campaign", special=True)
 
-    # 面板底部饰线
-    pygame.draw.line(screen, (74, 100, 136), (center_x - 118, 708), (center_x - 16, 708), 1)
-    pygame.draw.line(screen, (74, 100, 136), (center_x + 16, 708), (center_x + 118, 708), 1)
-    pygame.draw.polygon(screen, (232, 192, 112),
-                        [(center_x, 702), (center_x + 6, 708), (center_x, 714), (center_x - 6, 708)])
+    # 面板底部：键盘操作提示
+    key_hint = subtitle_font.render(i18n.t("menu.keyboard_hint"), True, (146, 164, 188))
+    screen.blit(key_hint, key_hint.get_rect(center=(center_x, 708)))
 
     # 品牌区：徽记 + 大标题 + 副标题
-    menu_art.draw_soft_glow(screen, (92, 70), 98, (88, 150, 255), 58, steps=14)
+    emblem_pulse = 48 + int(16 * math.sin(ticks * 0.0012))
+    menu_art.draw_pulse_glow(screen, (92, 70), 100, (88, 150, 255), emblem_pulse, power=1.8, steps=16)
+    menu_art.draw_pulse_glow(screen, (300, 70), 220, (255, 196, 112), 14 + int(6 * math.sin(ticks * 0.0013 + 1.0)),
+                             power=2.0, steps=14)
     emblem_rect = pygame.Rect(44, 24, 96, 96)
     if menu_art.draw_menu_emblem(screen, emblem_rect) is None:
         pygame.draw.circle(screen, (238, 198, 110), emblem_rect.center, 40, 4)
         pygame.draw.circle(screen, (108, 194, 255), emblem_rect.center, 30, 2)
-    logo_font = get_menu_logo_font()
-    title_shadow = logo_font.render(i18n.t("menu.title"), True, (3, 7, 15))
-    title_surface = logo_font.render(i18n.t("menu.title"), True, (246, 249, 255))
-    screen.blit(title_shadow, (157, 33))
-    screen.blit(title_surface, (154, 30))
-    subtitle_surface = subtitle_font.render(i18n.t("menu.subtitle"), True, (186, 204, 226))
-    screen.blit(subtitle_surface, (156, 96))
-    pygame.draw.line(screen, (210, 176, 104), (156, 132), (156 + min(300, subtitle_surface.get_width()), 132), 1)
+    title_surface = get_menu_title_surface()
+    screen.blit(title_surface, (136, 14))
+    subtitle_surface = subtitle_font.render(i18n.t("menu.subtitle"), True, (224, 216, 200))
+    screen.blit(subtitle_surface, (156, 102))
+    pygame.draw.line(screen, (210, 176, 104), (156, 140), (156 + min(300, subtitle_surface.get_width()), 140), 1)
 
     # 右上角语言切换
     language_hover = hover_name == "language"
+    if language_hover:
+        pulse = 32 + int(12 * math.sin(ticks * 0.006))
+        menu_art.draw_pulse_glow(screen, language_rect.center, 90, (255, 206, 120), pulse, power=2.0, steps=12)
     draw_panel(
         screen, language_rect, (28, 46, 72) if language_hover else (14, 24, 40),
         border_color=(238, 206, 132) if language_hover else (112, 100, 84),
@@ -340,6 +448,73 @@ def get_menu_button_rects():
         "settings": pygame.Rect(388, 290, 124, 36),
         "weapon_drops": pygame.Rect(72, 288, 308, 40),
     }
+
+
+MENU_FOCUS_ORDER = (
+    "start", "pokedex", "duel", "effects", "ban", "faction", "win_rate",
+    "campaign", "weapon_drops", "settings", "minus", "plus", "language",
+)
+
+
+def menu_move_focus(rects, current, direction):
+    """按方向 / Tab 在主菜单按钮间移动键盘焦点，返回新的按钮名。
+
+    direction: left / right / up / down / tab / shift_tab。
+    方向键使用边缘间距 + 轴线重合度评分；找不到候选时保持当前焦点。
+    """
+    if current not in rects:
+        current = "start" if "start" in rects else next(iter(rects), None)
+    if current is None:
+        return None
+    if direction in ("tab", "shift_tab"):
+        order = [name for name in MENU_FOCUS_ORDER if name in rects]
+        order += [name for name in rects if name not in order]
+        if not order:
+            return current
+        index = order.index(current)
+        step = 1 if direction == "tab" else -1
+        return order[(index + step) % len(order)]
+    vectors = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
+    if direction not in vectors:
+        return current
+    dx, dy = vectors[direction]
+    current_rect = rects[current]
+    best_name = None
+    best_score = None
+    for name, rect in rects.items():
+        if name == current:
+            continue
+        if dx < 0:
+            if rect.right > current_rect.left + 4:
+                continue
+            gap = current_rect.left - rect.right
+            overlap = min(current_rect.bottom, rect.bottom) - max(current_rect.top, rect.top)
+            secondary = abs(rect.centery - current_rect.centery)
+        elif dx > 0:
+            if rect.left < current_rect.right - 4:
+                continue
+            gap = rect.left - current_rect.right
+            overlap = min(current_rect.bottom, rect.bottom) - max(current_rect.top, rect.top)
+            secondary = abs(rect.centery - current_rect.centery)
+        elif dy < 0:
+            if rect.bottom > current_rect.top + 4:
+                continue
+            gap = current_rect.top - rect.bottom
+            overlap = min(current_rect.right, rect.right) - max(current_rect.left, rect.left)
+            secondary = abs(rect.centerx - current_rect.centerx)
+        else:
+            if rect.top < current_rect.bottom - 4:
+                continue
+            gap = rect.top - current_rect.bottom
+            overlap = min(current_rect.right, rect.right) - max(current_rect.left, rect.left)
+            secondary = abs(rect.centerx - current_rect.centerx)
+        score = max(0, gap) + secondary * 0.6
+        if overlap <= 0:
+            score += 100
+        if best_score is None or score < best_score:
+            best_score = score
+            best_name = name
+    return best_name if best_name is not None else current
 
 
 def draw_battle_end_button(surface, button_font, hover_active):

@@ -16,13 +16,65 @@ from game import runtime
 from game import i18n
 from game import campaign
 from game import boss_art
+from game import transitions
 
 
 
 def main_menu(screen, clock, title_font, subtitle_font, button_font):
-    player_count = MAX_CHARACTERS
+    stored_count = GAME_SETTINGS.get("last_player_count", MAX_CHARACTERS)
+    try:
+        player_count = int(stored_count)
+    except (TypeError, ValueError):
+        player_count = MAX_CHARACTERS
+    player_count = max(MIN_CHARACTERS, min(MAX_CHARACTERS, player_count))
     # 关闭定时武器掉落：从设置持久读取（默认常驻开启），切回写回 settings.json
     disable_timed_weapon_drops = bool(GAME_SETTINGS.get("disable_timed_weapon_drops", True))
+
+    accept_keys = (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)
+    focus_name = "start"
+    keyboard_mode = True
+
+    def remember_player_count():
+        GAME_SETTINGS["last_player_count"] = player_count
+        save_settings(GAME_SETTINGS)
+
+    def activate(name):
+        nonlocal player_count, disable_timed_weapon_drops
+        if name == "minus":
+            if player_count > MIN_CHARACTERS:
+                player_count -= 1
+                remember_player_count()
+        elif name == "plus":
+            if player_count < MAX_CHARACTERS:
+                player_count += 1
+                remember_player_count()
+        elif name == "weapon_drops":
+            disable_timed_weapon_drops = not disable_timed_weapon_drops
+            GAME_SETTINGS["disable_timed_weapon_drops"] = disable_timed_weapon_drops
+            save_settings(GAME_SETTINGS)
+        elif name == "start":
+            return ("battle", player_count, disable_timed_weapon_drops)
+        elif name == "campaign":
+            return ("campaign", None)
+        elif name == "pokedex":
+            return ("pokedex", None)
+        elif name == "duel":
+            return ("duel", None)
+        elif name == "ban":
+            return ("ban", None)
+        elif name == "effects":
+            return ("effects", None)
+        elif name == "faction":
+            return ("faction", None)
+        elif name == "win_rate":
+            return ("win_rate", None)
+        elif name == "language":
+            new_language = i18n.toggle_language()
+            GAME_SETTINGS["language"] = new_language
+            save_settings(GAME_SETTINGS)
+        elif name == "settings":
+            return ("settings", None)
+        return None
 
     while True:
         button_rects = get_menu_button_rects()
@@ -35,46 +87,63 @@ def main_menu(screen, clock, title_font, subtitle_font, button_font):
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+
+            activated = None
+            if event.type == pygame.MOUSEMOTION:
+                keyboard_mode = False
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 mapped_pos = map_window_pos_to_canvas(event.pos, canvas_rect, device_pixel_ratio)
                 if mapped_pos is None:
                     continue
-                if button_rects["minus"].collidepoint(mapped_pos):
-                    player_count = max(MIN_CHARACTERS, player_count - 1)
-                elif button_rects["plus"].collidepoint(mapped_pos):
-                    player_count = min(MAX_CHARACTERS, player_count + 1)
-                elif button_rects["weapon_drops"].collidepoint(mapped_pos):
-                    disable_timed_weapon_drops = not disable_timed_weapon_drops
-                    GAME_SETTINGS["disable_timed_weapon_drops"] = disable_timed_weapon_drops
-                    save_settings(GAME_SETTINGS)
-                elif button_rects["start"].collidepoint(mapped_pos):
-                    return ("battle", player_count, disable_timed_weapon_drops)
-                elif button_rects["campaign"].collidepoint(mapped_pos):
-                    return ("campaign", None)
-                elif button_rects["pokedex"].collidepoint(mapped_pos):
-                    return ("pokedex", None)
-                elif button_rects["duel"].collidepoint(mapped_pos):
-                    return ("duel", None)
-                elif button_rects["ban"].collidepoint(mapped_pos):
-                    return ("ban", None)
-                elif button_rects["effects"].collidepoint(mapped_pos):
-                    return ("effects", None)
-                elif button_rects["faction"].collidepoint(mapped_pos):
-                    return ("faction", None)
-                elif button_rects["win_rate"].collidepoint(mapped_pos):
-                    return ("win_rate", None)
-                elif button_rects["language"].collidepoint(mapped_pos):
-                    new_language = i18n.toggle_language()
-                    GAME_SETTINGS["language"] = new_language
-                    save_settings(GAME_SETTINGS)
-                    continue
-                elif button_rects["settings"].collidepoint(mapped_pos):
-                    return ("settings", None)
+                keyboard_mode = False
+                for name, rect in button_rects.items():
+                    if rect.collidepoint(mapped_pos):
+                        activated = name
+                        focus_name = name
+                        break
+            elif event.type == pygame.KEYDOWN:
+                if event.key in accept_keys:
+                    activated = focus_name
+                    keyboard_mode = True
+                elif event.key == pygame.K_TAB:
+                    keyboard_mode = True
+                    direction = "shift_tab" if getattr(event, "mod", 0) & pygame.KMOD_SHIFT else "tab"
+                    focus_name = menu_move_focus(button_rects, focus_name, direction)
+                elif event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_UP, pygame.K_w,
+                                   pygame.K_RIGHT, pygame.K_d, pygame.K_DOWN, pygame.K_s):
+                    keyboard_mode = True
+                    if event.key in (pygame.K_LEFT, pygame.K_a):
+                        direction = "left"
+                    elif event.key in (pygame.K_RIGHT, pygame.K_d):
+                        direction = "right"
+                    elif event.key in (pygame.K_UP, pygame.K_w):
+                        direction = "up"
+                    else:
+                        direction = "down"
+                    focus_name = menu_move_focus(button_rects, focus_name, direction)
+
+            if activated is not None:
+                result = activate(activated)
+                if result is not None:
+                    return result
 
         mouse_pos = map_window_pos_to_canvas(pygame.mouse.get_pos(), canvas_rect, device_pixel_ratio)
-        hover_name = next((name for name, rect in button_rects.items() if mouse_pos is not None and rect.collidepoint(mouse_pos)), None)
+        hover_name = next(
+            (name for name, rect in button_rects.items()
+             if mouse_pos is not None and rect.collidepoint(mouse_pos)),
+            None,
+        )
+        if not keyboard_mode and hover_name is not None:
+            focus_name = hover_name
+        display_focus = focus_name
+        if not keyboard_mode and hover_name is not None:
+            display_focus = hover_name
         canvas_surface = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
-        draw_menu(canvas_surface, title_font, subtitle_font, button_font, player_count, hover_name, disable_timed_weapon_drops, disabled_count=len(runtime._DISABLED_ROLE_KEYS))
+        draw_menu(
+            canvas_surface, title_font, subtitle_font, button_font, player_count,
+            display_focus, disable_timed_weapon_drops,
+            disabled_count=len(runtime._DISABLED_ROLE_KEYS),
+        )
         present_canvas(screen, canvas_surface, canvas_rect)
         pygame.display.flip()
         clock.tick(FPS)
@@ -2381,60 +2450,43 @@ def battle_loop(screen, clock, title_font, small_font, button_font, player_count
 
 def main():
     pygame.init()
+    transitions.install()
     menu_flags = WINDOW_FLAGS | (pygame.FULLSCREEN if GAME_SETTINGS.get("fullscreen") else 0)
     screen = pygame.display.set_mode((WINDOW_DEFAULT_WIDTH, WINDOW_DEFAULT_HEIGHT), menu_flags)
-    pygame.display.set_caption("Pygame Auto Battler")
+    pygame.display.set_caption("圆环斗场 · Circle Arena")
     clock = pygame.time.Clock()
     title_font = create_ui_font(24, bold=True)
     subtitle_font = create_ui_font(18)
     button_font = create_ui_font(28, bold=True)
     small_font = create_ui_font(16)
+    submenu_loops = {
+        "campaign": campaign_loop,
+        "pokedex": pokedex_loop,
+        "effects": effectdex_loop,
+        "faction": factiondex_loop,
+        "win_rate": win_rate_loop,
+        "settings": settings_loop,
+        "ban": ban_loop,
+        "duel": duel_loop,
+    }
 
+    transitions.begin_fade_in()
     while True:
         menu_result = main_menu(screen, clock, title_font, subtitle_font, button_font)
         if menu_result is None:
             break
+        transitions.fade_out(screen, clock)
         action = menu_result[0]
-        if action == "campaign":
-            result = campaign_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
+        if action in submenu_loops:
+            submenu_loop = submenu_loops[action]
+            transitions.begin_fade_in()
+            result = submenu_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
             if result is None:
                 break
+            transitions.fade_out(screen, clock)
+            transitions.begin_fade_in()
             continue
-        if action == "pokedex":
-            result = pokedex_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
-            if result is None:
-                break
-            continue
-        if action == "effects":
-            result = effectdex_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
-            if result is None:
-                break
-            continue
-        if action == "faction":
-            result = factiondex_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
-            if result is None:
-                break
-            continue
-        if action == "win_rate":
-            result = win_rate_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
-            if result is None:
-                break
-            continue
-        if action == "settings":
-            result = settings_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
-            if result is None:
-                break
-            continue
-        if action == "ban":
-            result = ban_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
-            if result is None:
-                break
-            continue
-        if action == "duel":
-            result = duel_loop(screen, clock, title_font, subtitle_font, small_font, button_font)
-            if result is None:
-                break
-            continue
+
         player_count = menu_result[1]
         timed_weapon_orb_drops_enabled = not menu_result[2] if len(menu_result) > 2 else True
         if GAME_SETTINGS.get("skip_entrance"):
@@ -2443,11 +2495,14 @@ def main():
             apply_skip_entrance = False
         screen = pygame.display.set_mode((BATTLE_WINDOW_WIDTH, BATTLE_WINDOW_HEIGHT), BATTLE_WINDOW_FLAGS)
         prep_state = create_game_state(player_count, timed_weapon_orb_drops_enabled)
+        transitions.begin_fade_in()
         bet_job = bet_loop(screen, clock, title_font, subtitle_font, small_font, button_font, prep_state)
         if bet_job is None:
             break
         if bet_job == "cancel":
+            transitions.fade_out(screen, clock)
             screen = pygame.display.set_mode((WINDOW_DEFAULT_WIDTH, WINDOW_DEFAULT_HEIGHT), menu_flags)
+            transitions.begin_fade_in()
             continue
         if bet_job == "skip":
             bet_job = None
@@ -2464,9 +2519,12 @@ def main():
             game_state=prep_state,
             bet_job=bet_job,
         )
+        if result is not None:
+            transitions.fade_out(screen, clock)
         screen = pygame.display.set_mode((WINDOW_DEFAULT_WIDTH, WINDOW_DEFAULT_HEIGHT), menu_flags)
         if result is None:
             break
+        transitions.begin_fade_in()
 
     pygame.quit()
 
