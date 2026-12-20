@@ -323,6 +323,8 @@ class Character:
         self.recent_move_dir = pygame.Vector2(self.wander_dir)
         self.facing_angle = 0.0
         self.attack_anim_timer = 0.0
+        self.walk_anim_phase = (self.owner_id * 0.61803398875) % 1.0
+        self.walk_anim_amount = 0.0
         self.strafe_sign = random.choice((-1, 1))
         self.strafe_timer = random.uniform(*STRAFE_SWITCH_INTERVAL)
         self.melee_gap_dash_timer = 0.0
@@ -9871,6 +9873,22 @@ class Character:
 
         self.update_rect()
         self.update_facing(game_state)
+        moved_distance = (self.pos - previous_pos).length()
+        self.update_walk_anim(dt, moved_distance)
+
+    def update_walk_anim(self, dt, moved_distance):
+        """根据本帧实际移动距离推进步行动画；站立时平滑收束。"""
+        if dt <= 0.0:
+            return
+        speed = moved_distance / dt
+        moving = speed > 14.0
+        target = 1.0 if moving else 0.0
+        self.walk_anim_amount += (target - self.walk_anim_amount) * min(1.0, dt * 10.0)
+        if self.walk_anim_amount < 0.002:
+            self.walk_anim_amount = 0.0
+        if moving and self.walk_anim_amount > 0.002:
+            stride_freq = 1.45 + min(speed, 260.0) / 260.0 * 1.15
+            self.walk_anim_phase = (self.walk_anim_phase + dt * stride_freq) % 1.0
 
     def update_facing(self, game_state):
         near = None
@@ -9921,6 +9939,7 @@ class Character:
         if self.attack_anim_timer > 0.0:
             attack_progress = 1.0 - self.attack_anim_timer / ATTACK_ANIM_DURATION
             attack_progress = max(0.0, min(1.0, attack_progress))
+        walk_phase = self.walk_anim_phase if self.walk_anim_amount > 0.18 else None
         if draw_character_figure(
             surface,
             self.job_name,
@@ -9929,6 +9948,7 @@ class Character:
             self.radius,
             self.facing_angle,
             attack_progress=attack_progress,
+            walk_phase=walk_phase,
         ):
             return
         if self.is_twin_mirror():

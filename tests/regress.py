@@ -674,6 +674,43 @@ def check_attack_swing():
     print("[swing] 普通攻击挥武器 OK（近战/远程帧差 + 计时器触发）")
 
 
+def check_walk_animation():
+    """角色移动动作：行走帧与待机帧有差异，真实移动会推进步行动画。"""
+    from game.character import Character
+    import game.character_figure as figure_mod
+
+    def render(job_name, phase):
+        canvas = pygame.Surface((160, 160), pygame.SRCALPHA)
+        canvas.fill((12, 16, 22))
+        figure_mod.draw_character_figure(
+            canvas, job_name, game.JOB_DEFS[job_name]["color"], (80, 90), 15, 0,
+            walk_phase=phase,
+        )
+        return pygame.image.tostring(canvas, "RGB")
+
+    idle_knight = render("Knight", None)
+    walk_knight = render("Knight", 0.25)
+    walk_knight_other = render("Knight", 0.75)
+    assert idle_knight != walk_knight, "行走帧与待机帧完全一致"
+    assert walk_knight != walk_knight_other, "左右脚交替帧完全一致"
+    idle_mage = render("Mage", None)
+    assert idle_mage != render("Mage", 0.25), "长袍角色的行走帧与待机帧完全一致"
+
+    state = game.create_game_state(2, True)
+    walker = Character("Knight", 99101, (100, 100))
+    target = Character("Mage", 99102, (320, 100))
+    walker.spawn_fx_timer = 0.0
+    target.spawn_fx_timer = 0.0
+    state["characters"] = [walker, target]
+    state["elapsed_time"] = 10.0
+    start_phase = walker.walk_anim_phase
+    for _ in range(8):
+        walker.update(0.05, state)
+    assert walker.walk_anim_amount > 0.5, "真实移动没有启动步行权重"
+    assert walker.walk_anim_phase != start_phase, "真实移动没有推进步行相位"
+    print("[walk] 角色移动动作 OK（双腿交替 / 身体起伏 / 移动驱动）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -723,5 +760,6 @@ if __name__ == "__main__":
     check_role_appearance()
     check_character_figures()
     check_attack_swing()
+    check_walk_animation()
     check_boss_portraits()
     print("ALL PASS")

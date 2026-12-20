@@ -5,7 +5,7 @@
 - 每个角色包含：服装剪影、头部/头饰、披风/翅膀/尾巴等附加件、主手武器与副手物品。
 - 武器随 facing_angle 旋转指示朝向；副手 "second" 为左右手各一件，其余副手物品放在左手。
 - 以 CHARACTER_RADIUS=15 为基准等比缩放，4x 超采样后缩小，保留扁平配色。
-- 基础造型按 (角色, 颜色, 半径) 缓存，武器按 (类型, 颜色, 半径) 缓存并做角度缓存。
+- 基础造型按 (角色, 颜色, 半径, 行走帧) 缓存，武器按 (类型, 颜色, 半径) 缓存并做角度缓存。
 """
 import math
 
@@ -19,6 +19,7 @@ _BASE_HALF_UNITS = 28.0
 _WEAPON_HALF_UNITS = 40.0
 _ANGLE_STEP = 15.0
 ATTACK_ANIM_DURATION = 0.24
+WALK_FRAME_COUNT = 8
 _ATTACK_ANGLE_STEP = 7.5
 
 # 基础攻击动作：近战/施法类挥动武器，枪械/弓弩沿瞄准反方向后坐
@@ -103,13 +104,20 @@ def _px(value, scale):
 # ---------------------------------------------------------------------------
 # 基础人物
 # ---------------------------------------------------------------------------
-def _make_base(job_name, color, radius, style):
+def _make_base(job_name, color, radius, style, walk_phase=None):
     offhand, outfit_style, head_style, extras = style[1], style[2], style[3], style[4]
     unit = radius / float(CHARACTER_RADIUS)
     scale = unit * _SUPERSAMPLE
     size = int(round(_BASE_HALF_UNITS * 2 * scale))
     surface = pygame.Surface((size, size), pygame.SRCALPHA)
     center = size / 2.0
+    walk_steps = None
+    if walk_phase is not None:
+        theta = (float(walk_phase) % 1.0) * math.tau
+        walk_steps = {}
+        for side in (-1, 1):
+            angle = theta + (0.0 if side < 0 else math.pi)
+            walk_steps[side] = (max(0.0, math.sin(angle)), math.cos(angle))
 
     def pos(x, y):
         return (int(round(center + x * scale)), int(round(center + y * scale)))
@@ -205,8 +213,9 @@ def _make_base(job_name, color, radius, style):
         pygame.draw.line(surface, outfit_light, pos(-bottom_half + 0.8, bottom_y - 1.2),
                          pos(bottom_half - 0.8, bottom_y - 1.2), length(1.2))
         for side in (-1, 1):
+            lift, stride = walk_steps[side] if walk_steps is not None else (0.0, 0.0)
             shoe_rect = pygame.Rect(0, 0, length(3.6), length(2.0))
-            shoe_rect.midbottom = pos(side * 3.0, bottom_y + 1.4)
+            shoe_rect.midbottom = pos(side * 3.0 + stride * 1.05, bottom_y + 1.4 - lift * 2.0)
             pygame.draw.rect(surface, shoe, shoe_rect, border_radius=length(1.0))
             pygame.draw.rect(surface, border, shoe_rect, length(0.7), border_radius=length(1.0))
     else:
@@ -216,12 +225,24 @@ def _make_base(job_name, color, radius, style):
                      mix_color(outfit_dark, (18, 22, 30), 0.15), 0.9)
         leg_width = 4.2 if outfit_style in ("bulk", "mech") else 3.9
         for side in (-1, 1):
-            leg_rect = pygame.Rect(0, 0, length(leg_width), length(9.2))
-            leg_rect.midtop = pos(side * 3.1, 3.4)
-            pygame.draw.rect(surface, pants, leg_rect, border_radius=length(1.9))
-            pygame.draw.rect(surface, border, leg_rect, length(0.9), border_radius=length(1.9))
+            if walk_steps is None:
+                leg_rect = pygame.Rect(0, 0, length(leg_width), length(9.2))
+                leg_rect.midtop = pos(side * 3.1, 3.4)
+                pygame.draw.rect(surface, pants, leg_rect, border_radius=length(1.9))
+                pygame.draw.rect(surface, border, leg_rect, length(0.9), border_radius=length(1.9))
+            else:
+                lift, stride = walk_steps[side]
+                hip = pos(side * 3.1, 4.0)
+                ankle = pos(side * 3.1 + stride * 1.35, 11.3 - lift * 2.1)
+                limb_width = length(leg_width)
+                pygame.draw.line(surface, border, hip, ankle, limb_width + length(1.6))
+                pygame.draw.line(surface, pants, hip, ankle, limb_width)
             shoe_rect = pygame.Rect(0, 0, length(4.9), length(3.0))
-            shoe_rect.midbottom = pos(side * 3.1, 14.1)
+            if walk_steps is None:
+                shoe_rect.midbottom = pos(side * 3.1, 14.1)
+            else:
+                lift, stride = walk_steps[side]
+                shoe_rect.midbottom = pos(side * 3.1 + stride * 1.45, 14.1 - lift * 2.4)
             pygame.draw.rect(surface, shoe, shoe_rect, border_radius=length(1.5))
             pygame.draw.rect(surface, border, shoe_rect, length(0.8), border_radius=length(1.5))
 
@@ -934,11 +955,12 @@ def _finish(surface, unit):
 # ---------------------------------------------------------------------------
 # 缓存与入口
 # ---------------------------------------------------------------------------
-def _get_base(job_name, color, radius, style):
-    key = (job_name, tuple(color[:3]), round(radius, 2))
+def _get_base(job_name, color, radius, style, walk_frame=None):
+    key = (job_name, tuple(color[:3]), round(radius, 2), walk_frame)
     base = _BASE_CACHE.get(key)
     if base is None:
-        base = _make_base(job_name, color, radius, style)
+        walk_phase = None if walk_frame is None else walk_frame / float(WALK_FRAME_COUNT)
+        base = _make_base(job_name, color, radius, style, walk_phase=walk_phase)
         _BASE_CACHE[key] = base
     return base
 
@@ -1048,11 +1070,14 @@ def _draw_attack_trail(surface, cx, cy, radius, facing_bucket, trail_start, trai
     surface.blit(overlay, (int(round(cx - ext)), int(round(cy - ext))))
 
 
-def draw_character_figure(surface, job_name, color, center, radius, facing_angle=0.0, attack_progress=None):
+def draw_character_figure(surface, job_name, color, center, radius, facing_angle=0.0,
+                          attack_progress=None, walk_phase=None):
     """为已登记角色绘制小人；未登记角色返回 False。
 
     attack_progress 为 None 时保持待机姿态；0.0~1.0 时播放一次普通攻击的
     挥武器 / 后坐动作（由 Character.update 内的攻击动画计时器驱动）。
+    walk_phase 为 None 时站立；0.0~1.0 时播放步行动画：双腿交替抬起、
+    迈步并配合身体轻微起伏（由 Character.update 按实际移动速度推进）。
     """
     style = _NORMALIZED_STYLES.get(job_name)
     if style is None:
@@ -1061,9 +1086,17 @@ def draw_character_figure(surface, job_name, color, center, radius, facing_angle
     outfit = tuple(color[:3])
     skin = _SKIN_PALE if "pale" in extras else _SKIN
     unit = radius / float(CHARACTER_RADIUS)
-    base = _get_base(job_name, outfit, radius, style)
     cx, cy = round(center[0]), round(center[1])
-    surface.blit(base, base.get_rect(center=(cx, cy)))
+    body_offset_y = 0
+    if walk_phase is None:
+        base = _get_base(job_name, outfit, radius, style)
+    else:
+        phase = float(walk_phase) % 1.0
+        walk_frame = int(phase * WALK_FRAME_COUNT) % WALK_FRAME_COUNT
+        base = _get_base(job_name, outfit, radius, style, walk_frame=walk_frame)
+        bob = abs(math.sin(phase * math.tau * 2.0)) * 1.15 * unit
+        body_offset_y = -int(round(bob))
+    surface.blit(base, base.get_rect(center=(cx, cy + body_offset_y)))
 
     bucket = int(round(facing_angle / _ANGLE_STEP)) * _ANGLE_STEP % 360
     # 左右手同时持物时略微张开，避免两件武器在正前方向完全重叠
@@ -1079,17 +1112,23 @@ def draw_character_figure(surface, job_name, color, center, radius, facing_angle
         offhand_angle += attack_angle
         if trail_alpha > 0.0:
             trail = (trail_start, trail_end, trail_alpha)
+    if walk_phase is not None:
+        # 走步行进时武器随步伐轻摆，和脚步错开半拍
+        walk_sway = math.sin((float(walk_phase) % 1.0) * math.tau) * 3.2
+        primary_angle += walk_sway
+        if offhand and offhand != "shield":
+            offhand_angle -= walk_sway * 0.65
     primary_angle = _snap_weapon_angle(primary_angle)
     offhand_angle = _snap_weapon_angle(offhand_angle)
     shoulder_x = cx + int(round(5.0 * unit))
-    shoulder_y = cy + int(round(-0.6 * unit))
+    shoulder_y = cy + body_offset_y + int(round(-0.6 * unit))
     if attack_kick:
         facing_rad = math.radians(bucket)
         kick_px = attack_kick * unit
         shoulder_x -= int(round(math.cos(facing_rad) * kick_px))
         shoulder_y -= int(round(math.sin(facing_rad) * kick_px))
     if trail is not None:
-        _draw_attack_trail(surface, cx, cy, radius, bucket, trail[0], trail[1], trail[2], outfit)
+        _draw_attack_trail(surface, cx, cy + body_offset_y, radius, bucket, trail[0], trail[1], trail[2], outfit)
     weapon_sprite = _get_rotated_weapon(weapon, outfit, radius, skin, primary_angle)
     surface.blit(weapon_sprite, weapon_sprite.get_rect(center=(shoulder_x, shoulder_y)))
 
