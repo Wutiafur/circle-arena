@@ -4056,7 +4056,7 @@ TOKEN_DAMAGE_ROWS = {
                   ("凝视层数上限", "{GAZE_MAX:g}")],
     # ---- 第八批（地面效果类）----
     "trap": [("陷阱伤害", "40（进入范围触发）")],
-    "meteor_storm": [("陨石伤害", "150（落点范围伤害）")],
+    "meteor_storm": [("陨石伤害", "{ASTROMANCER_METEOR_BASE_DAMAGE:g} + {ASTROMANCER_METEOR_ATTACK_RATIO:.0%} × 攻击力（半径 {ASTROMANCER_METEOR_RADIUS:g}）")],
     "black_hole": [("黑洞持续伤害", "每跳 15")],
     "aurora_wall": [("极光墙伤害", "60")],
     # ---- 第九批（apply_aoe_damage 范围伤害）----
@@ -6054,6 +6054,13 @@ SNOWBALL_SEGMENT_TIME = 0.10
 SNOWBALL_SINGLE_ENEMY_STACKS = 2
 SNOW_COLOR = (226, 240, 255)
 SNOW_COLOR_DEEP = (140, 186, 232)
+# 46 占星师【星陨术】
+ASTROMANCER_JOB_NAME = "DesignRole46_astromancer"
+ASTROMANCER_METEOR_COUNT = 4
+ASTROMANCER_METEOR_RADIUS = 120.0
+ASTROMANCER_METEOR_DELAY = 1.0
+ASTROMANCER_METEOR_BASE_DAMAGE = 150.0
+ASTROMANCER_METEOR_ATTACK_RATIO = 1.0
 # 45 疫医加强：毒爆层数 / 扩散 / 大招伤害
 PLAGUE_BURST_STACKS = 7.0
 PLAGUE_SPREAD_RADIUS = 100.0

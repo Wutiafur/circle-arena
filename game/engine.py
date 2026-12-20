@@ -5086,11 +5086,21 @@ def cast_design_skill(caster, game_state, token=None):
                 target.design_mark_owner_id = caster.owner_id
                 target.design_mark_duration = 8.0
     elif token == "meteor_storm":
-        targets = enemies[:] if enemies else [None]
-        for _ in range(4):
-            anchor = random.choice(targets)
-            pos = random_spawn_point(ARENA_RECT, 50.0) if anchor is None else pygame.Vector2(anchor.pos)
-            add_design_effect(game_state, DesignEffect("meteor", caster, pos, radius=40.0, lifetime=1.0, damage=150.0))
+        meteor_damage = (
+            ASTROMANCER_METEOR_BASE_DAMAGE
+            + caster.get_current_basic_damage() * ASTROMANCER_METEOR_ATTACK_RATIO
+        )
+        for _ in range(ASTROMANCER_METEOR_COUNT):
+            pos = random_spawn_point(ARENA_RECT, 0.0)
+            add_design_effect(
+                game_state,
+                DesignEffect(
+                    "meteor", caster, pos,
+                    radius=ASTROMANCER_METEOR_RADIUS,
+                    lifetime=ASTROMANCER_METEOR_DELAY,
+                    damage=meteor_damage,
+                ),
+            )
     elif token == "fortress":
         caster.design_fortress_timer = 5.0
         caster.design_damage_reduction = DESIGN_FORTRESS_REDUCTION
@@ -6356,4 +6366,3 @@ class Decoy(_TargetableProps):
 
 
 ROTATABLE_SHAPES = {"triangle", "triangle_down", "half_circle", "crescent", "arrow", "chevron", "hammer", "long_blade", "squad_flag", "sparrow_feather", "raikiri_blade", "shiro_fox", "zashiki_lantern", "star4"}
-

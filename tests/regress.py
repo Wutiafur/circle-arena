@@ -755,6 +755,62 @@ def check_special_figure_forms():
     print("[forms] 特殊形态外观 OK（镜灵双形态 / 雀影附身小鸟）")
 
 
+def check_astromancer_rework():
+    """占星师：新数值、技能描述与星陨术的 4 个 120 半径陨石。"""
+    from game.character import Character
+    from game.engine import cast_design_skill
+
+    job = "DesignRole46_astromancer"
+    data = game.get_pokedex_data(job)
+    assert data.get("display_name") == "占星师"
+    assert data.get("category") == "输出", "占星师定位不是输出"
+    assert data.get("display_attack_type") == "远程", "占星师攻击类型不是远程"
+    assert data.get("display_attack_tag") == "远法", "占星师伤害类型不是远法"
+    assert abs(data["max_hp"] - 850.0) < 1e-6, "占星师生命不是 850"
+    assert abs(data["attack_damage"] - 20.0) < 1e-6, "占星师攻击不是 20"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "占星师攻速不是 1s/次"
+    assert abs(data["move_speed"] - 100.0) < 1e-6, "占星师移速不是 100"
+    description = data.get("display_skill_description", "")
+    assert "半径120" in description and "150+100%攻击力" in description, \
+        "占星师技能描述未同步新半径 / 伤害公式"
+    rows = game.get_skill_damage_rows(job)
+    assert any("150" in value and "120" in value for _, value in rows), \
+        "占星师技能伤害展示未同步新公式"
+
+    state = game.create_game_state(2, True)
+    caster = Character(job, 99401, (120, 120))
+    target = Character("Knight", 99402, (360, 260))
+    caster.spawn_fx_timer = 0.0
+    target.spawn_fx_timer = 0.0
+    state["characters"] = [caster, target]
+    state["elapsed_time"] = 10.0
+    before = len(state["design_effects"])
+    cast_design_skill(caster, state, "meteor_storm")
+    meteors = [
+        effect for effect in state["design_effects"][before:]
+        if effect.effect_type == "meteor"
+    ]
+    assert len(meteors) == 4, "星陨术没有锁定 4 个坐标: %d" % len(meteors)
+    expected_damage = game.ASTROMANCER_METEOR_BASE_DAMAGE + caster.get_current_basic_damage()
+    arena = game.ARENA_RECT
+    for effect in meteors:
+        assert abs(effect.radius - 120.0) < 1e-6, "陨石区域半径不是 120"
+        assert abs(effect.lifetime - 1.0) < 1e-6, "陨石延迟不是 1 秒"
+        assert abs(effect.data.get("damage", 0.0) - expected_damage) < 1e-6, \
+            "陨石伤害不是 150 + 100% 攻击力"
+        assert arena.left <= effect.pos.x <= arena.right and arena.top <= effect.pos.y <= arena.bottom, \
+            "陨石坐标不在斗场范围内"
+    assert all((effect.pos - target.pos).length() > 1e-6 for effect in meteors), \
+        "陨石仍固定锁定在敌人身上，而不是全场随机坐标"
+    hp_before = target.hp
+    meteors[0].pos = pygame.Vector2(target.pos)
+    meteors[0].lifetime = 0.0
+    meteors[0].update(0.01, state)
+    assert target.hp < hp_before, "星陨落地后没有对范围内目标造成伤害"
+    assert not meteors[0].alive, "星陨落地后没有消失"
+    print("[astro] 占星师重做 OK（HP 850 / 攻击 20 / 4 枚 120 半径星陨）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -806,5 +862,6 @@ if __name__ == "__main__":
     check_attack_swing()
     check_walk_animation()
     check_special_figure_forms()
+    check_astromancer_rework()
     check_boss_portraits()
     print("ALL PASS")
