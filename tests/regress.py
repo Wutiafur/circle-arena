@@ -711,6 +711,50 @@ def check_walk_animation():
     print("[walk] 角色移动动作 OK（双腿交替 / 身体起伏 / 移动驱动）")
 
 
+def check_special_figure_forms():
+    """双生镜灵双形态外观、雀影附身小鸟外观与角色状态联动。"""
+    from game.character import Character
+    import game.character_figure as figure_mod
+
+    def render(job_name, color, variant=None):
+        canvas = pygame.Surface((200, 200), pygame.SRCALPHA)
+        canvas.fill((12, 18, 28))
+        figure_mod.draw_character_figure(
+            canvas, job_name, color, (100, 112), 26, 0, variant=variant,
+        )
+        return pygame.image.tostring(canvas, "RGB")
+
+    twin_job = "DesignRole93_twin_mirror"
+    twin_color = game.get_pokedex_data(twin_job)["color"]
+    white_frame = render(twin_job, (128, 128, 132), "white")
+    black_frame = render(twin_job, (128, 128, 132), "black")
+    assert white_frame != black_frame, "双生镜灵白镜与黑镜外观没有区别"
+    assert render(twin_job, twin_color) == white_frame, "双生镜灵默认图鉴造型不是白镜形态"
+
+    sparrow_job = "DesignRole116_sparrowhost"
+    sparrow_color = game.get_pokedex_data(sparrow_job)["color"]
+    human_frame = render(sparrow_job, sparrow_color)
+    bird_frame = render(sparrow_job, sparrow_color, "sparrow_bird")
+    assert human_frame != bird_frame, "雀影附身小鸟外观与本体外观没有区别"
+
+    twin = Character(twin_job, 99201, (100, 100))
+    assert twin.get_figure_variant() == "white", "双生镜灵初始形态不是白镜"
+    twin.set_twin_mirror_form("black")
+    assert twin.get_figure_variant() == "black", "双生镜灵切换黑镜后外观形态未同步"
+
+    state = game.create_game_state(2, True)
+    sparrow = Character(sparrow_job, 99203, (100, 100))
+    host = Character("Knight", 99204, (120, 100))
+    sparrow.spawn_fx_timer = 0.0
+    host.spawn_fx_timer = 0.0
+    state["characters"] = [sparrow, host]
+    state["elapsed_time"] = 10.0
+    assert sparrow.get_figure_variant() is None, "雀影未附身时不应显示小鸟外观"
+    sparrow.attach_sparrow_host(host, state)
+    assert sparrow.get_figure_variant() == "sparrow_bird", "雀影附身后外观没有变为小鸟"
+    print("[forms] 特殊形态外观 OK（镜灵双形态 / 雀影附身小鸟）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -761,5 +805,6 @@ if __name__ == "__main__":
     check_character_figures()
     check_attack_swing()
     check_walk_animation()
+    check_special_figure_forms()
     check_boss_portraits()
     print("ALL PASS")

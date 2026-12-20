@@ -6,12 +6,16 @@
 - 武器随 facing_angle 旋转指示朝向；副手 "second" 为左右手各一件，其余副手物品放在左手。
 - 以 CHARACTER_RADIUS=15 为基准等比缩放，4x 超采样后缩小，保留扁平配色。
 - 基础造型按 (角色, 颜色, 半径, 行走帧) 缓存，武器按 (类型, 颜色, 半径) 缓存并做角度缓存。
+- 支持特殊外观形态：双生镜灵的白镜 / 黑镜、雀影附身时的小雀形态。
 """
 import math
 
 import pygame
 
-from game.data import CHARACTER_RADIUS, BORDER_COLOR, mix_color, shade_color
+from game.data import (
+    CHARACTER_RADIUS, BORDER_COLOR, TWIN_MIRROR_JOB_NAME, SPARROW_JOB_NAME,
+    SPARROW_BLOOD_COLOR, mix_color, shade_color,
+)
 from game.figure_styles import FIGURE_STYLES
 
 _SUPERSAMPLE = 4
@@ -81,6 +85,16 @@ _STEEL_EDGE = (126, 143, 176)
 _WOOD = (140, 100, 62)
 _WOOD_DARK = (82, 58, 40)
 _DARK = (38, 42, 54)
+
+# 双生镜灵的两个战斗形态使用独立的艺术配色，避免黑镜形态只是灰色倒影。
+_TWIN_WHITE_OUTFIT = (246, 242, 232)
+_TWIN_BLACK_OUTFIT = (66, 56, 94)
+_TWIN_WHITE_HAIR = (242, 236, 222)
+_TWIN_BLACK_HAIR = (22, 20, 38)
+_TWIN_WHITE_HALO = (255, 224, 150)
+_TWIN_BLACK_HALO = (154, 112, 238)
+_TWIN_WHITE_SHARDS = ((255, 226, 156), (178, 228, 255), (255, 248, 220))
+_TWIN_BLACK_SHARDS = ((170, 122, 255), (94, 214, 255), (222, 112, 244))
 _SKIN = (238, 208, 172)
 _SKIN_PALE = (224, 224, 234)
 
@@ -104,7 +118,7 @@ def _px(value, scale):
 # ---------------------------------------------------------------------------
 # 基础人物
 # ---------------------------------------------------------------------------
-def _make_base(job_name, color, radius, style, walk_phase=None):
+def _make_base(job_name, color, radius, style, walk_phase=None, variant=None):
     offhand, outfit_style, head_style, extras = style[1], style[2], style[3], style[4]
     unit = radius / float(CHARACTER_RADIUS)
     scale = unit * _SUPERSAMPLE
@@ -137,6 +151,18 @@ def _make_base(job_name, color, radius, style, walk_phase=None):
     hair = (42, 46, 70)
     metal = _STEEL
     gold = _GOLD
+    mirror_variant = variant if job_name == TWIN_MIRROR_JOB_NAME and variant in ("white", "black") else None
+    halo_color = _GOLD
+    if mirror_variant is not None:
+        extras = set(extras)
+        extras.add("halo")
+        extras.add("pale")
+        if mirror_variant == "white":
+            hair = _TWIN_WHITE_HAIR
+            halo_color = _TWIN_WHITE_HALO
+        else:
+            hair = _TWIN_BLACK_HAIR
+            halo_color = _TWIN_BLACK_HALO
 
     def poly(points, fill, width=0.9):
         pts = [pos(x, y) for x, y in points]
@@ -210,6 +236,14 @@ def _make_base(job_name, color, radius, style, walk_phase=None):
                      (side * bottom_half * 0.92, bottom_y - 0.3),
                      (side * bottom_half * 0.45, bottom_y - 0.3)]
             pygame.draw.polygon(surface, outfit_dark, [pos(x, y) for x, y in panel])
+        if mirror_variant is not None:
+            # 镜灵长袍保持“一半纯白、一半漆黑”的双色拼合；形态切换时两半互换。
+            opposite = _TWIN_BLACK_OUTFIT if mirror_variant == "white" else _TWIN_WHITE_OUTFIT
+            poly([(-top_half, top_y + 0.2), (-0.4, top_y + 0.2),
+                  (-1.4, bottom_y - 0.3), (-bottom_half * 0.94, bottom_y - 0.3)],
+                 opposite, 0.9)
+            pygame.draw.line(surface, border, pos(0.0, top_y + 0.6),
+                             pos(-0.8, bottom_y - 0.6), length(0.7))
         pygame.draw.line(surface, outfit_light, pos(-bottom_half + 0.8, bottom_y - 1.2),
                          pos(bottom_half - 0.8, bottom_y - 1.2), length(1.2))
         for side in (-1, 1):
@@ -349,7 +383,7 @@ def _make_base(job_name, color, radius, style, walk_phase=None):
     if "halo" in extras:
         halo_rect = pygame.Rect(0, 0, length(18.6), length(9.6))
         halo_rect.center = pos(0, -12.2)
-        pygame.draw.ellipse(surface, (*_GOLD, 220), halo_rect, length(1.4))
+        pygame.draw.ellipse(surface, (*halo_color, 220), halo_rect, length(1.4))
 
     # ---- 头部 ----
     head_center = pos(0, -11.4)
@@ -551,6 +585,32 @@ def _make_base(job_name, color, radius, style, walk_phase=None):
             tip = pos(side * 4.8, -21.8)
             pygame.draw.circle(surface, outfit_light, tip, length(1.2))
             pygame.draw.circle(surface, border, tip, length(1.2), length(0.6))
+
+    if mirror_variant is not None:
+        shard_colors = _TWIN_WHITE_SHARDS if mirror_variant == "white" else _TWIN_BLACK_SHARDS
+        shard_specs = (
+            (-15.0, -16.0, 2.0), (14.6, -11.8, 1.8), (-12.2, -5.0, 1.3),
+            (13.8, 2.0, 1.5), (4.0, -22.0, 1.7), (-19.0, 2.5, 1.2),
+            (18.5, -21.0, 1.2), (-8.0, 19.0, 1.1),
+        )
+        for index, (sx, sy, size) in enumerate(shard_specs):
+            points = [pos(sx, sy - size), pos(sx + size * 0.65, sy),
+                      pos(sx, sy + size), pos(sx - size * 0.65, sy)]
+            pygame.draw.polygon(surface, shard_colors[index % len(shard_colors)], points)
+            pygame.draw.polygon(surface, border, points, length(0.5))
+        # 额前形态徽记：白镜为金色菱形，黑镜为紫色月牙。
+        gem_y = -17.2
+        if mirror_variant == "white":
+            gem_color = (255, 226, 150)
+            gem = [pos(0, gem_y - 1.8), pos(1.2, gem_y), pos(0, gem_y + 1.8), pos(-1.2, gem_y)]
+            pygame.draw.polygon(surface, gem_color, gem)
+            pygame.draw.polygon(surface, border, gem, length(0.5))
+        else:
+            gem_color = (154, 112, 238)
+            gem = [pos(-1.8, gem_y - 0.4), pos(0.3, gem_y - 1.8), pos(2.0, gem_y),
+                   pos(0.3, gem_y + 1.8), pos(-1.8, gem_y + 0.6)]
+            pygame.draw.polygon(surface, gem_color, gem)
+            pygame.draw.polygon(surface, border, gem, length(0.5))
 
     native_size = int(round(_BASE_HALF_UNITS * 2 * unit))
     base = pygame.transform.smoothscale(surface, (native_size, native_size))
@@ -900,7 +960,9 @@ def _make_weapon(weapon, color, radius, skin):
     elif weapon == "mirror":
         disc = pos(18.0, 1.0)
         pygame.draw.circle(surface, outfit, disc, length(9.0))
-        pygame.draw.circle(surface, (226, 236, 250), disc, length(7.4))
+        # 镜面玻璃跟随形态配色：白镜明亮，黑镜是暗玻璃；双持时一明一暗。
+        glass = mix_color(outfit, (226, 236, 250), 0.32)
+        pygame.draw.circle(surface, glass, disc, length(7.4))
         pygame.draw.circle(surface, border, disc, length(9.0), length(1.0))
         disc_arc = pygame.Rect(0, 0, length(14.0), length(14.0))
         disc_arc.center = disc
@@ -955,12 +1017,12 @@ def _finish(surface, unit):
 # ---------------------------------------------------------------------------
 # 缓存与入口
 # ---------------------------------------------------------------------------
-def _get_base(job_name, color, radius, style, walk_frame=None):
-    key = (job_name, tuple(color[:3]), round(radius, 2), walk_frame)
+def _get_base(job_name, color, radius, style, walk_frame=None, variant=None):
+    key = (job_name, tuple(color[:3]), round(radius, 2), walk_frame, variant)
     base = _BASE_CACHE.get(key)
     if base is None:
         walk_phase = None if walk_frame is None else walk_frame / float(WALK_FRAME_COUNT)
-        base = _make_base(job_name, color, radius, style, walk_phase=walk_phase)
+        base = _make_base(job_name, color, radius, style, walk_phase=walk_phase, variant=variant)
         _BASE_CACHE[key] = base
     return base
 
@@ -1070,8 +1132,126 @@ def _draw_attack_trail(surface, cx, cy, radius, facing_bucket, trail_start, trai
     surface.blit(overlay, (int(round(cx - ext)), int(round(cy - ext))))
 
 
+_SPARROW_BIRD_CACHE = {}
+_BIRD_HALF_UNITS = 21.0
+
+
+def _make_sparrow_bird(color, radius, facing):
+    """雀影附身时的外观：一只停在宿主头顶、带腐血紫羽的小雀。"""
+    unit = radius / float(CHARACTER_RADIUS)
+    scale = unit * _SUPERSAMPLE
+    size = int(round(_BIRD_HALF_UNITS * 2 * scale))
+    surface = pygame.Surface((size, size), pygame.SRCALPHA)
+    center = size / 2.0
+
+    def pos(x, y):
+        return (int(round(center + x * scale * facing)), int(round(center + y * scale)))
+
+    def length(value):
+        return max(1, int(round(value * scale)))
+
+    def poly(points, fill, width=0.8):
+        pts = [pos(x, y) for x, y in points]
+        pygame.draw.polygon(surface, fill, pts)
+        if width:
+            pygame.draw.polygon(surface, _BORDER, pts, length(width))
+
+    feather = mix_color(tuple(color[:3]), (255, 236, 208), 0.22)
+    feather_light = mix_color(feather, (255, 248, 226), 0.55)
+    feather_dark = mix_color(feather, (58, 34, 26), 0.45)
+    wing = mix_color(feather, (62, 38, 28), 0.32)
+    belly = (249, 230, 190)
+    beak = (246, 164, 76)
+    feet = (218, 124, 62)
+    dark = (30, 28, 40)
+    white = (255, 252, 240)
+
+    # 附身邪气光晕
+    aura = pygame.Surface((size, size), pygame.SRCALPHA)
+    for aurora_radius, alpha in ((17.5, 18), (13.5, 24), (9.5, 28)):
+        pygame.draw.circle(
+            aura, (*SPARROW_BLOOD_COLOR, alpha), pos(0, 0), length(aurora_radius),
+        )
+    surface.blit(aura, (0, 0))
+
+    # 尾羽：两根棕羽 + 一根受腐血染紫的尾羽
+    poly([(-5.0, 2.2), (-16.2, 1.6), (-15.2, 4.4), (-6.2, 5.0)], feather_dark, 0.8)
+    poly([(-5.6, 3.4), (-16.6, 5.8), (-14.2, 8.0), (-5.8, 6.4)], feather, 0.8)
+    poly([(-6.0, 1.6), (-17.2, 3.0), (-15.6, 4.0), (-6.4, 3.6)], SPARROW_BLOOD_COLOR, 0.8)
+
+    # 小爪
+    for foot_x in (-0.6, 3.2):
+        pygame.draw.line(surface, feet, pos(foot_x, 8.8),
+                         pos(foot_x - 0.7, 12.2), length(1.1))
+        pygame.draw.line(surface, feet, pos(foot_x - 0.7, 12.2),
+                         pos(foot_x - 2.2, 12.8), length(0.9))
+        pygame.draw.line(surface, feet, pos(foot_x - 0.7, 12.2),
+                         pos(foot_x + 0.9, 12.8), length(0.9))
+        pygame.draw.line(surface, _BORDER, pos(foot_x, 8.8),
+                         pos(foot_x - 0.7, 12.2), length(0.35))
+
+    # 圆滚滚的身体和浅色腹部
+    body_rect = pygame.Rect(0, 0, length(17.0), length(13.0))
+    body_rect.center = pos(0, 3.4)
+    pygame.draw.ellipse(surface, feather, body_rect)
+    pygame.draw.ellipse(surface, _BORDER, body_rect, length(0.9))
+    belly_rect = pygame.Rect(0, 0, length(10.4), length(8.0))
+    belly_rect.center = pos(2.2, 5.2)
+    pygame.draw.ellipse(surface, belly, belly_rect)
+    pygame.draw.ellipse(surface, (180, 146, 106), belly_rect, length(0.5))
+
+    # 头、脸颊、眼睛
+    pygame.draw.circle(surface, feather, pos(5.6, -1.8), length(5.4))
+    pygame.draw.circle(surface, _BORDER, pos(5.6, -1.8), length(5.4), length(0.9))
+    pygame.draw.ellipse(
+        surface, belly,
+        pygame.Rect(pos(4.6, -1.8), (length(5.4), length(4.0))),
+    )
+    eye = pos(7.0, -2.9)
+    pygame.draw.circle(surface, dark, eye, length(1.25))
+    pygame.draw.circle(surface, white, (eye[0] - max(1, length(0.35)), eye[1] - length(0.45)),
+                       max(1, length(0.45)))
+
+    # 喙
+    poly([(9.8, -2.6), (14.2, -1.4), (9.9, -0.2)], beak, 0.7)
+    pygame.draw.line(surface, mix_color(beak, (90, 46, 22), 0.45),
+                     pos(10.2, -1.4), pos(13.2, -1.2), length(0.7))
+
+    # 收起的翅膀
+    wing_points = [(-2.4, -0.2), (-8.0, -2.0), (-10.0, 1.6), (-8.6, 5.4), (-3.6, 4.4)]
+    poly(wing_points, wing, 0.8)
+    for start, end in (
+        ((-7.4, -1.4), (-8.8, 2.2)),
+        ((-5.8, -0.8), (-6.8, 3.4)),
+        ((-4.2, 0.0), (-4.8, 3.8)),
+    ):
+        pygame.draw.line(surface, feather_dark, pos(*start), pos(*end), length(0.7))
+    pygame.draw.line(surface, feather_light, pos(-3.4, -0.4), pos(-6.2, -1.0), length(0.8))
+
+    # 胸前的腐血印记
+    mark = pos(4.2, 4.2)
+    pygame.draw.circle(surface, SPARROW_BLOOD_COLOR, mark, length(1.1))
+    pygame.draw.circle(surface, (240, 220, 255), (mark[0] - max(1, length(0.3)), mark[1] - length(0.4)),
+                       max(1, length(0.4)))
+
+    native_size = int(round(_BIRD_HALF_UNITS * 2 * unit))
+    bird = pygame.transform.smoothscale(surface, (native_size, native_size))
+    if pygame.display.get_surface() is not None:
+        bird = bird.convert_alpha()
+    return bird
+
+
+def _get_sparrow_bird(color, radius, facing):
+    key = (tuple(color[:3]), round(radius, 2), facing)
+    bird = _SPARROW_BIRD_CACHE.get(key)
+    if bird is None:
+        bird = _make_sparrow_bird(color, radius, facing)
+        _SPARROW_BIRD_CACHE[key] = bird
+    return bird
+
+
 def draw_character_figure(surface, job_name, color, center, radius, facing_angle=0.0,
-                          attack_progress=None, walk_phase=None):
+                          attack_progress=None, walk_phase=None, variant=None, hit_flash=False):
     """为已登记角色绘制小人；未登记角色返回 False。
 
     attack_progress 为 None 时保持待机姿态；0.0~1.0 时播放一次普通攻击的
@@ -1082,18 +1262,29 @@ def draw_character_figure(surface, job_name, color, center, radius, facing_angle
     style = _NORMALIZED_STYLES.get(job_name)
     if style is None:
         return False
+    mirror_variant = None
+    if job_name == TWIN_MIRROR_JOB_NAME:
+        mirror_variant = variant if variant in ("white", "black") else "white"
+        variant = mirror_variant
     weapon, offhand, outfit_style, head_style, extras = style
     outfit = tuple(color[:3])
-    skin = _SKIN_PALE if "pale" in extras else _SKIN
+    if variant == "sparrow_bird" and job_name == SPARROW_JOB_NAME:
+        facing = 1 if math.cos(math.radians(facing_angle)) >= 0 else -1
+        bird = _get_sparrow_bird(outfit, radius, facing)
+        surface.blit(bird, bird.get_rect(center=(round(center[0]), round(center[1]))))
+        return True
+    if mirror_variant is not None and not hit_flash:
+        outfit = _TWIN_WHITE_OUTFIT if mirror_variant == "white" else _TWIN_BLACK_OUTFIT
+    skin = _SKIN_PALE if ("pale" in extras or mirror_variant is not None) else _SKIN
     unit = radius / float(CHARACTER_RADIUS)
     cx, cy = round(center[0]), round(center[1])
     body_offset_y = 0
     if walk_phase is None:
-        base = _get_base(job_name, outfit, radius, style)
+        base = _get_base(job_name, outfit, radius, style, variant=variant)
     else:
         phase = float(walk_phase) % 1.0
         walk_frame = int(phase * WALK_FRAME_COUNT) % WALK_FRAME_COUNT
-        base = _get_base(job_name, outfit, radius, style, walk_frame=walk_frame)
+        base = _get_base(job_name, outfit, radius, style, walk_frame=walk_frame, variant=variant)
         bob = abs(math.sin(phase * math.tau * 2.0)) * 1.15 * unit
         body_offset_y = -int(round(bob))
     surface.blit(base, base.get_rect(center=(cx, cy + body_offset_y)))
@@ -1134,7 +1325,10 @@ def draw_character_figure(surface, job_name, color, center, radius, facing_angle
 
     if offhand and offhand != "shield":
         offhand_name = weapon if offhand == "second" else offhand
-        off_sprite = _get_rotated_weapon(offhand_name, outfit, radius, skin, offhand_angle)
+        offhand_outfit = outfit
+        if mirror_variant is not None and not hit_flash:
+            offhand_outfit = _TWIN_BLACK_OUTFIT if mirror_variant == "white" else _TWIN_WHITE_OUTFIT
+        off_sprite = _get_rotated_weapon(offhand_name, offhand_outfit, radius, skin, offhand_angle)
         off_x = cx - int(round(5.0 * unit))
         surface.blit(off_sprite, off_sprite.get_rect(center=(off_x, shoulder_y)))
     return True

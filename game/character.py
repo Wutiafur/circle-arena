@@ -6138,6 +6138,14 @@ class Character:
     def is_sparrow(self):
         return self.job_name == SPARROW_JOB_NAME
 
+    def get_figure_variant(self):
+        """当前角色小人造型需要使用的特殊外观形态。"""
+        if self.is_twin_mirror():
+            return self.twin_mirror_form
+        if self.is_sparrow() and self.design_sparrow_host_id is not None:
+            return "sparrow_bird"
+        return None
+
     def attach_sparrow_host(self, host, game_state=None):
         if not self.is_sparrow() or self.design_sparrow_host_id is not None:
             return
@@ -9940,6 +9948,8 @@ class Character:
             attack_progress = 1.0 - self.attack_anim_timer / ATTACK_ANIM_DURATION
             attack_progress = max(0.0, min(1.0, attack_progress))
         walk_phase = self.walk_anim_phase if self.walk_anim_amount > 0.18 else None
+        figure_variant = self.get_figure_variant()
+        hit_flash = self.hit_flash_timer > 0
         if draw_character_figure(
             surface,
             self.job_name,
@@ -9949,6 +9959,8 @@ class Character:
             self.facing_angle,
             attack_progress=attack_progress,
             walk_phase=walk_phase,
+            variant=figure_variant,
+            hit_flash=hit_flash,
         ):
             return
         if self.is_twin_mirror():
