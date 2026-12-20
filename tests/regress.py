@@ -878,6 +878,103 @@ def check_corsair_rework():
     print("[corsair] 海盗重做 OK（HP 950 / 攻击 18 / 横向竖向各 12 发火炮）")
 
 
+def check_cultist_rework():
+    """狂热者：新数值、鲜血祭祀吸取护盾与血肉标记追击。"""
+    from game.character import Character
+    from game.engine import cast_design_skill
+    import game.data as data_module
+
+    job = "DesignRole49_cultist"
+    data = game.get_pokedex_data(job)
+    assert data.get("display_name") == "狂热者"
+    assert data.get("category") == "输出", "狂热者定位不是输出"
+    assert data.get("display_attack_type") == "近战", "狂热者攻击类型不是近战"
+    assert data.get("display_attack_tag") == "近物", "狂热者伤害类型不是近物"
+    assert abs(data["max_hp"] - 700.0) < 1e-6, "狂热者生命不是 700"
+    assert abs(data["attack_damage"] - 34.0) < 1e-6, "狂热者攻击不是 34"
+    assert abs(data["attack_interval"] - 1.5) < 1e-6, "狂热者攻速不是 1.5s/次"
+    assert abs(data["move_speed"] - 120.0) < 1e-6, "狂热者移速不是 120"
+    description = data.get("display_skill_description", "")
+    assert "最近100距离内所有角色5%最大生命值" in description, \
+        "鲜血祭祀没有描述 100 距离内吸取 5% 最大生命值"
+    assert "最大护盾为自身最大生命值的150%" in description, \
+        "鲜血祭祀没有描述 150% 最大生命值护盾上限"
+    assert "血肉" in description and "100%攻击力+1%目标最大生命值" in description \
+        and "20+5%自身最大生命值" in description, \
+        "鲜血祭祀没有描述血肉标记的伤害 / 回复"
+    rows = game.get_skill_damage_rows(job)
+    assert any("150%" in value for _, value in rows), "鲜血祭祀护盾上限展示未同步"
+    assert any("100%" in value and "1%" in value for _, value in rows), \
+        "鲜血祭祀血肉伤害展示未同步"
+    assert "flesh" in data_module.STATUS_ICON_DEFS, "缺少血肉标记的状态图标"
+
+    state = game.create_game_state(2, True)
+    caster = Character(job, 99501, (300, 300))
+    near_enemy = Character("Mage", 99502, (360, 300))
+    far_enemy = Character("Mage", 99503, (600, 300))
+    ally = Character("Knight", 99504, (270, 350))
+    for character in (caster, near_enemy, far_enemy, ally):
+        character.spawn_fx_timer = 0.0
+    state["characters"] = [caster, near_enemy, far_enemy, ally]
+    state["elapsed_time"] = 10.0
+    near_hp = near_enemy.hp
+    ally_hp = ally.hp
+    far_hp = far_enemy.hp
+    near_drain = near_enemy.max_hp * 0.05
+    ally_drain = ally.max_hp * 0.05
+    cast_design_skill(caster, state, "blood_ritual")
+    assert abs((near_hp - near_enemy.hp) - near_drain) < 1e-6, \
+        "鲜血祭祀没有抽取范围内敌人 5% 最大生命值"
+    assert abs((ally_hp - ally.hp) - ally_drain) < 1e-6, \
+        "鲜血祭祀没有抽取范围内友方 5% 最大生命值"
+    assert abs(far_enemy.hp - far_hp) < 1e-6, "鲜血祭祀影响了 100 距离外角色"
+    assert near_enemy.design_flesh_stacks == 1 and ally.design_flesh_stacks == 1, \
+        "鲜血祭祀没有给予范围内角色 1 层血肉标记"
+    assert far_enemy.design_flesh_stacks == 0 and caster.design_flesh_stacks == 0, \
+        "范围外角色或自身不应获得血肉标记"
+    assert abs(caster.true_shield - (near_drain + ally_drain)) < 1e-6, \
+        "鲜血祭祀护盾没有等于吸取总量"
+
+    # 护盾上限：已有护盾达到自身最大生命 150% 时不再增长
+    shield_cap = caster.max_hp * 1.5
+    caster.true_shield = shield_cap
+    cast_design_skill(caster, state, "blood_ritual")
+    assert abs(caster.true_shield - shield_cap) < 1e-6, "鲜血祭祀护盾超过了 150% 上限"
+
+    # 血肉标记：独立结算追加法伤与回复
+    dummy = Character("Sniper", 99505, (400, 400))
+    dummy.spawn_fx_timer = 0.0
+    dummy.physical_resistance = 1.0
+    dummy.spell_resistance = 1.0
+    dummy.design_flesh_stacks = 1
+    states = dummy.get_status_entries()
+    assert ("flesh", 1) in states, "血肉标记没有进入状态行"
+    state["characters"].append(dummy)
+    caster.hp = caster.max_hp - 100.0
+    caster_hp = caster.hp
+    dummy_hp = dummy.hp
+    expected_bonus = caster.get_current_basic_damage() + dummy.max_hp * 0.01
+    dealt, healed = caster.trigger_flesh_mark_on_hit(dummy, state)
+    assert dummy.design_flesh_stacks == 0, "血肉标记命中后没有消耗 1 层"
+    assert abs(dealt - expected_bonus) < 1e-6, "血肉标记追加伤害不是 100% 攻击力 + 1% 目标最大生命"
+    assert abs((dummy_hp - dummy.hp) - expected_bonus) < 1e-6
+    expected_heal = 20.0 + caster.max_hp * 0.05
+    assert abs(healed - expected_heal) < 1e-6, "血肉标记回复不是 20 + 5% 自身最大生命"
+    assert abs((caster.hp - caster_hp) - expected_heal) < 1e-6
+
+    # 真实普攻命中：触发血肉并消耗 1 层
+    near_enemy.design_flesh_stacks = 1
+    near_enemy.pos = pygame.Vector2(caster.pos) + pygame.Vector2(30, 0)
+    caster.hp = caster.max_hp * 0.5
+    caster_hp = caster.hp
+    near_hp = near_enemy.hp
+    caster.fire_basic_attack(near_enemy, state)
+    assert near_enemy.design_flesh_stacks == 0, "普攻命中带血肉目标后没有消耗标记"
+    assert near_enemy.hp < near_hp, "普攻命中带血肉目标后没有造成伤害"
+    assert caster.hp > caster_hp, "普攻触发血肉后没有回复自身生命"
+    print("[cultist] 狂热者重做 OK（HP 700 / 攻击 34 / 鲜血祭祀吸取 + 血肉追击）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -931,5 +1028,6 @@ if __name__ == "__main__":
     check_special_figure_forms()
     check_astromancer_rework()
     check_corsair_rework()
+    check_cultist_rework()
     check_boss_portraits()
     print("ALL PASS")

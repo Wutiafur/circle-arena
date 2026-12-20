@@ -771,6 +771,8 @@ class Character:
         self.design_star_mark_timer = 0.0
         self.design_star_mark_owner_id = None
         self.design_starfall_last_hit = -999.0
+        # 49 狂热者：血肉标记（挂给任意角色，普攻命中消耗）
+        self.design_flesh_stacks = 0
         # 145 断界剑豪：刃痕（挂给任意角色）/ 十方断界瞬斩状态机
         self.design_rift_marks = 0
         self.design_rift_mark_timer = 0.0
@@ -2606,6 +2608,39 @@ class Character:
         if self.design_rift_mark_timer == 0:
             self.design_rift_marks = 0
             self.design_rift_mark_owner_id = None
+
+    def trigger_flesh_mark_on_hit(self, target, game_state=None):
+        """49 狂热者：普攻命中带“血肉”标记的敌人时消耗 1 层，
+        追加（100% 攻击力 + 1% 目标最大生命值）法术伤害，并回复
+        （20 + 5% 自身最大生命值）生命。"""
+        if target is None:
+            return 0.0, 0.0
+        stacks = int(getattr(target, "design_flesh_stacks", 0))
+        if stacks <= 0:
+            return 0.0, 0.0
+        target.design_flesh_stacks = stacks - 1
+        bonus_damage = (
+            self.get_current_basic_damage() * CULTIST_FLESH_ATTACK_RATIO
+            + max(0.0, float(getattr(target, "max_hp", 0.0))) * CULTIST_FLESH_TARGET_HP_RATIO
+        )
+        dealt = 0.0
+        if getattr(target, "alive", False):
+            dealt = target.take_damage(
+                bonus_damage, source=self, damage_type="design_spell_cultist_flesh",
+                game_state=game_state,
+            )
+        heal_amount = CULTIST_FLESH_HEAL_BASE + self.max_hp * CULTIST_FLESH_HEAL_HP_RATIO
+        healed = self.heal(heal_amount)
+        if game_state is not None:
+            spawn_attack_impact(
+                game_state, target.pos, CULTIST_FLESH_HILITE_COLOR,
+                radius=14, thickness=2, burst_count=8,
+            )
+            spawn_damage_text(
+                game_state, self, 0.0,
+                text="+%d" % round(healed), color=CULTIST_FLESH_HEAL_COLOR,
+            )
+        return dealt, healed
 
     def begin_riftblade(self, game_state, candidates=None):
         """145 断界剑豪【十方断界】：排定瞬斩名单（优先刃痕层数最多者，其次最近）。"""
@@ -10819,6 +10854,9 @@ class Character:
         hole = int(getattr(self, "design_needle_pinhole", 0))
         if hole > 0:
             entries.append(("pinhole", hole))
+        flesh = int(getattr(self, "design_flesh_stacks", 0))
+        if flesh > 0:
+            entries.append(("flesh", flesh))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:

@@ -4018,7 +4018,12 @@ TOKEN_DAMAGE_ROWS = {
                                ("伏击爆炸", "{SUSANOO_PROWL_EXPLODE_DAMAGE:g}")],
     "xuanwu_bulwark": [("减伤加成", "{XUANWU_BULWARK_DAMAGE_REDUCTION:.0%}")],
     "hero_triple": [("三连击伤害", "35 + 自身最大生命 × 15%（每段）")],
-    "blood_ritual": [("处决条件", "目标生命低于 20% 时直接斩杀")],
+    "blood_ritual": [
+        ("吸取比例", "{CULTIST_BLOOD_RITUAL_RADIUS:g} 距离内所有角色 {CULTIST_BLOOD_RITUAL_DRAIN_RATIO:.0%} 最大生命值"),
+        ("护盾上限", "自身最大生命值的 {CULTIST_BLOOD_RITUAL_SHIELD_CAP_RATIO:.0%}"),
+        ("血肉标记·追加伤害", "{CULTIST_FLESH_ATTACK_RATIO:.0%} 攻击力 + {CULTIST_FLESH_TARGET_HP_RATIO:.0%} 目标最大生命值（法术）"),
+        ("血肉标记·回复", "{CULTIST_FLESH_HEAL_BASE:g} + {CULTIST_FLESH_HEAL_HP_RATIO:.0%} 自身最大生命值"),
+    ],
     "mind_steal": [("伤害来源", "窃取目标当前攻击力，按其 100% 结算")],
     "ghost_fear": [("机制", "范围恐吓并造成法术伤害")],
     "ironvow_taunt": [("嘲讽半径", "{IRONVOW_TAUNT_RADIUS:g}"),
@@ -4909,6 +4914,7 @@ STATUS_ICON_DEFS = {
     "scatterbreak": ("crack", (150, 166, 190), "碎甲", "被单次霰弹多枚命中后受到伤害提升，上限 +20%"),
     "coffin": ("hex", (168, 216, 255), "冰棺", "冻结期间无法被治疗，且受到的法术伤害 +40%"),
     "imbalance": ("crack", (212, 132, 84), "失衡", "移速 -15%"),
+    "flesh": ("diamond", (214, 78, 92), "血肉", "普攻命中时触发狂热者的追加法术伤害与回复，并消耗 1 层"),
     "warwound": ("bar", (206, 178, 96), "战伤", "圣拳战医的强化资源，数值为当前累积层数"),
     "shells": ("bar", (150, 166, 190), "弹匣", "破片枪手剩余霰弹数，打空后进入装填"),
     "ammo": ("bar", (214, 178, 92), "支援弹", "弹药中继师剩余支援弹数量"),
@@ -6073,6 +6079,19 @@ CANNON_SUPPORT_OUTSIDE_MARGIN = 18.0
 CANNON_SUPPORT_LANE_MARGIN = 26.0
 CANNON_SUPPORT_COLOR = (232, 190, 112)
 CANNON_SUPPORT_VISUAL_RADIUS = 7.0
+# 49 狂热者【鲜血祭祀】
+CULTIST_JOB_NAME = "DesignRole49_cultist"
+CULTIST_BLOOD_RITUAL_RADIUS = 100.0
+CULTIST_BLOOD_RITUAL_DRAIN_RATIO = 0.05
+CULTIST_BLOOD_RITUAL_SHIELD_CAP_RATIO = 1.50
+CULTIST_FLESH_MARK_LAYERS = 1
+CULTIST_FLESH_ATTACK_RATIO = 1.0
+CULTIST_FLESH_TARGET_HP_RATIO = 0.01
+CULTIST_FLESH_HEAL_BASE = 20.0
+CULTIST_FLESH_HEAL_HP_RATIO = 0.05
+CULTIST_BLOOD_COLOR = (196, 54, 72)
+CULTIST_FLESH_HILITE_COLOR = (236, 92, 104)
+CULTIST_FLESH_HEAL_COLOR = (238, 132, 136)
 # 45 疫医加强：毒爆层数 / 扩散 / 大招伤害
 PLAGUE_BURST_STACKS = 7.0
 PLAGUE_SPREAD_RADIUS = 100.0

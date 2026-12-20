@@ -4251,6 +4251,10 @@ def fire_design_basic_attack(attacker, target, game_state):
             dealt = target.take_damage(damage, source=attacker, damage_type=attacker.get_design_damage_type("basic_melee"), game_state=game_state)
             if dealt > 0:
                 apply_design_hit_effects(attacker, target, game_state, True)
+                # 49 狂热者【血肉】：普攻命中带标记目标时消耗 1 层，
+                # 追加法术伤害并回复自身生命
+                if role_num == 49:
+                    attacker.trigger_flesh_mark_on_hit(target, game_state)
                 # 133 赤刃血姬【噬血本能】：普攻命中回复该次伤害 20%（二连击每段分别结算）
                 if role_num == 133:
                     attacker.heal(dealt * CRIMSON_LIFESTEAL_RATIO)
@@ -5160,11 +5164,47 @@ def cast_design_skill(caster, game_state, token=None):
             else:
                 fire_edge_shell((x, arena.bottom + margin), (0.0, -1.0))
     elif token == "blood_ritual":
-        for enemy in list(enemies):
-            if enemy.hp > 0 and enemy.hp <= enemy.max_hp * 0.2:
-                pos = pygame.Vector2(enemy.pos)
-                enemy.take_damage(enemy.hp + 1.0, source=caster, damage_type="true_design_blood_ritual", game_state=game_state)
-                apply_aoe_damage(pos, 48.0, 40.0, caster.owner_id, game_state, source=caster, damage_type="design_physical_blood_burst")
+        # 49 狂热者【鲜血祭祀】：吸收 100 距离内所有其他角色 5% 最大生命值，
+        # 总量转为自身护盾（上限为自身最大生命值的 150%），并给予每名受影响角色
+        # 1 层“血肉”标记。敌方按真实伤害结算，友方最多扣至 1 点生命。
+        center = pygame.Vector2(caster.pos)
+        drained_total = 0.0
+        for unit in get_targetables(game_state):
+            if not isinstance(unit, Character) or unit is caster or not unit.alive:
+                continue
+            if (unit.pos - center).length() > CULTIST_BLOOD_RITUAL_RADIUS + unit.radius:
+                continue
+            drain_amount = unit.max_hp * CULTIST_BLOOD_RITUAL_DRAIN_RATIO
+            if unit.owner_id == caster.owner_id:
+                actual = min(drain_amount, max(0.0, unit.hp - 1.0))
+                if actual > 0:
+                    unit.hp -= actual
+                    drained_total += actual
+            else:
+                dealt = unit.take_damage(
+                    drain_amount, source=caster,
+                    damage_type="true_cultist_blood_ritual",
+                    game_state=game_state, ignore_shields=True,
+                )
+                drained_total += dealt
+            if unit.alive:
+                unit.design_flesh_stacks = (
+                    int(getattr(unit, "design_flesh_stacks", 0)) + CULTIST_FLESH_MARK_LAYERS
+                )
+                game_state["beam_events"].append(BeamEvent(unit.pos, center, CULTIST_BLOOD_COLOR))
+                spawn_attack_impact(
+                    game_state, unit.pos, CULTIST_BLOOD_COLOR,
+                    radius=10, thickness=2, burst_count=6,
+                )
+        if drained_total > 0:
+            shield_cap = caster.max_hp * CULTIST_BLOOD_RITUAL_SHIELD_CAP_RATIO
+            shield_gain = min(drained_total, max(0.0, shield_cap - caster.true_shield))
+            if shield_gain > 0:
+                caster.add_true_shield(shield_gain)
+        spawn_attack_impact(
+            game_state, center, CULTIST_BLOOD_COLOR,
+            radius=CULTIST_BLOOD_RITUAL_RADIUS, thickness=3, burst_count=24,
+        )
     elif token == "bloodwraith_blood_pool":
         caster.bloodwraith_shield_timer = BLOODWRAITH_SHIELD_DURATION
         caster.bloodwraith_shield_hp = max(caster.bloodwraith_shield_hp, caster.max_hp * BLOODWRAITH_SHIELD_RATIO)
