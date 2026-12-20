@@ -27,12 +27,10 @@ TEXTS = {
     "menu.settings": {"zh": "设置", "en": "Settings"},
     "menu.weapon_drops": {"zh": "关闭定时武器掉落", "en": "Disable timed weapon drops"},
     "menu.footer": {
-        "zh": "已收录 {} 名角色 · 圆环斗场 v0.9.5.6 · Enter 进入死斗战",
-        "en": "{} characters · Circle Arena v0.9.5.6 · Enter to start",
+        "zh": "已收录 {} 名角色 · 圆环斗场 v0.9.5.7 · Enter 进入死斗战",
+        "en": "{} characters · Circle Arena v0.9.5.7 · Enter to start",
     },
     "menu.language": {"zh": "EN", "en": "中文"},
-    "menu.showcase_tag": {"zh": "最终 BOSS", "en": "FINAL BOSS"},
-    "menu.showcase_name": {"zh": "深渊之主", "en": "ABYSS LORD"},
     # ===== 通用 =====
     "common.return": {"zh": "返回主菜单", "en": "Back to Menu"},
     "common.back": {"zh": "返回", "en": "Back"},

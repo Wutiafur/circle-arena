@@ -46,7 +46,7 @@ def get_menu_logo_font():
     return _MENU_LOGO_FONT
 
 
-def _get_menu_panel_surface(width, height, radius=20, fill=(10, 18, 32), alpha=232,
+def _get_menu_panel_surface(width, height, radius=20, fill=(10, 18, 32), alpha=218,
                             border=(76, 112, 154), accent=(232, 192, 112)):
     key = (width, height, radius, tuple(fill), int(alpha), tuple(border), tuple(accent))
     cached = _MENU_PANEL_CACHE.get(key)
@@ -203,22 +203,6 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
             pygame.draw.line(screen, (22, 28, 36), (gx, 0), (gx, SCREEN_HEIGHT), 1)
         for gy in range(0, SCREEN_HEIGHT, 40):
             pygame.draw.line(screen, (22, 28, 36), (0, gy), (SCREEN_WIDTH, gy), 1)
-
-    # 右侧展示立绘：深渊之主；面板盖住其左侧，保留右半的剪影
-    showcase_rect = pygame.Rect(466, 160, 410, 590)
-    menu_art.draw_soft_glow(screen, (704, 464), 300, (122, 84, 226), 62, steps=18)
-    menu_art.draw_soft_glow(screen, (738, 372), 190, (70, 176, 255), 36, steps=14)
-    showcase_drawn = boss_art.draw_boss_portrait(screen, "CampaignBoss_AbyssLord", showcase_rect)
-    if showcase_drawn is not None:
-        cap_x = 706
-        pygame.draw.line(screen, (232, 192, 112), (cap_x - 58, 756), (cap_x + 58, 756), 1)
-        tag = subtitle_font.render(i18n.t("menu.showcase_tag"), True, (236, 200, 136))
-        screen.blit(tag, tag.get_rect(center=(cap_x, 774)))
-        cap_shadow = title_font.render(i18n.t("menu.showcase_name"), True, (4, 8, 18))
-        cap_name = title_font.render(i18n.t("menu.showcase_name"), True, (246, 249, 255))
-        name_rect = cap_name.get_rect(center=(cap_x, 800))
-        screen.blit(cap_shadow, name_rect.move(2, 2))
-        screen.blit(cap_name, name_rect)
 
     # 左侧玻璃面板
     panel_rect = pygame.Rect(40, 150, 504, 586)
