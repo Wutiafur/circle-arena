@@ -25,6 +25,7 @@ _MOTE_CACHE = {}
 _AMBIENT_SEED = 20261220
 _AMBIENT_MOTES = None
 _AMBIENT_STARS = None
+_APP_BACKDROP_CACHE = {}
 
 
 def _load_asset(name):
@@ -111,21 +112,29 @@ def draw_app_backdrop(surface):
     if background is None:
         surface.fill((12, 16, 22))
         return
-    if background.get_size() != surface.get_size():
-        background = pygame.transform.smoothscale(background, surface.get_size())
-    surface.blit(background, (0, 0))
-    # 给顶部和底部一点压暗，保证标题与底部提示始终清晰
-    overlay = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
-    width, height = surface.get_size()
-    for y in range(0, min(height, 150)):
-        alpha = int(80 * (1.0 - y / 150.0))
-        if alpha > 0:
-            pygame.draw.line(overlay, (2, 5, 12, alpha), (0, y), (width, y))
-    for y in range(max(0, height - 130), height):
-        alpha = int(80 * ((y - (height - 130)) / 130.0))
-        if alpha > 0:
-            pygame.draw.line(overlay, (2, 5, 12, alpha), (0, y), (width, y))
-    surface.blit(overlay, (0, 0))
+    cache_key = surface.get_size()
+    cached = _APP_BACKDROP_CACHE.get(cache_key)
+    if cached is None:
+        background = get_app_background() or get_menu_background()
+        if background.get_size() != cache_key:
+            background = pygame.transform.smoothscale(background, cache_key)
+        else:
+            background = background.copy()
+        # 给顶部和底部一点压暗，保证标题与底部提示始终清晰
+        overlay = pygame.Surface(cache_key, pygame.SRCALPHA)
+        width, height = cache_key
+        for y in range(0, min(height, 150)):
+            alpha = int(80 * (1.0 - y / 150.0))
+            if alpha > 0:
+                pygame.draw.line(overlay, (2, 5, 12, alpha), (0, y), (width, y))
+        for y in range(max(0, height - 130), height):
+            alpha = int(80 * ((y - (height - 130)) / 130.0))
+            if alpha > 0:
+                pygame.draw.line(overlay, (2, 5, 12, alpha), (0, y), (width, y))
+        background.blit(overlay, (0, 0))
+        cached = background
+        _APP_BACKDROP_CACHE[cache_key] = cached
+    surface.blit(cached, (0, 0))
 
 
 def _get_pulse_glow(radius, color, power, steps):

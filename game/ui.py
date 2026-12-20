@@ -84,6 +84,33 @@ def _mix_rgb(color_a, color_b, amount):
     return tuple(int(round(a * (1.0 - amount) + b * amount)) for a, b in zip(color_a, color_b))
 
 
+def draw_screen_heading(screen, title_font, text, center_y=54, color=(246, 238, 222),
+                        ornament_color=(190, 152, 96), shadow=True):
+    """非战斗界面的统一标题：暖白字 + 金线菱形饰。"""
+    if shadow:
+        shadow_surface = title_font.render(text, True, (3, 5, 11))
+        screen.blit(shadow_surface, shadow_surface.get_rect(center=(SCREEN_WIDTH // 2 + 2, center_y + 2)))
+    title = title_font.render(text, True, color)
+    title_rect = title.get_rect(center=(SCREEN_WIDTH // 2, center_y))
+    screen.blit(title, title_rect)
+    half_width = title_rect.width // 2
+    gap = 22
+    line_length = 96
+    for side in (-1, 1):
+        start_x = SCREEN_WIDTH // 2 + side * (half_width + gap)
+        end_x = start_x + side * line_length
+        end_x = max(22, min(SCREEN_WIDTH - 22, end_x))
+        length = abs(end_x - start_x)
+        if length < 22:
+            continue
+        pygame.draw.line(screen, ornament_color, (start_x, center_y), (end_x, center_y), 1)
+        pygame.draw.polygon(
+            screen, (232, 198, 132),
+            [(end_x, center_y - 4), (end_x + 4, center_y), (end_x, center_y + 4), (end_x - 4, center_y)],
+        )
+    return title_rect
+
+
 def get_menu_title_surface():
     """主菜单 Logo 标题：书法 / 衬线展示字体 + 金箔渐变 + 深色描边与投影。"""
     language = "en" if i18n.is_english() else "zh"
@@ -643,10 +670,9 @@ def draw_pause_menu(surface, title_font, subtitle_font, button_font, hover_name)
 
 
 def draw_pokedex(screen, title_font, subtitle_font, body_font, button_font, selected_name, list_scroll_offset, detail_scroll_offset, hover_name, search_query="", stats=None, ordered_names=None, cached_detail=None, list_thumb_dragging=False, sort_mode="number"):
-    screen.fill(BACKGROUND_COLOR)
+    menu_art.draw_app_backdrop(screen)
 
-    title = title_font.render(i18n.t("pokedex.title"), True, TEXT_COLOR)
-    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 48)))
+    draw_screen_heading(screen, title_font, i18n.t("pokedex.title"), center_y=48)
 
     progress_text = subtitle_font.render(i18n.t("pokedex.collected", len(CHARACTER_DATA), len(JOB_DEFS)), True, (150, 164, 180))
     screen.blit(progress_text, progress_text.get_rect(midtop=(SCREEN_WIDTH // 2, 86)))
@@ -779,10 +805,9 @@ def draw_pokedex(screen, title_font, subtitle_font, body_font, button_font, sele
 
 
 def draw_effectdex(screen, title_font, subtitle_font, body_font, button_font, selected_name, list_scroll_offset, detail_scroll_offset, hover_name):
-    screen.fill(BACKGROUND_COLOR)
+    menu_art.draw_app_backdrop(screen)
 
-    title = title_font.render(EFFECT_UI_TEXT["title"], True, TEXT_COLOR)
-    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
+    draw_screen_heading(screen, title_font, EFFECT_UI_TEXT["title"], center_y=54)
 
     list_panel = pygame.Rect(36, 104, 240, 620)
     detail_panel = pygame.Rect(300, 104, 464, 620)
@@ -832,11 +857,10 @@ def draw_effectdex(screen, title_font, subtitle_font, body_font, button_font, se
 
 
 def draw_win_rate_screen(screen, title_font, subtitle_font, body_font, button_font, hover_name, scroll_offset, stats):
-    screen.fill(BACKGROUND_COLOR)
+    menu_art.draw_app_backdrop(screen)
 
-    title = title_font.render("胜率", True, TEXT_COLOR)
+    draw_screen_heading(screen, title_font, "胜率", center_y=52)
     subtitle = subtitle_font.render("统计每个角色的场次、获胜次数与胜率", True, (180, 192, 208))
-    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 52)))
     screen.blit(subtitle, subtitle.get_rect(center=(SCREEN_WIDTH // 2, 84)))
 
     top_three_jobs = set(get_top_three_jobs(stats, min_matches=3))
@@ -912,9 +936,8 @@ def draw_campaign_mode(screen, title_font, subtitle_font, body_font, button_font
     """闯关模式选择：普通 / 肉鸽。"""
     from game import campaign as campaign_mod
 
-    screen.fill(BACKGROUND_COLOR)
-    title = title_font.render("闯关模式", True, TEXT_COLOR)
-    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 90)))
+    menu_art.draw_app_backdrop(screen)
+    draw_screen_heading(screen, title_font, "闯关模式", center_y=90)
 
     cards = [
         (campaign_mod.CAMPAIGN_MODE_NORMAL, pygame.Rect(70, 190, 330, 320)),
@@ -956,10 +979,12 @@ def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_fon
     """关卡奖励选择：藏品卡片（增益+减益双栏）、增益卡片（纯正面）、随机英雄卡片。"""
     from game import campaign as campaign_mod
 
-    screen.fill(BACKGROUND_COLOR)
+    menu_art.draw_app_backdrop(screen)
     layer_label = campaign_mod.stage_label(stage_index) if hasattr(campaign_mod, "stage_label") else ("第 %d 关" % stage_index)
-    title = title_font.render("%s 通过 · %s" % (layer_label, group_label or "选择奖励"), True, (200, 150, 240))
-    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 68)))
+    draw_screen_heading(
+        screen, title_font, "%s 通过 · %s" % (layer_label, group_label or "选择奖励"),
+        center_y=68, color=(222, 198, 250),
+    )
 
     card_w, card_h = 250, 232
     gap = 26
@@ -1058,10 +1083,12 @@ def draw_campaign_result(screen, title_font, subtitle_font, body_font, button_fo
     """通关结算面板。"""
     from game import campaign as campaign_mod
 
-    screen.fill(BACKGROUND_COLOR)
+    menu_art.draw_app_backdrop(screen)
     accent = (255, 214, 120) if cleared else (224, 120, 120)
-    title = title_font.render("恭喜通关！" if cleared else "闯关失败", True, accent)
-    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 110)))
+    draw_screen_heading(
+        screen, title_font, "恭喜通关！" if cleared else "闯关失败",
+        center_y=110, color=accent,
+    )
 
     panel = pygame.Rect(140, 170, 600, 380)
     draw_panel(screen, panel, MENU_PANEL, accent_color=accent, radius=16, shadow_offset=(3, 4))
@@ -1134,9 +1161,8 @@ def campaign_bossdex_thumb_rect(layout, scroll):
 
 def draw_campaign_bossdex(screen, title_font, subtitle_font, body_font, button_font, entries, selected_index, scroll):
     """BOSS 图鉴：左侧可滚动列表，右侧详细数值与机制。"""
-    screen.fill(BACKGROUND_COLOR)
-    title = title_font.render("BOSS 图鉴", True, TEXT_COLOR)
-    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 62)))
+    menu_art.draw_app_backdrop(screen)
+    draw_screen_heading(screen, title_font, "BOSS 图鉴", center_y=62)
     hint = subtitle_font.render("滚轮或拖动滚动条查看 · 点击左侧卡片切换详情", True, (150, 164, 180))
     screen.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 94)))
 
@@ -1261,7 +1287,7 @@ def draw_campaign_bossdex(screen, title_font, subtitle_font, body_font, button_f
 
 def draw_campaign_boss_portrait(screen, title_font, subtitle_font, body_font, button_font, entry):
     """BOSS 立绘大图查看：左侧信息栏，右侧完整插画。"""
-    screen.fill(BACKGROUND_COLOR)
+    menu_art.draw_app_backdrop(screen)
     for gx in range(0, SCREEN_WIDTH, 40):
         pygame.draw.line(screen, (20, 26, 34), (gx, 0), (gx, SCREEN_HEIGHT), 1)
     for gy in range(0, SCREEN_HEIGHT, 40):
@@ -1339,9 +1365,8 @@ def draw_campaign_select(screen, title_font, subtitle_font, body_font, button_fo
     """闯关模式队伍选择：单列可滚动列表，点击切换，最多 3 人。"""
     from game import campaign as campaign_mod
 
-    screen.fill(BACKGROUND_COLOR)
-    title = title_font.render("闯关模式 · 选择队伍", True, TEXT_COLOR)
-    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
+    menu_art.draw_app_backdrop(screen)
+    draw_screen_heading(screen, title_font, "闯关模式 · 选择队伍", center_y=54)
 
     hint = subtitle_font.render(
         "点击角色加入或移出队伍（最多 %d 人） · 已选 %d 人" % (team_limit, len(selected)),
@@ -1432,9 +1457,11 @@ def draw_campaign_buff(screen, title_font, subtitle_font, body_font, button_font
     """通关后三选一增益卡片。"""
     from game import campaign as campaign_mod
 
-    screen.fill(BACKGROUND_COLOR)
-    title = title_font.render("第 %d 关通过！选择一项增益" % stage_index, True, (255, 214, 120))
-    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 72)))
+    menu_art.draw_app_backdrop(screen)
+    draw_screen_heading(
+        screen, title_font, "第 %d 关通过！选择一项增益" % stage_index,
+        center_y=72, color=(255, 214, 120),
+    )
 
     card_w, card_h = 240, 300
     gap = 30
@@ -1469,10 +1496,9 @@ def draw_campaign_buff(screen, title_font, subtitle_font, body_font, button_font
 
 def draw_factiondex(screen, title_font, subtitle_font, body_font, button_font, factions, selected_index, hover_index=None, hover_name=None):
     """阵营图鉴：左侧阵营列表，右侧羁绊与成员详情。"""
-    screen.fill(BACKGROUND_COLOR)
+    menu_art.draw_app_backdrop(screen)
 
-    title = title_font.render("阵营图鉴", True, TEXT_COLOR)
-    screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
+    draw_screen_heading(screen, title_font, "阵营图鉴", center_y=54)
 
     list_panel = pygame.Rect(36, 104, 240, 620)
     detail_panel = pygame.Rect(300, 104, 464, 620)
@@ -1686,7 +1712,7 @@ def draw_follow_panel(surface, title_font, body_font, character):
 def draw_battle_sidebar(surface, title_font, subtitle_font, body_font, game_state, active_tab, hover_tab, follow_character_id=None, scroll_offset=0, speed_text=""):
     sidebar_rect = pygame.Rect(0, 0, BATTLE_SIDEBAR_WIDTH, BATTLE_WINDOW_HEIGHT)
     panel_rect = sidebar_rect.inflate(-16, -16)
-    surface.fill((10, 14, 20), sidebar_rect)
+    menu_art.draw_app_backdrop(surface)
     draw_panel(surface, panel_rect, (18, 24, 32), accent_color=(84, 128, 184), radius=14)
     pygame.draw.line(surface, BORDER_COLOR, (sidebar_rect.left, 0), (sidebar_rect.left, BATTLE_WINDOW_HEIGHT), 2)
 

@@ -17,6 +17,7 @@ from game import i18n
 from game import campaign
 from game import boss_art
 from game import transitions
+from game import menu_art
 
 
 
@@ -398,13 +399,12 @@ def ban_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
                 return "menu"
 
         canvas = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
-        canvas.fill(BACKGROUND_COLOR)
-        for gx in range(0, SCREEN_WIDTH, 40):
-            pygame.draw.line(canvas, (22, 28, 36), (gx, 0), (gx, SCREEN_HEIGHT), 1)
-        for gy in range(0, SCREEN_HEIGHT, 40):
-            pygame.draw.line(canvas, (22, 28, 36), (0, gy), (SCREEN_WIDTH, gy), 1)
-        title = title_font.render(f"禁用角色（{len(runtime._DISABLED_ROLE_KEYS)}/{MAX_DISABLED_ROLES}）：被禁角色不会出现在自动对战中", True, TEXT_COLOR)
-        canvas.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 66)))
+        menu_art.draw_app_backdrop(canvas)
+        draw_screen_heading(
+            canvas, title_font,
+            f"禁用角色（{len(runtime._DISABLED_ROLE_KEYS)}/{MAX_DISABLED_ROLES}）：被禁角色不会出现在自动对战中",
+            center_y=66,
+        )
         hint = subtitle_font.render("点击切换禁用，最多 3 个 · 滚轮滚动 · Esc 返回", True, (150, 164, 180))
         canvas.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 96)))
         draw_panel(canvas, grid_panel, (16, 22, 30), radius=14)
@@ -491,13 +491,8 @@ def bet_loop(screen, clock, title_font, subtitle_font, body_font, button_font, g
                 return "cancel"
 
         canvas = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
-        canvas.fill(BACKGROUND_COLOR)
-        for gx in range(0, SCREEN_WIDTH, 40):
-            pygame.draw.line(canvas, (22, 28, 36), (gx, 0), (gx, SCREEN_HEIGHT), 1)
-        for gy in range(0, SCREEN_HEIGHT, 40):
-            pygame.draw.line(canvas, (22, 28, 36), (0, gy), (SCREEN_WIDTH, gy), 1)
-        title = title_font.render("入场押注：猜本局冠军！猜中结算送上冠军称号", True, TEXT_COLOR)
-        canvas.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 66)))
+        menu_art.draw_app_backdrop(canvas)
+        draw_screen_heading(canvas, title_font, "入场押注：猜本局冠军！猜中结算送上冠军称号", center_y=66)
         hint = subtitle_font.render("点击角色头像押注 · 参考下方历史胜率 · 滚轮滚动 · 也可跳过或返回", True, (150, 164, 180))
         canvas.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 100)))
         draw_panel(canvas, grid_panel, (16, 22, 30), radius=14)
@@ -624,8 +619,7 @@ def setup_loop(screen, clock, title_font, subtitle_font, body_font, button_font,
         canvas.blit(overlay, (0, 0))
         pygame.draw.rect(canvas, BORDER_COLOR, ARENA_RECT, 3)
         pygame.draw.line(canvas, (255, 214, 120), (round(mid_x), ARENA_RECT.top), (round(mid_x), ARENA_RECT.bottom), 2)
-        title = title_font.render("战前布阵：拖拽角色到自己半场任意位置", True, TEXT_COLOR)
-        canvas.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 40)))
+        draw_screen_heading(canvas, title_font, "战前布阵：拖拽角色到自己半场任意位置", center_y=40)
         hint = subtitle_font.render("红方只能放左半场 · 蓝方只能放右半场 · 不可重叠 · Esc 返回选人", True, (150, 164, 180))
         canvas.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 72)))
         red_hint = subtitle_font.render("红方领地（左）", True, (255, 170, 160))
@@ -1015,8 +1009,10 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
         title_text = campaign.stage_label(stage_index) + " · 部署站位"
         if campaign.is_layer_boss_stage(stage_index):
             title_text = campaign.stage_label(stage_index) + " · 层 BOSS 关"
-        title = title_font.render(title_text, True, (255, 214, 120) if campaign.is_layer_boss_stage(stage_index) else TEXT_COLOR)
-        scene.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 54)))
+        draw_screen_heading(
+            scene, title_font, title_text, center_y=54,
+            color=(255, 214, 120) if campaign.is_layer_boss_stage(stage_index) else (246, 238, 222),
+        )
         hint = subtitle_font.render("拖动我方角色部署到左半场 · 敌方强化 ×%.2f" % (1.0 + 0.07 * max(0, stage_index - 1)), True, (150, 164, 180))
         scene.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 88)))
 
@@ -1393,13 +1389,8 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
                 return "menu"
 
         canvas = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
-        canvas.fill(BACKGROUND_COLOR)
-        for gx in range(0, SCREEN_WIDTH, 40):
-            pygame.draw.line(canvas, (22, 28, 36), (gx, 0), (gx, SCREEN_HEIGHT), 1)
-        for gy in range(0, SCREEN_HEIGHT, 40):
-            pygame.draw.line(canvas, (22, 28, 36), (0, gy), (SCREEN_WIDTH, gy), 1)
-        title = title_font.render("红蓝擂台赛：红队 vs 蓝队（每队 1~8 人）", True, TEXT_COLOR)
-        canvas.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 62)))
+        menu_art.draw_app_backdrop(canvas)
+        draw_screen_heading(canvas, title_font, "红蓝擂台赛：红队 vs 蓝队（每队 1~8 人）", center_y=62)
         hint = subtitle_font.render("点击角色加入/移出队伍 · 滚轮或拖动滑动条滚动 · Esc 返回", True, (150, 164, 180))
         canvas.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 98)))
 
@@ -2152,10 +2143,9 @@ def settings_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
                     break
 
         canvas_surface = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
-        canvas_surface.fill(BACKGROUND_COLOR)
+        menu_art.draw_app_backdrop(canvas_surface)
 
-        title = title_font.render("设置", True, TEXT_COLOR)
-        canvas_surface.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 70)))
+        draw_screen_heading(canvas_surface, title_font, "设置", center_y=70)
 
         panel = pygame.Rect(174, 150, 452, 480)
         draw_panel(canvas_surface, panel, MENU_PANEL, accent_color=(110, 170, 255), radius=18)

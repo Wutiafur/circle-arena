@@ -201,6 +201,12 @@ def check_menu_art():
     assert emblem is not None, "主界面徽记资源缺失"
     masks = emblem.get_masks()
     assert len(masks) >= 4 and masks[3] != 0, "主界面徽记缺少透明通道"
+    app_background = menu_art.get_app_background()
+    assert app_background is not None, "通用界面背景资源缺失"
+    assert app_background.get_size() == (880, 880), "通用界面背景尺寸不是 880x880"
+    title_logo = ui_mod.get_menu_title_surface()
+    assert title_logo is not None and title_logo.get_width() > 0 and title_logo.get_height() > 0, \
+        "主界面 Logo 标题渲染失败"
 
     surface = pygame.Surface((880, 880))
     title_font = ui_mod.create_ui_font(24, bold=True)

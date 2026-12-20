@@ -8,6 +8,10 @@ from game.data import *
 from game.utils import *
 from game.engine import *
 from game.character import *
+from game import menu_art
+
+
+_THEME_GRID_SURFACE = None
 
 def spawn_characters(count, arena_rect):
     characters = []
@@ -27,15 +31,24 @@ def spawn_characters(count, arena_rect):
 
 
 def draw_grid(surface):
-    surface.fill(BACKGROUND_COLOR)
-    for x in range(0, SCREEN_WIDTH, 40):
-        pygame.draw.line(surface, (22, 28, 36), (x, 0), (x, SCREEN_HEIGHT), 1)
-    for y in range(0, SCREEN_HEIGHT, 40):
-        pygame.draw.line(surface, (22, 28, 36), (0, y), (SCREEN_WIDTH, y), 1)
-    for x in range(0, SCREEN_WIDTH, 160):
-        pygame.draw.line(surface, GRID_COLOR, (x, 0), (x, SCREEN_HEIGHT), 1)
-    for y in range(0, SCREEN_HEIGHT, 160):
-        pygame.draw.line(surface, GRID_COLOR, (0, y), (SCREEN_WIDTH, y), 1)
+    """战斗 / 布阵网格：使用压暗的史诗斗场背景，保持网格可读性。"""
+    global _THEME_GRID_SURFACE
+    if _THEME_GRID_SURFACE is None:
+        base = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        menu_art.draw_app_backdrop(base)
+        for x in range(0, SCREEN_WIDTH, 40):
+            pygame.draw.line(base, (24, 34, 48), (x, 0), (x, SCREEN_HEIGHT), 1)
+        for y in range(0, SCREEN_HEIGHT, 40):
+            pygame.draw.line(base, (24, 34, 48), (0, y), (SCREEN_WIDTH, y), 1)
+        for x in range(0, SCREEN_WIDTH, 160):
+            pygame.draw.line(base, (44, 62, 84), (x, 0), (x, SCREEN_HEIGHT), 1)
+        for y in range(0, SCREEN_HEIGHT, 160):
+            pygame.draw.line(base, (44, 62, 84), (0, y), (SCREEN_WIDTH, y), 1)
+        _THEME_GRID_SURFACE = base
+    if surface.get_size() == _THEME_GRID_SURFACE.get_size():
+        surface.blit(_THEME_GRID_SURFACE, (0, 0))
+    else:
+        surface.blit(pygame.transform.smoothscale(_THEME_GRID_SURFACE, surface.get_size()), (0, 0))
 
 
 def draw_ui(surface, title_font, small_font, game_state):

@@ -876,10 +876,35 @@ def draw_emblem():
     return path
 
 
+def make_app_background():
+    """由主视觉派生的通用界面底图：柔化并压暗，供图鉴 / 闯关 / 设置等界面共用。"""
+    source_path = os.path.join(OUT_DIR, "menu_background.png")
+    source = pygame.image.load(source_path).convert()
+    soft = pygame.transform.smoothscale(
+        pygame.transform.smoothscale(source, (220, 220)), (W, H),
+    )
+    result = soft.copy()
+    tint = pygame.Surface((W, H), pygame.SRCALPHA)
+    tint.fill((4, 9, 20, 188))
+    result.blit(tint, (0, 0))
+    # 上下再压暗，保证各界面标题与底部提示清晰
+    shade = pygame.Surface((W, H), pygame.SRCALPHA)
+    for y in range(H):
+        distance = min(y, H - 1 - y) / float(H // 2)
+        alpha = int(72 * max(0.0, 1.0 - distance) ** 1.6)
+        if alpha > 0:
+            pygame.draw.line(shade, (1, 3, 10, alpha), (0, y), (W, y))
+    result.blit(shade, (0, 0))
+    path = os.path.join(OUT_DIR, "app_background.png")
+    pygame.image.save(result, path)
+    return path
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     bg_path = draw_background()
     emblem_path = draw_emblem()
+    app_bg_path = make_app_background()
     manifest = {
         "asset_set": "main_menu",
         "engine": "pygame",
@@ -898,12 +923,18 @@ def main():
                 "transparent": True,
                 "concept": "金蓝圆环星盘徽记：外金环、节点宝石、内蓝环与八芒星",
             },
+            "app_background": {
+                "file": "app_background.png",
+                "size": [880, 880],
+                "concept": "主视觉派生的通用界面底图：柔化压暗的史诗斗场，用于图鉴、闯关、设置等界面",
+            },
         },
     }
     with open(os.path.join(OUT_DIR, "manifest.json"), "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, ensure_ascii=False, indent=2)
     print("saved", os.path.relpath(bg_path, ROOT))
     print("saved", os.path.relpath(emblem_path, ROOT))
+    print("saved", os.path.relpath(app_bg_path, ROOT))
 
 
 if __name__ == "__main__":

@@ -21,6 +21,14 @@
       ],
       "transparent": true,
       "concept": "金蓝圆环星盘徽记：外金环、节点宝石、内蓝环与八芒星"
+    },
+    "app_background": {
+      "file": "app_background.png",
+      "size": [
+        880,
+        880
+      ],
+      "concept": "主视觉派生的通用界面底图：柔化压暗的史诗斗场，用于图鉴、闯关、设置等界面"
     }
   }
 }
