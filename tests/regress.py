@@ -811,6 +811,73 @@ def check_astromancer_rework():
     print("[astro] 占星师重做 OK（HP 850 / 攻击 20 / 4 枚 120 半径星陨）")
 
 
+def check_corsair_rework():
+    """海盗：新数值、火炮支援 12 横向 + 12 竖向直线炮弹与伤害公式。"""
+    from game.character import Character
+    from game.engine import cast_design_skill
+
+    job = "DesignRole48_corsair"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "海盗"
+    assert data.get("category") == "输出", "海盗定位不是输出"
+    assert data.get("display_attack_type") == "远程", "海盗攻击类型不是远程"
+    assert data.get("display_attack_tag") == "远物", "海盗伤害类型不是远物"
+    assert abs(data["max_hp"] - 950.0) < 1e-6, "海盗生命不是 950"
+    assert abs(data["attack_damage"] - 18.0) < 1e-6, "海盗攻击不是 18"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "海盗攻速不是 2s/次"
+    assert abs(data["move_speed"] - 110.0) < 1e-6, "海盗移速不是 110"
+    assert abs(config.get("shotgun_damage", 0.0) - 18.0) < 1e-6, \
+        "海盗霰弹单枚伤害未同步攻击 18"
+    description = data.get("display_skill_description", "")
+    assert "横向竖向边缘各发射12发" in description and "80+200%攻击力" in description, \
+        "海盗技能描述未同步新弹幕 / 伤害公式"
+    rows = game.get_skill_damage_rows(job)
+    assert any("80" in value and "200%" in value for _, value in rows), \
+        "海盗技能伤害展示未同步新公式"
+    assert any("12" in value and "12" in value for _, value in rows), \
+        "海盗技能数量展示未同步横向 / 竖向各 12 发"
+
+    state = game.create_game_state(2, True)
+    caster = Character(job, 99411, (120, 120))
+    target = Character("Knight", 99412, (360, 260))
+    caster.spawn_fx_timer = 0.0
+    target.spawn_fx_timer = 0.0
+    state["characters"] = [caster, target]
+    state["elapsed_time"] = 10.0
+    before = len(state["projectiles"])
+    cast_design_skill(caster, state, "cannon_support")
+    shells = [
+        projectile for projectile in state["projectiles"][before:]
+        if projectile.source_kind == "design_physical_cannon"
+    ]
+    assert len(shells) == 24, "火炮支援没有发射横向 12 + 竖向 12 共 24 发"
+    horizontal = [p for p in shells if abs(p.vel.y) < 1e-6]
+    vertical = [p for p in shells if abs(p.vel.x) < 1e-6]
+    assert len(horizontal) == 12 and len(vertical) == 12, \
+        "火炮支援横向 / 竖向炮弹数量不是各 12 发"
+    expected_damage = 80.0 + caster.get_current_basic_damage() * 2.0
+    arena = game.ARENA_RECT
+    for projectile in shells:
+        assert abs(projectile.damage - expected_damage) < 1e-6, \
+            "炮弹伤害不是 80 + 200% 攻击力"
+        assert abs(abs(projectile.vel.x) + abs(projectile.vel.y) - 480.0) < 1e-6, \
+            "炮弹不是水平 / 竖直的直线弹道"
+    for projectile in horizontal:
+        assert projectile.pos.x < arena.left or projectile.pos.x > arena.right, \
+            "横向炮弹不是从地图左右边缘外发射"
+        assert arena.top <= projectile.pos.y <= arena.bottom
+    for projectile in vertical:
+        assert projectile.pos.y < arena.top or projectile.pos.y > arena.bottom, \
+            "竖向炮弹不是从地图上下边缘外发射"
+        assert arena.left <= projectile.pos.x <= arena.right
+    for _ in range(10):
+        for projectile in shells:
+            projectile.update(1.0 / 60.0, state)
+    assert all(projectile.alive for projectile in shells), "场外炮弹进入斗场前被提前清除"
+    print("[corsair] 海盗重做 OK（HP 950 / 攻击 18 / 横向竖向各 12 发火炮）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -863,5 +930,6 @@ if __name__ == "__main__":
     check_walk_animation()
     check_special_figure_forms()
     check_astromancer_rework()
+    check_corsair_rework()
     check_boss_portraits()
     print("ALL PASS")

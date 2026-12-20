@@ -213,7 +213,7 @@ ROLE_CONFIG_OVERRIDES = {
     45: {"skill_token": "plague_mark", "basic_damage_kind": "spell", "attack_status": ("poison", 0.2), "mp_mode": "passive", "mp_rate": 10.0},
     46: {"skill_token": "meteor_storm", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 8.0},
     47: {"skill_token": "fortress", "mp_mode": "damage_taken_scaled", "mp_rate": 1.2, "radius_scale": 1.16},
-    48: {"skill_token": "cannon_support", "shotgun_pellets": 12, "shotgun_damage": 3.0, "shotgun_spread": 40.0, "shotgun_range": 180.0, "mp_mode": "timed_random", "mp_rate": 0.0, "mp_interval": 3.0, "mp_random_range": (5.0, 25.0)},
+   48: {"skill_token": "cannon_support", "shotgun_pellets": 12, "shotgun_damage": 18.0, "shotgun_spread": 40.0, "shotgun_range": 180.0, "mp_mode": "timed_random", "mp_rate": 0.0, "mp_interval": 3.0, "mp_random_range": (5.0, 25.0)},
     49: {"skill_token": "blood_ritual", "mp_mode": "passive", "mp_rate": 16.0},
     50: {"skill_token": "element_switch", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 12.0},
     51: {"skill_token": "mimic", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 33.0},

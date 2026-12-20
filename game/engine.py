@@ -928,6 +928,7 @@ class Projectile:
         on_hit=None,
         spell_trail=False,
         visual_radius=None,
+        allow_initial_outside=False,
     ):
         self.pos = pygame.Vector2(pos)
         self.vel = pygame.Vector2(vel)
@@ -962,6 +963,8 @@ class Projectile:
         self.prev_pos = pygame.Vector2(pos)
         self.lifetime = PROJECTILE_LIFETIME
         self.alive = True
+        self.allow_initial_outside = bool(allow_initial_outside)
+        self.entered_arena = False
         self.hit_ids = set()
         source_kind_str = str(source_kind)
         if source_kind_str.startswith("true_"):
@@ -1047,7 +1050,12 @@ class Projectile:
         self.distance_traveled += step.length()
         self.emit_spell_trail(game_state, previous_pos)
         self.lifetime -= dt
-        if self.lifetime <= 0 or not point_inside_arena(self.pos, self.radius + 2):
+        if self.lifetime <= 0:
+            self.alive = False
+            return
+        if point_inside_arena(self.pos, self.radius + 2):
+            self.entered_arena = True
+        elif not (self.allow_initial_outside and not self.entered_arena):
             self.alive = False
             return
         if self.max_range is not None and self.distance_traveled >= self.max_range:
@@ -3247,15 +3255,17 @@ def spawn_design_projectile(
     explosion_damage_type=None,
     explosion_mp_per_hit=0.0,
     visual_radius=None,
+    start=None,
+    allow_initial_outside=False,
 ):
     if direction.length_squared() == 0:
         direction = random_unit_vector()
     direction = direction.normalize()
     velocity = direction * (speed if speed is not None else owner.base_projectile_speed)
-    start = owner.pos + direction * (owner.radius + 6)
+    start_pos = pygame.Vector2(start) if start is not None else owner.pos + direction * (owner.radius + 6)
     game_state["projectiles"].append(
         Projectile(
-            start,
+            start_pos,
             velocity,
             owner,
             damage,
@@ -3273,6 +3283,7 @@ def spawn_design_projectile(
             explosion_mp_per_hit=explosion_mp_per_hit,
             visual_radius=visual_radius,
             spell_trail=damage_type.startswith("design_spell_"),
+            allow_initial_outside=allow_initial_outside,
         )
     )
 
@@ -5110,11 +5121,44 @@ def cast_design_skill(caster, game_state, token=None):
                 enemy.design_taunt_timer = max(enemy.design_taunt_timer, 5.0)
                 enemy.design_taunt_owner_id = caster.owner_id
     elif token == "cannon_support":
-        for _ in range(6):
-            if not enemies:
-                break
-            chosen = random.choice(enemies)
-            spawn_design_projectile(caster, game_state, chosen.pos - caster.pos, 80.0, "design_physical_cannon", (214, 214, 214), speed=240.0, max_range=1200.0)
+        shell_damage = (
+            CANNON_SUPPORT_BASE_DAMAGE
+            + caster.get_current_basic_damage() * CANNON_SUPPORT_ATTACK_RATIO
+        )
+        arena = ARENA_RECT
+        count = CANNON_SUPPORT_SHOTS_PER_AXIS
+        margin = CANNON_SUPPORT_OUTSIDE_MARGIN
+        lane_margin = CANNON_SUPPORT_LANE_MARGIN
+
+        def fire_edge_shell(start, direction):
+            spawn_design_projectile(
+                caster, game_state, pygame.Vector2(direction), shell_damage,
+                "design_physical_cannon", CANNON_SUPPORT_COLOR,
+                speed=CANNON_SUPPORT_SPEED,
+                max_range=CANNON_SUPPORT_MAX_RANGE,
+                visual_radius=CANNON_SUPPORT_VISUAL_RADIUS,
+                start=start,
+                allow_initial_outside=True,
+            )
+
+        # 横向直线炮弹：左、右边缘交替发射，各 6 发（共 12 发）
+        for index in range(count):
+            from_left = index % 2 == 0
+            lane = (index + 0.5) / float(count)
+            y = arena.top + lane_margin + (arena.height - lane_margin * 2.0) * lane
+            if from_left:
+                fire_edge_shell((arena.left - margin, y), (1.0, 0.0))
+            else:
+                fire_edge_shell((arena.right + margin, y), (-1.0, 0.0))
+        # 竖向直线炮弹：上、下边缘交替发射，各 6 发（共 12 发）
+        for index in range(count):
+            from_top = index % 2 == 0
+            lane = (index + 0.5) / float(count)
+            x = arena.left + lane_margin + (arena.width - lane_margin * 2.0) * lane
+            if from_top:
+                fire_edge_shell((x, arena.top - margin), (0.0, 1.0))
+            else:
+                fire_edge_shell((x, arena.bottom + margin), (0.0, -1.0))
     elif token == "blood_ritual":
         for enemy in list(enemies):
             if enemy.hp > 0 and enemy.hp <= enemy.max_hp * 0.2:
