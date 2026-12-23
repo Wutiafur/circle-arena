@@ -2925,6 +2925,101 @@ def check_martial_artist_rework():
     print("[martial] 武神重做 OK（HP 900 / 闪避15%蓄力 / 寸劲400% / 击退40 / 眩晕0.4）")
 
 
+def check_arachnid_rework():
+    """毒蜘蛛：每3秒毒刺法伤/中毒与蛛网束缚范围法伤/减速/禁技。"""
+    from unittest.mock import patch
+
+    import game.engine as engine_module
+    from game.character import Character
+
+    job = "DesignRole68_arachnid"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "毒蜘蛛"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近法"
+    assert abs(data["max_hp"] - 1050.0) < 1e-6, "毒蜘蛛生命不是 1050"
+    assert abs(data["attack_damage"] - 16.0) < 1e-6, "毒蜘蛛攻击不是 16"
+    assert abs(data["attack_interval"] - 1.2) < 1e-6, "毒蜘蛛攻速不是 1.2s/次"
+    assert abs(data["move_speed"] - 110.0) < 1e-6, "毒蜘蛛移速不是 110"
+    description = data.get("display_skill_description", "")
+    for phrase in ("每3秒向最近的敌人发射一根毒刺", "(30+50%攻击力)法术伤害",
+                   "30% 概率使目标获得 1 层中毒", "以最近敌人为中心", "半径 100",
+                   "(40+100%攻击力)法术伤害", "减速 60%", "无法使用技能", "持续 2 秒"):
+        assert phrase in description, "毒蜘蛛技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("40 + 100%", "30 + 50%", "100", "60%", "2 秒", "30%"):
+        assert phrase in rows_text, "毒蜘蛛技能伤害展示缺少: %s" % phrase
+
+    def make_state(caster_id, enemy_positions):
+        state = game.create_game_state(2, True)
+        spider = Character(job, caster_id, (300, 300), owner_id=1)
+        spider.spawn_fx_timer = 0.0
+        spider.physical_resistance = 1.0
+        spider.spell_resistance = 1.0
+        enemies = []
+        for index, position in enumerate(enemy_positions):
+            enemy = Character("Knight", caster_id + 1 + index, position, owner_id=2)
+            enemy.spawn_fx_timer = 0.0
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemies.append(enemy)
+        state["characters"] = [spider] + enemies
+        state["elapsed_time"] = 10.0
+        return state, spider, enemies
+
+    # 被动毒刺：每 3 秒对最近敌人造成 30+50%×16=38 法术伤害，30% 概率叠毒
+    state0, spider0, enemies0 = make_state(97901, [(400, 300), (520, 300)])
+    near0, far0 = enemies0
+    assert abs(spider0.design_arachnid_sting_timer - 3.0) < 1e-6
+    near_hp = near0.hp
+    far_hp = far0.hp
+    spider0.update_arachnid_status(2.9, state0)
+    assert abs((near_hp - near0.hp)) < 1e-6, "未满 3 秒不应发射毒刺"
+    with patch.object(engine_module.random, "random", return_value=0.0):
+        spider0.update_arachnid_status(0.2, state0)
+    assert abs((near_hp - near0.hp) - 38.0) < 1e-6, "毒刺伤害不是 30+50%×16=38"
+    assert near0.poison_stacks == 1, "毒刺 30% 触发时没有附加 1 层中毒"
+    assert abs(far_hp - far0.hp) < 1e-6, "毒刺错误命中了非最近敌人"
+    near_hp = near0.hp
+    with patch.object(engine_module.random, "random", return_value=0.9):
+        spider0.update_arachnid_status(3.0, state0)
+    assert abs((near_hp - near0.hp) - 38.0) < 1e-6, "毒刺没有每 3 秒循环发射"
+    assert near0.poison_stacks == 1, "毒刺未触发概率时不应叠毒"
+
+    # 旧版“受击使攻击者中毒”已移除
+    state1 = game.create_game_state(2, True)
+    spider1 = Character(job, 97911, (300, 300), owner_id=1)
+    attacker = Character("Knight", 97912, (330, 300), owner_id=2)
+    for character in (spider1, attacker):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+        character.spell_resistance = 1.0
+    state1["characters"] = [spider1, attacker]
+    state1["elapsed_time"] = 10.0
+    with patch.object(engine_module.random, "random", return_value=0.0):
+        spider1.take_damage(10.0, source=attacker, damage_type="design_physical_test", game_state=state1)
+    assert attacker.poison_stacks == 0, "旧版受击反毒仍会触发"
+
+    # 蛛网束缚：以最近敌人为中心，100 半径内法伤 56、减速 60%、禁技 2 秒
+    state2, spider2, enemies2 = make_state(97921, [(400, 300), (480, 300), (570, 300)])
+    target2, inside2, outside2 = enemies2
+    spider2.mp = spider2.max_mp
+    hp_before = [enemy.hp for enemy in enemies2]
+    spider2.cast_skill(state2)
+    assert abs((hp_before[0] - target2.hp) - 56.0) < 1e-6, "蛛网中心伤害不是 40+100%×16=56"
+    assert abs((hp_before[1] - inside2.hp) - 56.0) < 1e-6, "蛛网半径内敌人没有受伤"
+    assert abs(hp_before[2] - outside2.hp) < 1e-6, "蛛网半径外敌人被误伤"
+    for enemy in (target2, inside2):
+        assert abs(enemy.slow_factor - 0.60) < 1e-6, "蛛网没有减速 60%"
+        assert abs(enemy.slow_timer - 2.0) < 1e-6, "蛛网减速持续不是 2 秒"
+        assert abs(enemy.silence_timer - 2.0) < 1e-6, "蛛网没有禁技 2 秒"
+    assert outside2.slow_timer == 0.0 and outside2.silence_timer == 0.0
+    print("[arachnid] 毒蜘蛛重做 OK（HP 1050 / 每3秒毒刺38 / 30%叠毒 / 蛛网56+减速60%+禁技2秒）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -2995,5 +3090,6 @@ if __name__ == "__main__":
     check_dreamweaver_rework()
     check_mechanist_rework()
     check_martial_artist_rework()
+    check_arachnid_rework()
     check_boss_portraits()
     print("ALL PASS")

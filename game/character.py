@@ -550,6 +550,7 @@ class Character:
         self.design_red_line_heal_timer = 0.0
         self.design_weaver_satin_stacks = 0
         self.design_weaver_passive_timer = 0.0
+        self.design_arachnid_sting_timer = 0.0
         self.design_weaver_chant_timer = 0.0
         self.design_weaver_chant_pending = False
         self.design_weaver_chant_effect = None
@@ -989,6 +990,8 @@ class Character:
         if self.job_name == GOLEM_JOB_NAME:
             self.design_golem_armor_stacks = GOLEM_INITIAL_ARMOR
             self.design_golem_petrify_timer = GOLEM_PETRIFY_INTERVAL
+        if self.job_name == ARACHNID_JOB_NAME:
+            self.design_arachnid_sting_timer = ARACHNID_STING_INTERVAL
         self.update_rect()
 
     def update_rect(self):
@@ -3099,6 +3102,44 @@ class Character:
         while self.design_weaver_passive_timer <= 0.0:
             self.design_weaver_passive_timer += WEAVER_PASSIVE_INTERVAL
             self.trigger_weaver_passive(game_state)
+
+    def fire_arachnid_sting(self, game_state=None):
+        """68 毒蜘蛛【毒刺】：对最近敌人造成法术伤害，30% 概率叠 1 层中毒。"""
+        if self.job_name != ARACHNID_JOB_NAME or not self.alive or game_state is None:
+            return
+        target = select_nearest_enemy(self, game_state.get("characters", []))
+        if target is None:
+            return
+        sting_damage = (
+            ARACHNID_STING_BASE_DAMAGE
+            + self.get_current_basic_damage() * ARACHNID_STING_ATTACK_RATIO
+        )
+        dealt = target.take_damage(
+            sting_damage,
+            source=self,
+            damage_type="design_spell_arachnid_sting",
+            game_state=game_state,
+        )
+        game_state["beam_events"].append(BeamEvent(self.pos, target.pos, ARACHNID_STING_COLOR))
+        spawn_attack_impact(
+            game_state, target.pos, ARACHNID_STING_COLOR,
+            radius=12, thickness=2, burst_count=6,
+        )
+        if (
+            dealt > 0
+            and getattr(target, "alive", False)
+            and random.random() < ARACHNID_STING_CHANCE
+        ):
+            call_target_method(target, "add_poison_progress", 1.0)
+
+    def update_arachnid_status(self, dt, game_state=None):
+        """68 毒蜘蛛【毒刺】：每 3 秒向最近敌人发射一根毒刺。"""
+        if self.job_name != ARACHNID_JOB_NAME or not self.alive:
+            return
+        self.design_arachnid_sting_timer -= dt
+        while self.design_arachnid_sting_timer <= 1e-9:
+            self.design_arachnid_sting_timer += ARACHNID_STING_INTERVAL
+            self.fire_arachnid_sting(game_state)
 
     def resolve_gambler_dice(self, game_state):
         """57 赌徒【生死掷骰】：1-3 自损，4-6 处决式法伤并回复；被动为下 3 次点数 +2。"""
@@ -7433,15 +7474,6 @@ class Character:
         # 151 星痕突骑【星痕弱化】：受到所有伤害 +15%
         if self.design_star_weaken_timer > 0 and not is_true_damage:
             damage *= 1.0 + STAR_PIERCE_WEAKEN_BONUS
-        # 68 蛛后【毒刺】：受到任意角色攻击时，30% 概率使攻击者中毒
-        if (
-            self.job_name == "DesignRole68_arachnid"
-            and source_character is not None
-            and source_character is not self
-            and source_character.owner_id != self.owner_id
-            and random.random() < ARACHNID_STING_CHANCE
-        ):
-            call_target_method(source_character, "add_poison_progress", 1.0)
         # 157 弹药中继师：装填期受到伤害 -20%
         if self.is_ammo_relay() and self.design_ammo_state and not is_true_damage:
             damage *= max(0.0, 1.0 - AMMO_STANCE_REDUCTION)
@@ -10547,6 +10579,7 @@ class Character:
         self.update_tiger_wound(dt)
         self.update_ronin(dt, game_state)
         self.update_lich_status(dt, game_state)
+        self.update_arachnid_status(dt, game_state)
         self.update_spellblade(dt, game_state)
         self.update_resonance(dt, game_state)
         self.update_arc_current(dt, game_state)

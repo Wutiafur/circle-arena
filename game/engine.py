@@ -6276,12 +6276,16 @@ def cast_design_skill(caster, game_state, token=None):
         # 68 蛛后【蛛网束缚】：以最近敌人为中心，半径 100 内所有敌人受伤 + 减速 + 禁技
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
+            web_damage = (
+                ARACHNID_WEB_BASE_DAMAGE
+                + caster.get_current_basic_damage() * ARACHNID_WEB_ATTACK_RATIO
+            )
             for enemy in get_targetables(game_state):
                 if not enemy.alive or enemy.owner_id == caster.owner_id:
                     continue
                 if (enemy.pos - target.pos).length() > ARACHNID_WEB_RADIUS + getattr(enemy, "radius", 0.0):
                     continue
-                enemy.take_damage(ARACHNID_WEB_DAMAGE, source=caster, damage_type="design_spell_web", game_state=game_state)
+                enemy.take_damage(web_damage, source=caster, damage_type="design_spell_web", game_state=game_state)
                 if hasattr(enemy, "apply_slow"):
                     enemy.apply_slow(ARACHNID_WEB_SLOW, ARACHNID_WEB_SLOW_DURATION)
                 if hasattr(enemy, "apply_silence"):

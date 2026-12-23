@@ -4227,7 +4227,11 @@ TOKEN_DAMAGE_ROWS = {
         ("燕返回复", "每命中 1 个敌人回复 {RONIN_SWALLOW_HEAL_RATIO:.0%} 最大生命值"),
         ("心眼", "每 {RONIN_MIND_EYE_INTERVAL:g} 秒，免疫所有伤害 {RONIN_MIND_EYE_DURATION:g} 秒"),
     ],
-    "web_bind": [("蛛网伤害", "{ARACHNID_WEB_DAMAGE:g}（法术）")],
+    "web_bind": [
+        ("蛛网伤害", "{ARACHNID_WEB_BASE_DAMAGE:g} + {ARACHNID_WEB_ATTACK_RATIO:.0%} × 攻击力（法术）"),
+        ("蛛网范围", "以最近敌人为中心，半径 {ARACHNID_WEB_RADIUS:g}；减速 60% 且无法使用技能，持续 2 秒"),
+        ("毒刺", "每 {ARACHNID_STING_INTERVAL:g} 秒对最近敌人造成 {ARACHNID_STING_BASE_DAMAGE:g} + {ARACHNID_STING_ATTACK_RATIO:.0%} × 攻击力（法术）；30% 概率附加 1 层中毒"),
+    ],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
     "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],
     "frost_coffin": [("冰棺伤害", "{FROST_COFFIN_DAMAGE:g}（法术）")],
@@ -6405,10 +6409,16 @@ PLAGUE_SPREAD_RADIUS = 100.0
 PLAGUE_SPREAD_STACKS = 2.0
 PLAGUE_SKILL_DAMAGE = 30.0
 PLAGUE_BASIC_POISON_CHANCE = 0.35
-# 68 蛛后加强：毒刺被动 + 蛛网范围化
+# 68 毒蜘蛛【毒刺 / 蛛网束缚】
+ARACHNID_JOB_NAME = "DesignRole68_arachnid"
+ARACHNID_STING_INTERVAL = 3.0
+ARACHNID_STING_BASE_DAMAGE = 30.0
+ARACHNID_STING_ATTACK_RATIO = 0.50
 ARACHNID_STING_CHANCE = 0.30
+ARACHNID_STING_COLOR = (154, 196, 88)
 ARACHNID_WEB_RADIUS = 100.0
-ARACHNID_WEB_DAMAGE = 50.0
+ARACHNID_WEB_BASE_DAMAGE = 40.0
+ARACHNID_WEB_ATTACK_RATIO = 1.0
 ARACHNID_WEB_SLOW = 0.60
 ARACHNID_WEB_SLOW_DURATION = 2.0
 ARACHNID_WEB_SILENCE = 2.0
