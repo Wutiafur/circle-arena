@@ -2371,6 +2371,42 @@ class DesignEffect:
             if self.lifetime <= 0:
                 self.open_joker_box(game_state)
 
+        elif self.effect_type == "grenadier_shell":
+            launch_delay = float(self.data.get("launch_delay", 0.0))
+            flight_time = max(0.01, float(self.data.get("flight_time", GRENADIER_SHELL_FLIGHT_TIME)))
+            target = None
+            for candidate in get_targetables(game_state):
+                if not getattr(candidate, "alive", False):
+                    continue
+                if getattr(candidate, "owner_id", None) == self.owner_id:
+                    continue
+                if id(candidate) == self.data.get("target_id"):
+                    target = candidate
+                    break
+            if target is not None:
+                self.data["target_pos"] = pygame.Vector2(target.pos)
+            if self.timer >= launch_delay + flight_time - 1e-9:
+                if target is not None:
+                    target.take_damage(
+                        self.data.get("damage", GRENADIER_SHELL_BASE_DAMAGE),
+                        source=self.owner,
+                        damage_type=self.data.get("damage_type", "design_physical_mortar_shell"),
+                        game_state=game_state,
+                    )
+                end_pos = pygame.Vector2(self.data.get("target_pos", self.pos))
+                spawn_attack_impact(
+                    game_state, end_pos, GRENADIER_SHELL_TRAIL_COLOR,
+                    radius=18, thickness=3, burst_count=12,
+                )
+                self.alive = False
+            elif self.timer >= launch_delay:
+                p = clamp((self.timer - launch_delay) / flight_time, 0.0, 1.0)
+                start = pygame.Vector2(self.data.get("start_pos", self.pos))
+                end = pygame.Vector2(self.data.get("target_pos", self.pos))
+                ground = start.lerp(end, p)
+                arc = GRENADIER_SHELL_ARC_HEIGHT * 4.0 * p * (1.0 - p)
+                self.pos = pygame.Vector2(ground.x, ground.y - arc)
+
         if self.lifetime <= 0 and self.effect_type not in {"meteor", "black_hole"}:
             if self.effect_type == "gravity":
                 self.collapse_gravity(game_state)
@@ -2926,6 +2962,81 @@ class DesignEffect:
                 overlay, (*JOKER_BOX_COLOR, int(80 + 120 * pulse)),
                 (cx, cy - size - 3), 2,
             )
+        elif self.effect_type == "grenadier_shell":
+            launch_delay = float(self.data.get("launch_delay", 0.0))
+            flight_time = max(0.01, float(self.data.get("flight_time", GRENADIER_SHELL_FLIGHT_TIME)))
+            start = pygame.Vector2(self.data.get("start_pos", self.pos))
+            end = pygame.Vector2(self.data.get("target_pos", self.pos))
+
+            def arc_point(t):
+                ground = start.lerp(end, t)
+                return pygame.Vector2(
+                    ground.x,
+                    ground.y - GRENADIER_SHELL_ARC_HEIGHT * 4.0 * t * (1.0 - t),
+                )
+
+            if self.timer < launch_delay:
+                pygame.draw.circle(
+                    overlay, (*GRENADIER_SHELL_TRAIL_COLOR, 70),
+                    (round(start.x), round(start.y)), 3, 1,
+                )
+            else:
+                p = clamp((self.timer - launch_delay) / flight_time, 0.0, 1.0)
+                # 整条抛物线弹道的淡色虚线预示
+                arc_steps = 20
+                for index in range(arc_steps):
+                    if index % 2:
+                        continue
+                    t0 = index / arc_steps
+                    t1 = (index + 1) / arc_steps
+                    point_a = arc_point(t0)
+                    point_b = arc_point(t1)
+                    pygame.draw.line(
+                        overlay, (*GRENADIER_SHELL_TRAIL_COLOR, 50),
+                        (round(point_a.x), round(point_a.y)),
+                        (round(point_b.x), round(point_b.y)), 1,
+                    )
+                # 已飞过段的火焰拖尾
+                trail_start_t = max(0.0, p - 0.30)
+                trail_points = [
+                    arc_point(trail_start_t + (p - trail_start_t) * step / 8.0)
+                    for step in range(9)
+                ]
+                if len(trail_points) >= 2 and p > 0.0:
+                    trail_coords = [(round(q.x), round(q.y)) for q in trail_points]
+                    pygame.draw.lines(
+                        overlay, (*GRENADIER_SHELL_TRAIL_COLOR, 170),
+                        False, trail_coords, 4,
+                    )
+                    pygame.draw.lines(
+                        overlay, (255, 236, 196, 205),
+                        False, trail_coords[4:], 2,
+                    )
+                head = arc_point(p)
+                ground = start.lerp(end, p)
+                # 落点警示圈与地面影子
+                pygame.draw.circle(
+                    overlay, (*GRENADIER_SHELL_TARGET_COLOR, int(75 + 105 * min(1.0, p * 1.4))),
+                    (round(end.x), round(end.y)), 16, 2,
+                )
+                pygame.draw.ellipse(
+                    overlay, (10, 12, 16, 65),
+                    pygame.Rect(round(ground.x - 9), round(ground.y - 2), 18, 6),
+                )
+                head_pos = (round(head.x), round(head.y))
+                pygame.draw.circle(overlay, (*GRENADIER_SHELL_TRAIL_COLOR, 120), head_pos, 9)
+                pygame.draw.circle(overlay, (*GRENADIER_SHELL_COLOR, 252), head_pos, 5)
+                pygame.draw.circle(overlay, (218, 228, 198, 240), (head_pos[0] - 1, head_pos[1] - 1), 2)
+                if p > 0.08:
+                    behind = arc_point(p - 0.08)
+                    pygame.draw.line(
+                        overlay, (*GRENADIER_SHELL_TRAIL_COLOR, 225),
+                        (round(behind.x), round(behind.y)), head_pos, 4,
+                    )
+                    pygame.draw.line(
+                        overlay, (255, 242, 204, 230),
+                        (round(behind.x), round(behind.y)), head_pos, 1,
+                    )
         elif self.effect_type == "mirror_void":
             pygame.draw.circle(overlay, (92, 88, 104, 82), (round(self.pos.x), round(self.pos.y)), round(self.radius))
             pygame.draw.circle(overlay, (176, 168, 184, 180), (round(self.pos.x), round(self.pos.y)), round(self.radius), 2)
@@ -3678,6 +3789,18 @@ def fire_design_basic_attack(attacker, target, game_state):
         return  # 雀影附着中不普攻
     if target is None or not target.alive:
         return
+    if role_num == 55:
+        # 55 榴弹炮手：弹匣打空后进入换弹，换弹期间无法普攻
+        if (
+            getattr(attacker, "design_grenadier_reload_timer", 0.0) > 0
+            or getattr(attacker, "design_grenadier_ammo", 0) <= 0
+        ):
+            attacker.attack_cooldown = max(
+                getattr(attacker, "attack_cooldown", 0.0),
+                getattr(attacker, "design_grenadier_reload_timer", 0.0),
+                0.25,
+            )
+            return
     if role_num == 138 and getattr(attacker, "design_volley_barrage_timer", 0.0) > 0:
         # 138 千刃游侠【连射压制】期间：普攻由连射取代
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
@@ -4507,17 +4630,22 @@ def fire_design_basic_attack(attacker, target, game_state):
                     if dealt > 0:
                         apply_design_hit_effects(attacker, victim, game_state, False)
         elif role_num == 55:
-            blast_radius = attacker.config.get("attack_aoe_radius", 20.0)
+            blast_radius = attacker.config.get("attack_aoe_radius", GRENADIER_BLAST_RADIUS)
+            blast_damage = attacker.get_current_basic_damage() * GRENADIER_BASIC_ATTACK_RATIO
+            attacker.design_grenadier_ammo = max(0, int(attacker.design_grenadier_ammo) - 1)
+            if attacker.design_grenadier_ammo <= 0:
+                attacker.design_grenadier_ammo = 0
+                attacker.design_grenadier_reload_timer = GRENADIER_RELOAD_TIME
             spawn_design_projectile(
                 attacker,
                 game_state,
                 direction,
-                damage,
+                blast_damage,
                 attacker.get_design_damage_type("mortar_blast"),
                 speed=max(attacker.config.get("projectile_speed", 310.0), 360.0),
                 max_range=attacker.get_current_attack_range(),
                 explosion_radius=blast_radius,
-                explosion_damage=damage,
+                explosion_damage=blast_damage,
                 explosion_damage_type="design_physical_mortar_blast",
                 explosion_mp_per_hit=2.0,
             )
@@ -5685,30 +5813,39 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "joker_box":
         caster.use_joker_box(game_state)
     elif token == "mortar_barrage":
-        caster.apply_root(3.0)
-        total_shells = GRENADIER_MORTAR_TOTAL
-        for index in range(total_shells):
-            aim = select_nearest_enemy(caster, game_state["characters"])
-            if aim is not None and aim.alive:
-                spread_angle = random.uniform(0.0, math.tau)
-                spread_radius = random.uniform(0.0, 35.0)
-                shell_anchor = pygame.Vector2(aim.pos) + pygame.Vector2(
-                    math.cos(spread_angle), math.sin(spread_angle)
-                ) * spread_radius
-            else:
-                shell_anchor = random_spawn_point(ARENA_RECT, 30.0)
-            add_design_effect(
-                game_state,
-                DesignEffect(
-                    "meteor",
-                    caster,
-                    shell_anchor,
-                    radius=26.0,
-                    lifetime=0.4 + index * 0.18,
-                    damage=40.0,
-                    damage_type="design_physical_mortar_shell",
-                ),
+        caster.apply_root(GRENADIER_BARRAGE_DURATION)
+        eligible_targets = [
+            unit for unit in get_targetables(game_state)
+            if getattr(unit, "alive", False)
+            and getattr(unit, "owner_id", None) != caster.owner_id
+            and (unit.pos - caster.pos).length()
+            <= GRENADIER_BARRAGE_RANGE + getattr(unit, "radius", 0.0)
+        ]
+        if eligible_targets:
+            shell_damage = (
+                GRENADIER_SHELL_BASE_DAMAGE
+                + caster.get_current_basic_damage() * GRENADIER_SHELL_ATTACK_RATIO
             )
+            for index in range(GRENADIER_BARRAGE_SHELLS):
+                target = random.choice(eligible_targets)
+                launch_delay = index * GRENADIER_SHELL_LAUNCH_SPACING
+                add_design_effect(
+                    game_state,
+                    DesignEffect(
+                        "grenadier_shell",
+                        caster,
+                        pygame.Vector2(caster.pos),
+                        radius=10.0,
+                        lifetime=launch_delay + GRENADIER_SHELL_FLIGHT_TIME,
+                        start_pos=pygame.Vector2(caster.pos),
+                        target_id=id(target),
+                        target_pos=pygame.Vector2(target.pos),
+                        launch_delay=launch_delay,
+                        flight_time=GRENADIER_SHELL_FLIGHT_TIME,
+                        damage=shell_damage,
+                        damage_type="design_physical_mortar_shell",
+                    ),
+                )
     elif token == "fate_link":
         if len(enemies) >= 2:
             a, b = random.sample(enemies, 2)

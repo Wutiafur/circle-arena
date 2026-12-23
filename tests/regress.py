@@ -1577,6 +1577,120 @@ def check_jester_rework():
     print("[jester] 小丑重做 OK（HP 600 / 60MP 惊吓魔盒 / 飞刀 / 恐惧）")
 
 
+def check_grenadier_rework():
+    """榴弹炮手：8 发榴弹弹匣、60 半径爆炸与 90 MP 饱和打击。"""
+    from game.character import Character
+    from game.engine import cast_design_skill
+
+    job = "DesignRole55_role"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "榴弹炮手"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程", "榴弹炮手攻击类型不是远程"
+    assert data.get("display_attack_tag") == "远物", "榴弹炮手伤害类型不是远物"
+    assert abs(data["max_hp"] - 900.0) < 1e-6, "榴弹炮手生命不是 900"
+    assert abs(data["attack_damage"] - 50.0) < 1e-6, "榴弹炮手攻击不是 50"
+    assert abs(data["attack_interval"] - 4.0) < 1e-6, "榴弹炮手攻速不是 4s/次"
+    assert abs(data["move_speed"] - 50.0) < 1e-6, "榴弹炮手移速不是 50"
+    assert abs(config.get("max_mp", 0.0) - 90.0) < 1e-6, "饱和打击 MP 不是 90"
+    assert abs(config.get("attack_aoe_radius", 0.0) - 60.0) < 1e-6, \
+        "榴弹爆炸半径不是 60"
+    description = data.get("display_skill_description", "")
+    for phrase in ("弹匣8发", "6秒换弹", "150%攻击力", "半径60", "90MP",
+                   "无法移动3秒", "200范围", "随机敌人", "6枚", "不消耗子弹",
+                   "抛物线", "20+50%攻击力"):
+        assert phrase in description, "榴弹炮手技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    assert "20 + 50%" in rows_text and "150%" in rows_text and "8 发" in rows_text, \
+        "榴弹炮手技能伤害展示未同步"
+
+    # 普攻：150% 攻击力、半径 60 爆炸；弹匣 8 发，打空 6 秒换弹
+    state = game.create_game_state(2, True)
+    caster = Character(job, 99501, (300, 300), owner_id=1)
+    target = Character("Knight", 99502, (400, 300), owner_id=2)
+    splash = Character("Knight", 99503, (430, 300), owner_id=2)
+    far_enemy = Character("Knight", 99504, (500, 300), owner_id=2)
+    for character in (caster, target, splash, far_enemy):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+    state["characters"] = [caster, target, splash, far_enemy]
+    state["elapsed_time"] = 10.0
+    assert caster.design_grenadier_ammo == 8, "榴弹弹匣不是 8 发"
+    hp_before = (target.hp, splash.hp, far_enemy.hp)
+    caster.fire_basic_attack(target, state)
+    assert caster.design_grenadier_ammo == 7, "普攻没有消耗 1 发榴弹"
+    assert len(state["projectiles"]) == 1
+    projectile = state["projectiles"][0]
+    assert abs(projectile.explosion_radius - 60.0) < 1e-6, "榴弹爆炸半径不是 60"
+    assert abs(projectile.explosion_damage - 75.0) < 1e-6, \
+        "榴弹爆炸伤害不是 150% 攻击力"
+    for _ in range(10):
+        for projectile in list(state["projectiles"]):
+            projectile.update(0.05, state)
+        state["projectiles"] = [projectile for projectile in state["projectiles"] if projectile.alive]
+    assert abs((hp_before[0] - target.hp) - 75.0) < 1e-6, "榴弹命中目标没有造成 75 伤害"
+    assert abs((hp_before[1] - splash.hp) - 75.0) < 1e-6, "半径 60 内敌人没有受到爆炸伤害"
+    assert abs((hp_before[2] - far_enemy.hp)) < 1e-6, "半径 60 外敌人被误炸"
+    for _ in range(7):
+        caster.fire_basic_attack(target, state)
+    assert caster.design_grenadier_ammo == 0, "8 发榴弹没有打完"
+    assert abs(caster.design_grenadier_reload_timer - 6.0) < 1e-6, "打完没有进入 6 秒换弹"
+    state["projectiles"].clear()
+    caster.fire_basic_attack(target, state)
+    assert not state["projectiles"] and caster.design_grenadier_ammo == 0, \
+        "换弹期间仍能发射榴弹"
+    caster.update_grenadier(5.9, state)
+    assert caster.design_grenadier_ammo == 0 and caster.design_grenadier_reload_timer > 0
+    caster.update_grenadier(0.2, state)
+    assert caster.design_grenadier_ammo == 8, "6 秒换弹后没有补满 8 发"
+    caster.update_grenadier(0.0, state)
+    caster.fire_basic_attack(target, state)
+    assert caster.design_grenadier_ammo == 7, "换弹后无法再次普攻"
+
+    # 饱和打击：90 MP、定身 3 秒、200 范围内随机敌人共 6 发迫击炮弹
+    state2 = game.create_game_state(2, True)
+    caster2 = Character(job, 99511, (300, 300), owner_id=1)
+    near_a = Character("Knight", 99512, (400, 300), owner_id=2)
+    near_b = Character("Knight", 99513, (250, 400), owner_id=2)
+    far_target = Character("Knight", 99514, (650, 300), owner_id=2)
+    for character in (caster2, near_a, near_b, far_target):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+    state2["characters"] = [caster2, near_a, near_b, far_target]
+    state2["elapsed_time"] = 10.0
+    caster2.mp = caster2.max_mp
+    caster2.cast_skill(state2)
+    assert abs(caster2.mp) < 1e-6, "饱和打击没有消耗 90 MP"
+    assert abs(caster2.root_timer - 3.0) < 1e-6, "饱和打击没有定身 3 秒"
+    assert caster2.design_grenadier_ammo == 8, "饱和打击错误消耗了榴弹子弹"
+    shells = [
+        effect for effect in state2["design_effects"]
+        if effect.effect_type == "grenadier_shell"
+    ]
+    assert len(shells) == 6, "饱和打击没有发射 6 枚迫击炮弹"
+    eligible_ids = {id(near_a), id(near_b)}
+    for shell in shells:
+        assert shell.data.get("target_id") in eligible_ids, \
+            "饱和打击锁定了 200 范围外或错误的敌人"
+        assert abs(shell.data.get("damage", 0.0) - 45.0) < 1e-6, \
+            "迫击炮弹伤害不是 20 + 50% 攻击力"
+        assert shell.data.get("launch_delay", 0.0) + shell.data.get("flight_time", 0.0) <= 3.0 + 1e-6
+    near_a_hp = near_a.hp
+    near_b_hp = near_b.hp
+    far_hp = far_target.hp
+    for shell in shells:
+        shell.update(3.1, state2)
+    count_a = sum(1 for shell in shells if shell.data.get("target_id") == id(near_a))
+    count_b = 6 - count_a
+    assert abs((near_a_hp - near_a.hp) - 45.0 * count_a) < 1e-6
+    assert abs((near_b_hp - near_b.hp) - 45.0 * count_b) < 1e-6
+    assert abs(far_hp - far_target.hp) < 1e-6, "200 范围外敌人被饱和打击命中"
+    assert caster2.design_grenadier_ammo == 8, "迫击炮弹错误消耗了榴弹子弹"
+    print("[grenadier] 榴弹炮手重做 OK（HP 900 / 8发榴弹 / 60半径爆炸 / 90MP饱和打击）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -1635,5 +1749,6 @@ if __name__ == "__main__":
     check_gravekeeper_rework()
     check_sentinel_rework()
     check_jester_rework()
+    check_grenadier_rework()
     check_boss_portraits()
     print("ALL PASS")

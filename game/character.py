@@ -543,6 +543,8 @@ class Character:
         self.design_sentinel_guard_shield_ticks = 0
         self.design_fortify_stack_timers = []
         self.design_fortify_shield_entries = []
+        self.design_grenadier_ammo = 0
+        self.design_grenadier_reload_timer = 0.0
         self.design_can_gain_mp = True
         self.design_recent_attack_target = None
         self.design_recent_damage_taken = 0.0
@@ -959,6 +961,8 @@ class Character:
         if self.is_sentinel():
             self.design_sentinel_block_charges = SENTINEL_BLOCK_CHARGES
             self.design_sentinel_block_timer = SENTINEL_BLOCK_INTERVAL
+        if self.job_name == GRENADIER_JOB_NAME:
+            self.design_grenadier_ammo = GRENADIER_MAGAZINE_SIZE
         self.update_rect()
 
     def update_rect(self):
@@ -2887,6 +2891,18 @@ class Character:
             if self.design_sentinel_guard_shield_ticks <= 0:
                 self.design_sentinel_guard_shield_timer = 0.0
                 self.design_sentinel_guard_shield_max = 0.0
+
+    def update_grenadier(self, dt, game_state=None):
+        """55 榴弹炮手：弹匣打空后 6 秒换弹。"""
+        if self.job_name != GRENADIER_JOB_NAME:
+            return
+        if self.design_grenadier_reload_timer > 0:
+            self.design_grenadier_reload_timer = max(
+                0.0, self.design_grenadier_reload_timer - dt
+            )
+            if self.design_grenadier_reload_timer <= 0.0:
+                self.design_grenadier_reload_timer = 0.0
+                self.design_grenadier_ammo = GRENADIER_MAGAZINE_SIZE
 
     def use_joker_box(self, game_state):
         """54 小丑【惊吓魔盒】：向面前 20 距离抛出白色小正方体魔盒。"""
@@ -9986,6 +10002,7 @@ class Character:
         self.update_star_mark(dt, game_state)
         self.update_elementalist(dt, game_state)
         self.update_sentinel_status(dt, game_state)
+        self.update_grenadier(dt, game_state)
         self.update_rift_mark(dt, game_state)
         self.update_riftblade(dt, game_state)
         self.update_oath(dt, game_state)
