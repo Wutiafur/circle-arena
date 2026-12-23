@@ -8,7 +8,7 @@
 - 头部：hair / bald / helmet / hood / hat / wizard / crown / mask / mask_dark / skull / wrapped
 - 附加件：逗号分隔；cape / wings / tail / halo / ground_ring / plume / horns / antlers /
   ears / pointed_ears / headband / eyepatch / goggles / monocle / beak / antennas /
-  facepaint / pale / cyclops / tentacles / spider_legs / blindfold
+  facepaint / pale / cyclops / tentacles / spider_legs / blindfold / spindle
 """
 FIGURE_STYLES = {
     "Knight": ('sword', 'shield', 'armor', 'helmet', 'cape,plume'),
@@ -66,7 +66,7 @@ FIGURE_STYLES = {
     "DesignRole53_sentinel": ('bow', None, 'armor', 'wizard', 'plume,monocle'),
     "DesignRole54_jester": ('orb', None, 'tunic', 'wizard', 'facepaint'),
     "DesignRole55_role": ('cannon', None, 'coat', 'helmet', ''),
-    "DesignRole56_oracle": ('staff', None, 'robe', 'hair', 'cape,blindfold'),
+    "DesignRole56_oracle": ('red_cloth', 'needle', 'dress', 'hair', 'spindle'),
     "DesignRole57_gambler": ('orb', 'second', 'tunic', 'hat', ''),
     "DesignRole58_voidwalker": ('orb', None, 'robe', 'hood', 'cape'),
     "DesignRole59_ranger": ('bow', None, 'armor', 'hat', 'cape'),

@@ -2407,6 +2407,13 @@ class DesignEffect:
                 arc = GRENADIER_SHELL_ARC_HEIGHT * 4.0 * p * (1.0 - p)
                 self.pos = pygame.Vector2(ground.x, ground.y - arc)
 
+        elif self.effect_type == "fate_link":
+            if self.lifetime <= 0:
+                owner = self.owner
+                if owner is not None and hasattr(owner, "resolve_weaver_fate_link"):
+                    owner.resolve_weaver_fate_link(game_state)
+                self.alive = False
+
         if self.lifetime <= 0 and self.effect_type not in {"meteor", "black_hole"}:
             if self.effect_type == "gravity":
                 self.collapse_gravity(game_state)
@@ -3037,6 +3044,31 @@ class DesignEffect:
                         overlay, (255, 242, 204, 230),
                         (round(behind.x), round(behind.y)), head_pos, 1,
                     )
+        elif self.effect_type == "fate_link":
+            owner = self.owner
+            if owner is not None and getattr(owner, "alive", False):
+                cx, cy = round(owner.pos.x), round(owner.pos.y)
+            else:
+                cx, cy = round(self.pos.x), round(self.pos.y)
+            progress = clamp(1.0 - self.lifetime / max(0.1, WEAVER_FATE_CHANT_TIME), 0.0, 1.0)
+            pulse = 0.5 + 0.5 * math.sin(self.timer * 6.0)
+            for index in range(3):
+                rx = 20 + index * 7 + int(progress * 5)
+                ry = 7 + index * 2 + int(progress * 2)
+                color = WEAVER_WHITE_LINE_COLOR if index != 1 else WEAVER_SATIN_COLOR
+                pygame.draw.ellipse(
+                    overlay, (*color, int(70 + 70 * pulse)),
+                    pygame.Rect(cx - rx, cy - ry, rx * 2, ry * 2), 2,
+                )
+            for index in range(6):
+                angle = self.timer * 1.6 + index * math.tau / 6.0
+                start = (round(cx + math.cos(angle) * 16), round(cy + math.sin(angle) * 7))
+                end = (round(cx + math.cos(angle) * (32 + progress * 12)), round(cy + math.sin(angle) * (12 + progress * 5)))
+                pygame.draw.line(overlay, (*WEAVER_WHITE_LINE_COLOR, 110), start, end, 1)
+            pygame.draw.circle(
+                overlay, (*WEAVER_SATIN_COLOR, int(90 + 100 * progress)),
+                (cx, cy), 5 + int(progress * 6), 1,
+            )
         elif self.effect_type == "mirror_void":
             pygame.draw.circle(overlay, (92, 88, 104, 82), (round(self.pos.x), round(self.pos.y)), round(self.radius))
             pygame.draw.circle(overlay, (176, 168, 184, 180), (round(self.pos.x), round(self.pos.y)), round(self.radius), 2)
@@ -5847,13 +5879,7 @@ def cast_design_skill(caster, game_state, token=None):
                     ),
                 )
     elif token == "fate_link":
-        if len(enemies) >= 2:
-            a, b = random.sample(enemies, 2)
-            a.design_link_target_id = id(b)
-            b.design_link_target_id = id(a)
-            a.design_link_timer = DESIGN_ORACLE_LINK_DURATION
-            b.design_link_timer = DESIGN_ORACLE_LINK_DURATION
-            game_state["beam_events"].append(BeamEvent(a.pos, b.pos, (255, 218, 120)))
+        caster.begin_weaver_fate_chant(game_state)
     elif token == "dice_roll":
         if random.randint(1, 6) <= 3:
             caster.take_damage(15.0, source=caster, damage_type="true_design_dice_backfire", game_state=game_state)

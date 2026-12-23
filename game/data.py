@@ -1555,8 +1555,22 @@ AURORA_BURN_DAMAGE = 25.0
 AURORA_BURN_DURATION = 2.0
 AURORA_BURN_STACKS = 3
 DESIGN_IRONCLAD_HIT_CAP = 0.05
-DESIGN_ORACLE_LINK_DURATION = 4.0
+DESIGN_ORACLE_LINK_DURATION = 8.0
 DESIGN_ORACLE_LINK_SHARE = 1.0
+# 56 纺织灵【命运之线 / 丝之愈】
+WEAVER_JOB_NAME = "DesignRole56_oracle"
+WEAVER_FATE_CHANT_TIME = 4.0
+WEAVER_WHITE_LINE_DURATION = 20.0
+WEAVER_WHITE_LINE_MP_RATIO = 0.5
+WEAVER_PASSIVE_INTERVAL = 8.0
+WEAVER_RED_LINE_HEAL_BASE = 15.0
+WEAVER_RED_LINE_HEAL_ATTACK_RATIO = 1.0
+WEAVER_RED_LINE_BURST_HEAL_BASE = 20.0
+WEAVER_RED_LINE_BURST_HEAL_ATTACK_RATIO = 2.0
+WEAVER_SATIN_ATTACK_BONUS = 0.10
+WEAVER_RED_LINE_COLOR = (210, 68, 76)
+WEAVER_WHITE_LINE_COLOR = (238, 232, 214)
+WEAVER_SATIN_COLOR = (226, 176, 90)
 DESIGN_RAIN_INTERVAL = 0.2
 DESIGN_RAIN_DAMAGE = 11.0
 DESIGN_RAIN_DURATION = 4.0
@@ -4151,6 +4165,13 @@ TOKEN_DAMAGE_ROWS = {
         ("飞刀", "50%：向最近敌人射出 3 发，每发 30% 攻击力物理伤害并击晕 1 秒"),
         ("恐惧", "50%：盒 100 范围内敌人恐惧 3 秒，缓慢远离魔盒，期间无法普攻和回复 MP"),
     ],
+    "fate_link": [
+        ("命运之线", "吟唱4秒；连接随机2名敌人8秒，互相等量承伤"),
+        ("白线", "两名敌人各1层；每层持续20秒；MP获得量 -50%"),
+        ("红线", "每8秒给予1名无红线队友；每秒回复（15 + 100% 攻击力）生命"),
+        ("丝之愈", "无可给予红线的队友时消耗全部红线，回复（20 + 200% 攻击力）生命，自身 +1 层红绸缎"),
+        ("红绸缎", "每层使自身攻击力 +10%"),
+    ],
     "black_hole": [("黑洞持续伤害", "每跳 15")],
     "aurora_wall": [("极光墙伤害", "60")],
     # ---- 第九批（apply_aoe_damage 范围伤害）----
@@ -4807,7 +4828,7 @@ ROLE_APPEARANCE = {
     "DesignRole53_sentinel": "青蓝轻甲配带羽饰的尖顶帽，右眼覆盖一枚发光瞄准镜片；手持长弓，背后插着三根尾羽，肩头落着一只机械鹰。",
     "DesignRole54_jester": "粉黑相间的花格小丑服，尖顶帽上挂满铃铛；手捧一只白色方形魔盒，腰间别着弹簧拳套与彩球，脸部画着夸张笑纹。",
     "DesignRole55_role": "橄榄绿宽大炮手制服配钢盔，肩上搭着弹药带；扛着一门短管榴弹炮，腰间挂满迫击炮弹，靴边滚落几枚弹壳。",
-    "DesignRole56_oracle": "杏黄长袍配宽大披肩，双眼蒙着一条绣眼纹的布带；手持一卷垂落金线的纺锤，身后浮着半透明命运丝线织成的网。",
+    "DesignRole56_oracle": "杏黄色长裙垂到脚踝，裙摆缀着细密金线；背后斜背一枚缠绕红线的纺锤，左手拈着一根银亮长针，右手挽着一匹鲜红布帛，身周浮着半透明的命运丝线。",
     "DesignRole57_gambler": "酒红马甲配白衬衫，歪戴一顶礼帽；指间转动两枚骨制骰子，腰间挂着筹码袋与一副纸牌，嘴角叼着一根细烟。",
     "DesignRole58_voidwalker": "深紫紧身袍外套着斗篷，兜帽深处只有两点星芒；双手之间悬浮一颗小小的黑色奇点，衣摆被引力扭曲成螺旋。",
     "DesignRole59_ranger": "森林绿轻皮甲配长斗篷，头戴插着绿叶的羽帽；手持反曲长弓，箭囊里露出银羽箭，肩头停着一只小猎鹰。",
@@ -5003,6 +5024,9 @@ STATUS_ICON_DEFS = {
     "imbalance": ("crack", (212, 132, 84), "失衡", "移速 -15%"),
     "flesh": ("diamond", (214, 78, 92), "血肉", "普攻命中时触发狂热者的追加法术伤害与回复，并消耗 1 层"),
     "fortify": ("hex", (150, 214, 255), "巩固", "每层持续 5 秒；受到伤害时消耗 1 层并获得 10 秒的 1% 最大生命值护盾"),
+    "white_line": ("slash", (238, 232, 214), "白线", "每层持续 20 秒；拥有白线时 MP 获得量 -50%"),
+    "red_line": ("hex", (210, 68, 76), "红线", "每秒回复（15 + 100% 纺织灵攻击力）生命；所有队友均有红线后下次被动消耗并爆发治疗"),
+    "satin": ("ring", (226, 176, 90), "红绸缎", "每层使纺织灵攻击力 +10%"),
     "warwound": ("bar", (206, 178, 96), "战伤", "圣拳战医的强化资源，数值为当前累积层数"),
     "shells": ("bar", (150, 166, 190), "弹匣", "破片枪手剩余霰弹数，打空后进入装填"),
     "ammo": ("bar", (214, 178, 92), "支援弹", "弹药中继师剩余支援弹数量"),

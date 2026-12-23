@@ -1691,6 +1691,176 @@ def check_grenadier_rework():
     print("[grenadier] 榴弹炮手重做 OK（HP 900 / 8发榴弹 / 60半径爆炸 / 90MP饱和打击）")
 
 
+def check_weaver_rework():
+    """纺织灵：吟唱命运之线、白线/红线状态与红绸缎攻击加成。"""
+    from game.character import Character
+    from game.engine import cast_design_skill
+    import game.character_figure as figure_mod
+
+    job = "DesignRole56_oracle"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "纺织灵", "56 号角色名称不是纺织灵"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "近战", "纺织灵攻击类型不是近战"
+    assert data.get("display_attack_tag") == "近物", "纺织灵伤害类型不是近物"
+    assert abs(data["max_hp"] - 1200.0) < 1e-6, "纺织灵生命不是 1200"
+    assert abs(data["attack_damage"] - 10.0) < 1e-6, "纺织灵攻击不是 10"
+    assert abs(data["attack_interval"] - 0.6) < 1e-6, "纺织灵攻速不是 0.6s/次"
+    assert abs(data["move_speed"] - 120.0) < 1e-6, "纺织灵移速不是 120"
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6, "纺织灵攻击距离不是近战"
+    assert abs(config.get("mp_rate", 0.0) - 8.0) < 1e-6, "纺织灵时间充能不是每秒 8"
+    description = data.get("display_skill_description", "")
+    for phrase in ("每8秒", "没有【红线】", "每秒回复", "15+100%纺织灵攻击力",
+                   "消耗所有队友的【红线】", "20+200%纺织灵攻击力", "红绸缎",
+                   "攻击力+10%", "吟唱4秒后", "随机两名敌人8秒", "等量伤害",
+                   "1层【白线】", "20秒", "MP获得量-50%"):
+        assert phrase in description, "纺织灵技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("吟唱4秒", "20秒", "15 + 100%", "20 + 200%", "10%"):
+        assert phrase in rows_text, "纺织灵技能伤害展示缺少: %s" % phrase
+
+    # 立绘配置：长裙 + 背纺锤 + 左手长针 + 右手红布
+    appearance = game.ROLE_APPEARANCE[job]
+    for word in ("长裙", "纺锤", "长针", "红布"):
+        assert word in appearance, "纺织灵外观描写缺少: %s" % word
+    weapon, offhand, outfit, head, extras = figure_mod._NORMALIZED_STYLES[job]
+    assert weapon == "red_cloth" and offhand == "needle", "纺织灵左右手道具配置错误"
+    assert outfit == "dress" and head == "hair", "纺织灵长裙/发型配置错误"
+    assert "spindle" in extras, "纺织灵没有背着纺锤"
+    if pygame.display.get_surface() is None:
+        pygame.display.set_mode((120, 120))
+    figure_canvas = pygame.Surface((160, 160), pygame.SRCALPHA)
+    assert figure_mod.draw_character_figure(
+        figure_canvas, job, config.get("color", (230, 190, 100)), (80, 90), 28, 0,
+    ), "纺织灵小人绘制失败"
+
+    # 命运之线：吟唱 4 秒后连接随机两名敌人 8 秒，各给 1 层白线 20 秒
+    state = game.create_game_state(2, True)
+    weaver = Character(job, 99401, (300, 300), owner_id=1)
+    ally = Character("Knight", 99402, (350, 300), owner_id=1)
+    enemy_a = Character("Knight", 99403, (520, 300), owner_id=2)
+    enemy_b = Character("Knight", 99404, (520, 420), owner_id=2)
+    for character in (weaver, ally, enemy_a, enemy_b):
+        character.spawn_fx_timer = 0.0
+    enemy_a.physical_resistance = 1.0
+    enemy_b.physical_resistance = 1.0
+    state["characters"] = [weaver, ally, enemy_a, enemy_b]
+    state["elapsed_time"] = 10.0
+    cast_design_skill(weaver, state, "fate_link")
+    chants = [effect for effect in state["design_effects"] if effect.effect_type == "fate_link"]
+    assert len(chants) == 1 and abs(chants[0].lifetime - 4.0) < 1e-6, \
+        "命运之线没有进入 4 秒吟唱"
+    assert enemy_a.design_link_timer == 0.0 and enemy_b.design_link_timer == 0.0, \
+        "吟唱未结束就已连接敌人"
+    chants[0].update(3.9, state)
+    assert enemy_a.design_link_timer == 0.0 and enemy_b.design_link_timer == 0.0, \
+        "命运之线在 4 秒前完成连接"
+    chants[0].update(0.2, state)
+    assert abs(enemy_a.design_link_timer - 8.0) < 1e-6, "命运之线连接时长不是 8 秒"
+    assert abs(enemy_b.design_link_timer - 8.0) < 1e-6
+    assert enemy_a.design_link_target_id == id(enemy_b)
+    assert enemy_b.design_link_target_id == id(enemy_a)
+    assert len(enemy_a.design_white_line_timers) == 1, "被连接的敌人没有获得 1 层白线"
+    assert len(enemy_b.design_white_line_timers) == 1
+    assert not ally.design_white_line_timers, "白线错误地给予了队友"
+    assert ("white_line", 1) in enemy_a.get_status_entries(), "白线没有进入状态行"
+    assert not chants[0].alive and not weaver.design_weaver_chant_pending
+
+    # 其中一人受到任何伤害，另一人受到等量伤害（包括无来源伤害）
+    enemy_a.hp = enemy_a.max_hp
+    enemy_b.hp = enemy_b.max_hp
+    enemy_a.take_damage(100.0, source=weaver, damage_type="design_physical_test", game_state=state)
+    assert abs((enemy_a.max_hp - enemy_a.hp) - 100.0) < 1e-6
+    assert abs((enemy_b.max_hp - enemy_b.hp) - 100.0) < 1e-6, "命运之线没有传递等量伤害"
+    enemy_a.hp = enemy_a.max_hp
+    enemy_b.hp = enemy_b.max_hp
+    enemy_a.take_damage(40.0, damage_type="design_physical_test", game_state=state)
+    assert abs((enemy_b.max_hp - enemy_b.hp) - 40.0) < 1e-6, \
+        "无来源伤害没有触发命运之线传递"
+
+    # 白线：MP 获得量 -50%，每层持续 20 秒
+    enemy_a.mp = 0.0
+    enemy_a.gain_mp(20.0, "test")
+    assert abs(enemy_a.mp - 10.0) < 1e-6, "白线没有使 MP 获得量 -50%"
+    enemy_a.update_weaver_status(19.9, state)
+    assert len(enemy_a.design_white_line_timers) == 1, "白线不足 20 秒就提前消失"
+    enemy_a.update_weaver_status(0.2, state)
+    assert not enemy_a.design_white_line_timers, "白线 20 秒后没有消失"
+    enemy_a.mp = 0.0
+    enemy_a.gain_mp(20.0, "test")
+    assert abs(enemy_a.mp - 20.0) < 1e-6, "白线消失后 MP 获得量没有恢复"
+
+    # 角色计时器路径也能在 4 秒后结算吟唱
+    enemy_a.design_link_timer = 0.0
+    enemy_b.design_link_timer = 0.0
+    enemy_a.design_white_line_timers = []
+    enemy_b.design_white_line_timers = []
+    cast_design_skill(weaver, state, "fate_link")
+    weaver.update_weaver_status(4.0, state)
+    assert abs(enemy_a.design_link_timer - 8.0) < 1e-6, "角色状态更新未触发吟唱结算"
+    assert len(enemy_a.design_white_line_timers) == 1
+
+    # 被动丝之愈：每 8 秒给无红线队友红线；红线队友每秒回复
+    state2 = game.create_game_state(2, True)
+    weaver2 = Character(job, 99411, (300, 300), owner_id=1)
+    ally2 = Character("Knight", 99412, (360, 300), owner_id=1)
+    for character in (weaver2, ally2):
+        character.spawn_fx_timer = 0.0
+    state2["characters"] = [weaver2, ally2]
+    state2["elapsed_time"] = 10.0
+    assert abs(weaver2.get_current_basic_damage() - 10.0) < 1e-6
+    weaver2.update_weaver_status(8.0, state2)
+    assert ally2.design_red_line and not weaver2.design_weaver_satin_stacks, \
+        "8 秒时没有给无红线队友授予红线"
+    assert ("red_line", 1) in ally2.get_status_entries(), "红线没有进入状态行"
+    ally2.hp = 600.0
+    weaver2.update_weaver_status(1.0, state2)
+    assert abs(ally2.hp - 625.0) < 1e-6, "红线每秒回复不是 15+100% 攻击力"
+    weaver2.update_weaver_status(7.0, state2)
+    assert abs(ally2.hp - 840.0) < 1e-6, "消耗红线时回复不是 20+200% 攻击力"
+    assert not ally2.design_red_line, "消耗后没有清除队友的红线"
+    assert weaver2.design_weaver_satin_stacks == 1, "消耗红线后没有获得 1 层红绸缎"
+    assert abs(weaver2.get_current_basic_damage() - 11.0) < 1e-6, \
+        "每层红绸缎没有使攻击力 +10%"
+    assert ("satin", 1) in weaver2.get_status_entries(), "红绸缎没有进入状态行"
+
+    # 多名队友全部获得红线后，一次消耗所有红线
+    state3 = game.create_game_state(2, True)
+    weaver3 = Character(job, 99421, (300, 300), owner_id=1)
+    ally_a = Character("Knight", 99422, (360, 300), owner_id=1)
+    ally_b = Character("Mage", 99423, (240, 360), owner_id=1)
+    for character in (weaver3, ally_a, ally_b):
+        character.spawn_fx_timer = 0.0
+    state3["characters"] = [weaver3, ally_a, ally_b]
+    state3["elapsed_time"] = 10.0
+    weaver3.update_weaver_status(8.0, state3)
+    assert ally_a.design_red_line and not ally_b.design_red_line, \
+        "第一名无红线队友没有获得红线"
+    weaver3.update_weaver_status(8.0, state3)
+    assert ally_a.design_red_line and ally_b.design_red_line, \
+        "第二名无红线队友没有获得红线"
+    assert not weaver3.design_weaver_satin_stacks
+    weaver3.update_weaver_status(8.0, state3)
+    assert not ally_a.design_red_line and not ally_b.design_red_line, \
+        "无法继续给予红线时没有消耗所有队友的红线"
+    assert weaver3.design_weaver_satin_stacks == 1, "消耗所有红线后没有获得红绸缎"
+
+    # 近战物理普攻：红绸缎 2 层时攻击 12
+    target = Character("Knight", 99424, (320, 300), owner_id=2)
+    target.spawn_fx_timer = 0.0
+    target.physical_resistance = 1.0
+    state2["characters"].append(target)
+    weaver2.design_weaver_satin_stacks = 2
+    assert abs(weaver2.get_current_basic_damage() - 12.0) < 1e-6
+    hp_before = target.hp
+    weaver2.fire_basic_attack(target, state2)
+    assert abs((hp_before - target.hp) - 12.0) < 1e-6, "纺织灵普攻不是近战物理攻击"
+    assert not state2["projectiles"], "纺织灵仍在使用远程射线普攻"
+    print("[weaver] 纺织灵重做 OK（HP 1200 / 近战长针 / 命运之线 / 白线 / 红线 / 红绸缎）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -1750,5 +1920,6 @@ if __name__ == "__main__":
     check_sentinel_rework()
     check_jester_rework()
     check_grenadier_rework()
+    check_weaver_rework()
     check_boss_portraits()
     print("ALL PASS")

@@ -545,6 +545,14 @@ class Character:
         self.design_fortify_shield_entries = []
         self.design_grenadier_ammo = 0
         self.design_grenadier_reload_timer = 0.0
+        self.design_white_line_timers = []
+        self.design_red_line = False
+        self.design_red_line_heal_timer = 0.0
+        self.design_weaver_satin_stacks = 0
+        self.design_weaver_passive_timer = 0.0
+        self.design_weaver_chant_timer = 0.0
+        self.design_weaver_chant_pending = False
+        self.design_weaver_chant_effect = None
         self.design_can_gain_mp = True
         self.design_recent_attack_target = None
         self.design_recent_damage_taken = 0.0
@@ -963,6 +971,8 @@ class Character:
             self.design_sentinel_block_timer = SENTINEL_BLOCK_INTERVAL
         if self.job_name == GRENADIER_JOB_NAME:
             self.design_grenadier_ammo = GRENADIER_MAGAZINE_SIZE
+        if self.job_name == WEAVER_JOB_NAME:
+            self.design_weaver_passive_timer = WEAVER_PASSIVE_INTERVAL
         self.update_rect()
 
     def update_rect(self):
@@ -1368,6 +1378,8 @@ class Character:
         _base = self._get_current_basic_damage_impl()
         if self.is_campaign_boss():
             return _base * self.boss_rage_factor()
+        if self.job_name == WEAVER_JOB_NAME and self.design_weaver_satin_stacks > 0:
+            _base *= 1.0 + self.design_weaver_satin_stacks * WEAVER_SATIN_ATTACK_BONUS
         return _base
 
     def _get_current_basic_damage_impl(self):
@@ -2903,6 +2915,148 @@ class Character:
             if self.design_grenadier_reload_timer <= 0.0:
                 self.design_grenadier_reload_timer = 0.0
                 self.design_grenadier_ammo = GRENADIER_MAGAZINE_SIZE
+
+    def is_weaver(self):
+        return self.job_name == WEAVER_JOB_NAME
+
+    def grant_white_line(self, layers=1):
+        """56 纺织灵【白线】：每层独立存在 20 秒。"""
+        for _ in range(max(0, int(layers))):
+            self.design_white_line_timers.append(float(WEAVER_WHITE_LINE_DURATION))
+
+    def begin_weaver_fate_chant(self, game_state):
+        """56 纺织灵【命运之线】：先吟唱 4 秒，再连接随机两名敌人。"""
+        if not self.is_weaver() or game_state is None:
+            return False
+        old_effect = getattr(self, "design_weaver_chant_effect", None)
+        if old_effect is not None:
+            old_effect.alive = False
+        self.design_weaver_chant_timer = float(WEAVER_FATE_CHANT_TIME)
+        self.design_weaver_chant_pending = True
+        effect = DesignEffect(
+            "fate_link",
+            self,
+            pygame.Vector2(self.pos),
+            radius=30.0,
+            lifetime=float(WEAVER_FATE_CHANT_TIME),
+        )
+        self.design_weaver_chant_effect = effect
+        add_design_effect(game_state, effect)
+        return True
+
+    def resolve_weaver_fate_link(self, game_state):
+        """吟唱结束：随机连接两名敌人 8 秒，并各给予 1 层白线。"""
+        if not self.is_weaver() or not self.design_weaver_chant_pending:
+            return False
+        self.design_weaver_chant_pending = False
+        self.design_weaver_chant_timer = 0.0
+        effect = getattr(self, "design_weaver_chant_effect", None)
+        if effect is not None:
+            effect.alive = False
+        self.design_weaver_chant_effect = None
+        if game_state is None or not self.alive:
+            return False
+        enemies = [
+            unit for unit in game_state.get("characters", [])
+            if getattr(unit, "alive", False)
+            and getattr(unit, "owner_id", None) != self.owner_id
+        ]
+        if len(enemies) < 2:
+            return False
+        first, second = random.sample(enemies, 2)
+        first.design_link_target_id = id(second)
+        second.design_link_target_id = id(first)
+        first.design_link_timer = float(DESIGN_ORACLE_LINK_DURATION)
+        second.design_link_timer = float(DESIGN_ORACLE_LINK_DURATION)
+        first.grant_white_line(1)
+        second.grant_white_line(1)
+        game_state["beam_events"].append(BeamEvent(first.pos, second.pos, WEAVER_WHITE_LINE_COLOR))
+        spawn_attack_impact(game_state, first.pos, WEAVER_WHITE_LINE_COLOR, radius=14, thickness=2, burst_count=8)
+        spawn_attack_impact(game_state, second.pos, WEAVER_WHITE_LINE_COLOR, radius=14, thickness=2, burst_count=8)
+        return True
+
+    def trigger_weaver_passive(self, game_state):
+        """【丝之愈】：给无红线队友红线；若无法再给，则消耗全部红线并获得红绸缎。"""
+        if not self.is_weaver() or game_state is None:
+            return None
+        teammates = [
+            unit for unit in game_state.get("characters", [])
+            if getattr(unit, "alive", False)
+            and getattr(unit, "owner_id", None) == self.owner_id
+            and unit is not self
+        ]
+        eligible = [unit for unit in teammates if not getattr(unit, "design_red_line", False)]
+        if eligible:
+            target = min(eligible, key=lambda unit: (unit.pos - self.pos).length_squared())
+            target.design_red_line = True
+            target.design_red_line_heal_timer = 1.0
+            game_state["beam_events"].append(BeamEvent(self.pos, target.pos, WEAVER_RED_LINE_COLOR))
+            spawn_attack_impact(game_state, target.pos, WEAVER_RED_LINE_COLOR, radius=12, thickness=2, burst_count=6)
+            return "grant"
+        redlined = [unit for unit in teammates if getattr(unit, "design_red_line", False)]
+        attack = self.get_current_basic_damage()
+        burst_heal = (
+            WEAVER_RED_LINE_BURST_HEAL_BASE
+            + attack * WEAVER_RED_LINE_BURST_HEAL_ATTACK_RATIO
+        )
+        for ally in redlined:
+            ally.design_red_line = False
+            ally.design_red_line_heal_timer = 0.0
+            ally.heal(burst_heal)
+            spawn_attack_impact(game_state, ally.pos, WEAVER_RED_LINE_COLOR, radius=18, thickness=3, burst_count=10)
+        self.design_weaver_satin_stacks += 1
+        spawn_attack_impact(game_state, self.pos, WEAVER_SATIN_COLOR, radius=20, thickness=3, burst_count=10)
+        return "consume"
+
+    def update_weaver_status(self, dt, game_state=None):
+        """白线层计时对所有角色生效；【丝之愈】由纺织灵自身推进。"""
+        if self.design_white_line_timers:
+            remaining = []
+            for timer in self.design_white_line_timers:
+                timer -= dt
+                if timer > 0:
+                    remaining.append(timer)
+            self.design_white_line_timers = remaining
+        if self.job_name != WEAVER_JOB_NAME or not self.alive:
+            return
+        if self.design_weaver_chant_timer > 0:
+            self.design_weaver_chant_timer = max(0.0, self.design_weaver_chant_timer - dt)
+            if (
+                self.design_weaver_chant_timer <= 0.0
+                and self.design_weaver_chant_pending
+                and game_state is not None
+            ):
+                self.resolve_weaver_fate_link(game_state)
+        if game_state is None:
+            return
+        teammates = [
+            unit for unit in game_state.get("characters", [])
+            if getattr(unit, "alive", False)
+            and getattr(unit, "owner_id", None) == self.owner_id
+            and unit is not self
+        ]
+        # 红线队友每秒回复（15 + 100% 纺织灵攻击力）生命
+        redlined = [unit for unit in teammates if getattr(unit, "design_red_line", False)]
+        if redlined:
+            heal_amount = (
+                WEAVER_RED_LINE_HEAL_BASE
+                + self.get_current_basic_damage() * WEAVER_RED_LINE_HEAL_ATTACK_RATIO
+            )
+            for ally in redlined:
+                timer = float(getattr(ally, "design_red_line_heal_timer", 1.0))
+                if timer <= 0.0:
+                    timer = 1.0
+                timer -= dt
+                while timer <= 0.0:
+                    if ally.alive:
+                        ally.heal(heal_amount)
+                    timer += 1.0
+                ally.design_red_line_heal_timer = timer
+        # 每 8 秒释放一次【丝之愈】
+        self.design_weaver_passive_timer -= dt
+        while self.design_weaver_passive_timer <= 0.0:
+            self.design_weaver_passive_timer += WEAVER_PASSIVE_INTERVAL
+            self.trigger_weaver_passive(game_state)
 
     def use_joker_box(self, game_state):
         """54 小丑【惊吓魔盒】：向面前 20 距离抛出白色小正方体魔盒。"""
@@ -6357,6 +6511,9 @@ class Character:
             return
         if self.design_banished:
             return
+        # 56 纺织灵【白线】：拥有白线时 MP 获得量 -50%
+        if getattr(self, "design_white_line_timers", None):
+            amount *= WEAVER_WHITE_LINE_MP_RATIO
         # 157 弹药中继师：装填期不获得任何 MP
         if self.is_ammo_relay() and self.design_ammo_state:
             return
@@ -7636,12 +7793,26 @@ class Character:
                         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 6.0)
                 self.kill_streak = 0
         if damage > 0:
+            # 56 纺织灵【命运之线】：其中一人受到的任何伤害，另一人受到等量伤害
+            # 不要求伤害来源是敌人；来源为空、队友或环境伤害同样传递。
+            if (
+                self.design_link_timer > 0
+                and self.design_link_target_id is not None
+                and not str(damage_type).startswith("true_design_link")
+            ):
+                linked = next(
+                    (target for target in get_targetables(game_state) if id(target) == self.design_link_target_id),
+                    None,
+                ) if game_state is not None else None
+                if linked is not None and linked.alive:
+                    linked.take_damage(
+                        damage * DESIGN_ORACLE_LINK_SHARE,
+                        source=source_character,
+                        damage_type="true_design_link",
+                        game_state=game_state,
+                    )
             if count_on_damage_dealt and source_character is not None and source_character.owner_id != self.owner_id:
                 source_character.on_damage_dealt(damage, damage_type)
-                if self.design_link_timer > 0 and self.design_link_target_id is not None and not str(damage_type).startswith("true_design_link"):
-                    linked = next((target for target in get_targetables(game_state) if id(target) == self.design_link_target_id), None) if game_state is not None else None
-                    if linked is not None and linked.alive:
-                        linked.take_damage(damage * DESIGN_ORACLE_LINK_SHARE, source=source_character, damage_type="true_design_link", game_state=game_state)
                 if (
                     source_character.job_name == "Bounty Hunter"
                     and self.owner_id == source_character.bounty_target_id
@@ -10003,6 +10174,7 @@ class Character:
         self.update_elementalist(dt, game_state)
         self.update_sentinel_status(dt, game_state)
         self.update_grenadier(dt, game_state)
+        self.update_weaver_status(dt, game_state)
         self.update_rift_mark(dt, game_state)
         self.update_riftblade(dt, game_state)
         self.update_oath(dt, game_state)
@@ -11255,6 +11427,14 @@ class Character:
         fortify = len(getattr(self, "design_fortify_stack_timers", []))
         if fortify > 0:
             entries.append(("fortify", fortify))
+        white_lines = len(getattr(self, "design_white_line_timers", []))
+        if white_lines > 0:
+            entries.append(("white_line", white_lines))
+        if getattr(self, "design_red_line", False):
+            entries.append(("red_line", 1))
+        satin = int(getattr(self, "design_weaver_satin_stacks", 0))
+        if self.job_name == WEAVER_JOB_NAME and satin > 0:
+            entries.append(("satin", satin))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:

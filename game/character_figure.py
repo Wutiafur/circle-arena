@@ -35,6 +35,7 @@ _SWING_ANGLES = {
     "staff": 40.0, "fan": 42.0, "book": 38.0, "lute": 42.0, "tuning_fork": 40.0,
     "bell": 42.0, "lantern": 42.0, "mirror": 40.0, "orb": 26.0,
     "fists": 44.0, "claws": 46.0, "shuriken": 48.0, "bomb": 42.0,
+    "needle": 42.0, "red_cloth": 40.0,
 }
 _RECOIL_KICKS = {
     "bow": 2.2, "rifle": 2.8, "pistol": 2.4, "shotgun": 3.4, "cannon": 4.2,
@@ -50,6 +51,7 @@ _WEAPON_TYPES = frozenset({
     "tuning_fork", "baton", "bell", "lantern", "orb", "fists", "claws", "bomb",
     "syringe", "shovel", "umbrella", "wrench", "flag", "brush", "mirror",
     "telescope", "shuriken", "shield",
+    "needle", "red_cloth",
 })
 _OUTFIT_STYLES = frozenset({"armor", "robe", "coat", "dress", "tunic", "ninja", "mech", "bulk"})
 _HEAD_STYLES = frozenset({
@@ -60,6 +62,7 @@ _EXTRAS = frozenset({
     "cape", "wings", "tail", "halo", "ground_ring", "plume", "horns", "antlers",
     "ears", "pointed_ears", "headband", "eyepatch", "goggles", "monocle", "beak",
     "antennas", "facepaint", "pale", "cyclops", "tentacles", "spider_legs", "blindfold",
+    "spindle",
 })
 
 # 归一化后的配置：job -> (weapon, offhand, outfit, head, frozenset(extras))
@@ -193,6 +196,35 @@ def _make_base(job_name, color, radius, style, walk_phase=None, variant=None):
         tail_color = mix_color(outfit_light, white, 0.15)
         poly([(4.6, 6.0), (9.6, 7.0), (14.2, 11.0), (15.2, 14.6), (11.2, 13.3), (7.0, 11.5), (4.4, 10.0)],
              tail_color, 0.9)
+
+    if "spindle" in extras:
+        # 背后斜背的纺锤：木杆、绕线木盘与垂落的红线
+        spindle_wood = (148, 106, 68)
+        spindle_dark = (94, 66, 44)
+        spindle_light = mix_color(spindle_wood, white, 0.32)
+        thread_red = (198, 54, 66)
+        thread_light = (240, 110, 112)
+        shaft_start = pos(-10.5, 10.0)
+        shaft_end = pos(9.0, -16.0)
+        pygame.draw.line(surface, border, shaft_start, shaft_end, length(3.0))
+        pygame.draw.line(surface, spindle_dark, shaft_start, shaft_end, length(2.0))
+        pygame.draw.line(surface, spindle_wood, shaft_start, shaft_end, length(1.0))
+        whorl = pygame.Rect(0, 0, length(11.2), length(4.4))
+        whorl.center = pos(6.4, -10.4)
+        pygame.draw.ellipse(surface, border, whorl.inflate(length(1.6), length(1.6)))
+        pygame.draw.ellipse(surface, spindle_wood, whorl)
+        pygame.draw.ellipse(surface, spindle_dark, whorl, length(0.8))
+        pygame.draw.ellipse(surface, spindle_light, whorl.inflate(-length(2.4), -length(1.8)), length(0.6))
+        for wrap in range(3):
+            yy = -13.6 + wrap * 1.35
+            pygame.draw.line(surface, thread_red, pos(6.0, yy), pos(8.4, yy + 0.8), length(1.5))
+            pygame.draw.line(surface, thread_light, pos(6.2, yy + 0.2), pos(8.1, yy + 0.9), length(0.5))
+        pygame.draw.lines(
+            surface, thread_red, False,
+            [pos(9.2, -12.2), pos(11.2, -7.0), pos(10.0, -2.4), pos(12.4, 0.6)],
+            length(1.3),
+        )
+        pygame.draw.circle(surface, thread_light, pos(12.4, 0.6), length(1.0))
 
     if "tentacles" in extras:
         edge_color = (122, 88, 164)
@@ -998,6 +1030,46 @@ def _make_weapon(weapon, color, radius, skin):
         emblem = pygame.Rect(0, 0, length(3.0), length(3.0))
         emblem.center = pos(18.0, 1.0)
         pygame.draw.rect(surface, outfit, emblem, border_radius=length(0.5))
+    elif weapon == "red_cloth":
+        # 红布：从右手向身前飘展的布帛，金边与深色褶皱
+        cloth_red = (198, 52, 64)
+        cloth_light = (238, 96, 104)
+        cloth_dark = (132, 28, 42)
+        cloth_gold = (228, 186, 96)
+        poly([
+            (6.8, -1.8), (12.0, -6.0), (18.5, -6.6), (24.0, -3.6), (31.0, -4.8),
+            (34.0, -0.6), (29.0, 2.4), (25.0, 5.4), (19.5, 3.8), (15.0, 6.4),
+            (10.0, 3.8), (7.2, 1.8),
+        ], cloth_red, 0.9)
+        poly([
+            (10.0, -2.0), (14.0, -4.8), (20.0, -4.8), (24.5, -2.4),
+            (20.0, -1.0), (15.0, 0.8), (11.0, 0.2),
+        ], cloth_light, 0)
+        pygame.draw.line(surface, cloth_dark, pos(9.5, 2.0), pos(17.0, 2.4), length(1.3))
+        pygame.draw.line(surface, cloth_dark, pos(18.0, 3.4), pos(25.0, 1.4), length(1.1))
+        pygame.draw.line(surface, cloth_dark, pos(23.0, -3.2), pos(30.5, -2.6), length(1.0))
+        pygame.draw.lines(
+            surface, cloth_gold, False,
+            [pos(31.0, -4.8), pos(34.0, -0.6), pos(29.0, 2.4), pos(25.0, 5.4)],
+            length(1.0),
+        )
+        poly([(6.6, -2.2), (10.0, -1.8), (9.6, 3.0), (6.4, 2.6)], cloth_dark, 0.6)
+        pygame.draw.line(surface, cloth_gold, pos(7.2, 0.2), pos(9.4, 0.4), length(0.8))
+    elif weapon == "needle":
+        # 长针：银亮细针、针眼与穿过针眼的红线
+        needle_light = (244, 248, 252)
+        needle_steel = (176, 194, 214)
+        needle_edge = (92, 112, 140)
+        pygame.draw.line(surface, needle_edge, pos(6.2, 1.2), pos(35.0, 1.2), length(2.2))
+        pygame.draw.line(surface, needle_steel, pos(6.6, 1.0), pos(35.0, 1.0), length(1.4))
+        pygame.draw.line(surface, needle_light, pos(8.0, 0.4), pos(32.0, 0.4), length(0.6))
+        poly([(34.0, 0.2), (38.6, 1.0), (34.0, 1.8)], needle_light, 0.4)
+        pygame.draw.circle(surface, dark, pos(7.4, 1.0), length(1.15))
+        pygame.draw.circle(surface, needle_light, pos(7.4, 1.0), length(1.15), length(0.45))
+        pygame.draw.lines(
+            surface, (198, 54, 66), False,
+            [pos(7.2, 1.0), pos(4.0, 3.0), pos(2.0, 7.0)], length(0.8),
+        )
     elif weapon == "claws":
         for offset in (-1.6, 1.0, 3.6):
             poly([(8.2, offset), (17.0, offset - 0.4), (14.5, offset + 1.4)], steel, 0.7)
