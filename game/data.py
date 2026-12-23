@@ -503,6 +503,19 @@ RONIN_SWALLOW_BASE_DAMAGE = 30.0
 RONIN_SWALLOW_ATTACK_RATIO = 1.5
 RONIN_SWALLOW_HEAL_RATIO = 0.05
 RONIN_SWALLOW_COLOR = (226, 226, 236)
+# 62 霜巫妖【命匣 / 极寒霜冻 / 深度冰冻】
+LICH_JOB_NAME = "DesignRole62_lich"
+LICH_SELF_FREEZE_DURATION = 3.0
+LICH_SELF_REVIVE_HP_RATIO = 0.5
+LICH_DEEP_FREEZE_INITIAL = 3.0
+LICH_DEEP_FREEZE_RUNTIME = 0.5
+LICH_DEEP_SHIELD_HP_RATIO = 1.0
+LICH_THAW_HEAL_RATIO = 0.5
+LICH_FROST_BURST_BASE = 30.0
+LICH_FROST_BURST_ATTACK_RATIO = 1.0
+LICH_FROST_BURST_FREEZE = 2.0
+FREEZE_SPELL_DAMAGE_TAKEN_MULT = 1.5
+LICH_ICE_COLOR = (166, 220, 255)
 PYRO_BREATH_DURATION = 5.0
 PYRO_BREATH_INTERVAL = 1.0
 PYRO_BREATH_DAMAGE = 20.0
@@ -4245,6 +4258,12 @@ TOKEN_DAMAGE_ROWS = {
         ("高点数 4-6", "对当前生命最高敌人造成其最大生命值 20% 的法术伤害；自身回复 20% 最大生命值"),
         ("幸运护体", "摇到 1-3 后，下 3 次掷骰点数 +2（不超过 6）"),
     ],
+    "frost_burst": [
+        ("冰锥伤害", "{LICH_FROST_BURST_BASE:g} + {LICH_FROST_BURST_ATTACK_RATIO:.0%} × 攻击力（法术）"),
+        ("冻结", "目标冻结 2 秒；冻结期间受到的法术伤害 +50%"),
+        ("解冻", "使 1 位深度冰冻队友解除深度冰冻并回复 50% 最大生命值"),
+        ("命匣", "自身致命伤：冻结 3 秒后以 50% 生命复活（限 1 次）；队友致命伤可救 1 次（不低于 1 点生命），获得深度冰冻与 100% 最大生命值护盾，护盾耗尽则死亡"),
+    ],
     "black_hole": [
         ("黑洞坍缩", "150 MP；自身脚下持续8秒；吸附半径280内所有角色"),
         ("黑洞伤害", "对距离自身100内所有角色每0.5秒造成 10 + 100% 攻击力 真实伤害"),
@@ -4262,7 +4281,6 @@ TOKEN_DAMAGE_ROWS = {
 AUTO_TOKEN_DAMAGE = {
     "blood_slash": 8,
     "chain_net": 15,
-    "frost_burst": 20,
     "glacier_shock": 25,
     "phantom_lancer_throw": 30,
     "rend": 15,
@@ -5081,7 +5099,8 @@ def get_pokedex_data(key):
 STATUS_ICON_DEFS = {
     # key: (形状, 颜色, 名称, 说明)
     "stun": ("circle", (200, 160, 255), "眩晕", "无法移动与攻击，持续期间完全失去行动能力"),
-    "freeze": ("hex", (150, 220, 255), "冰冻", "无法行动；部分冰冻系技能会在冰冻期间追加伤害"),
+    "freeze": ("hex", (150, 220, 255), "冰冻", "无法移动；冻结期间受到的法术伤害 +50%"),
+    "deep_freeze": ("snow", (178, 228, 255), "深度冰冻", "冻结直到失去深度冰冻；护盾耗尽时死亡；获得解冻时解除并回复 50% 生命"),
     "root": ("chain", (186, 148, 96), "定身", "无法移动，但仍可正常攻击与释放技能"),
     "silence": ("cross", (120, 150, 180), "沉默", "无法释放主动技能，普攻不受影响"),
     "disarm": ("slash", (200, 150, 160), "缴械", "无法进行普攻，技能不受影响"),
@@ -5324,6 +5343,7 @@ POKEDEX_CATEGORY_SUPPORT = [
     "Paladin", "Druid", "DesignRole56_oracle", "DesignRole89_acoustician",
     "DesignRole104_ghost_priest", "DesignRole112_bannerbearer", "DesignRole113_soul_alchemist",
     "DesignRole114_squad_commander", "DesignRole118_tide_sprite", "DesignRole122_zashiki",
+    "DesignRole62_lich",
     "DesignRole123_envy_priest", "DesignRole126_envy_prelate", "DesignRole128_lightweaver",
     "DesignRole129_hammerman", "DesignRole134_dawn_acolyte", "DesignRole135_ripple_miko",
     "DesignRole143_undying_rites", "DesignRole147_hymnweaver", "DesignRole149_resonance_chanter",

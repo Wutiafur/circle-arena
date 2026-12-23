@@ -2413,6 +2413,127 @@ def check_ronin_rework():
     print("[ronin] 浪人重做 OK（HP 1000 / 0.8s普攻 / 心眼无敌 / 100半径45°燕返 / 回血）")
 
 
+def check_frost_lich_rework():
+    """霜巫妖：命匣自复活/队友深度冰冻、解冻与极寒霜冻。"""
+    from game.character import Character
+
+    job = "DesignRole62_lich"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "霜巫妖", "62 号角色名称不是霜巫妖"
+    assert data.get("category") == "辅助", "霜巫妖定位不是辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 700.0) < 1e-6, "霜巫妖生命不是 700"
+    assert abs(data["attack_damage"] - 20.0) < 1e-6, "霜巫妖攻击不是 20"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "霜巫妖攻速不是 2s/次"
+    assert abs(data["move_speed"] - 80.0) < 1e-6, "霜巫妖移速不是 80"
+    description = data.get("display_skill_description", "")
+    for phrase in ("冻结自身3秒", "后以50%血复活", "限1次", "队友受到致命伤",
+                   "仅一次", "不低于1滴血", "【深度冰冻】", "100%该队友最大生命值",
+                   "护盾耗尽则该队友死亡", "获得【解冻】", "回复50%血量",
+                   "30+100%攻击力", "冻结目标2秒", "法术减伤-50%"):
+        assert phrase in description, "霜巫妖技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("30 + 100%", "2 秒", "50%", "100%", "3 秒"):
+        assert phrase in rows_text, "霜巫妖技能伤害展示缺少: %s" % phrase
+    assert "deep_freeze" in game.STATUS_ICON_DEFS
+    assert "法术伤害 +50%" in game.STATUS_ICON_DEFS["freeze"][3]
+
+    # 自身命匣：致命伤后冻结 3 秒，然后以 50% 生命复活，限 1 次
+    state0 = game.create_game_state(2, True)
+    lich0 = Character(job, 98701, (300, 300), owner_id=1)
+    lich0.spawn_fx_timer = 0.0
+    state0["characters"] = [lich0]
+    state0["elapsed_time"] = 10.0
+    lich0.take_damage(800.0, damage_type="true_lich_test", game_state=state0)
+    assert lich0.alive, "霜巫妖受到致命伤后直接死亡"
+    assert lich0.design_lich_self_pending, "自身命匣没有进入冻结等待复活"
+    assert lich0.design_has_revived
+    assert abs(lich0.hp - 1.0) < 1e-6, "命匣冻结期间生命不是 1"
+    assert abs(lich0.freeze_timer - 3.0) < 1e-6 and abs(lich0.stun_timer - 3.0) < 1e-6, \
+        "自身命匣没有冻结 3 秒"
+    assert lich0.take_damage(100.0, damage_type="true_lich_test", game_state=state0) == 0.0
+    assert abs(lich0.hp - 1.0) < 1e-6, "命匣等待复活期间仍会受到伤害"
+    lich0.update_lich_status(2.9, state0)
+    assert lich0.design_lich_self_pending and abs(lich0.hp - 1.0) < 1e-6
+    lich0.update_lich_status(0.2, state0)
+    assert not lich0.design_lich_self_pending, "命匣冻结结束后没有复活"
+    assert abs(lich0.hp - 350.0) < 1e-6, "命匣复活不是 50% 生命"
+    assert lich0.freeze_timer == 0.0 and lich0.stun_timer == 0.0
+    lich0.hp = 100.0
+    lich0.take_damage(200.0, damage_type="true_lich_test", game_state=state0)
+    assert not lich0.alive, "自身命匣应只能复活 1 次"
+
+    # 队友命匣：致命伤仅救一次，≥1 血、深度冰冻、100% 最大生命护盾
+    state1 = game.create_game_state(2, True)
+    lich = Character(job, 98711, (300, 300), owner_id=1)
+    ally = Character("Knight", 98712, (360, 300), owner_id=1)
+    enemy = Character("Knight", 98713, (600, 300), owner_id=2)
+    for character in (lich, ally, enemy):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+        character.spell_resistance = 1.0
+    state1["characters"] = [lich, ally, enemy]
+    state1["elapsed_time"] = 10.0
+    ally.take_damage(ally.hp + 500.0, source=enemy, damage_type="true_lich_lethal", game_state=state1)
+    assert ally.alive, "队友受到致命伤后直接死亡"
+    assert abs(ally.hp - 1.0) < 1e-6, "命匣救队友后生命不是 1"
+    assert ally.design_lich_deep_frozen and ally.design_lich_saved_once
+    assert abs(ally.design_lich_deep_shield_hp - ally.max_hp) < 1e-6, \
+        "深度冰冻护盾不是 100% 最大生命值"
+    assert abs(ally.true_shield - ally.max_hp) < 1e-6
+    assert ally.freeze_timer > 0.0 and ally.stun_timer > 0.0
+    entries = ally.get_status_entries()
+    assert ("deep_freeze", 1) in entries and ("freeze", 1) in entries
+    # 深度冰冻期间持续保持冻结
+    ally.update_lich_status(4.0, state1)
+    assert ally.design_lich_deep_frozen
+    assert ally.freeze_timer >= 0.5 and ally.stun_timer >= 0.5
+    # 护盾吸收伤害，且不扣血
+    ally.take_damage(100.0, damage_type="design_physical_test", game_state=state1)
+    assert ally.alive and abs(ally.hp - 1.0) < 1e-6
+    assert abs(ally.design_lich_deep_shield_hp - (ally.max_hp - 100.0)) < 1e-6
+    assert abs(ally.true_shield - (ally.max_hp - 100.0)) < 1e-6
+    # 深度冰冻护盾耗尽 → 队友死亡
+    ally.take_damage(ally.max_hp - 100.0, damage_type="design_physical_test", game_state=state1)
+    assert not ally.alive and ally.hp == 0.0, "深度冰冻护盾耗尽后队友没有死亡"
+    assert not ally.design_lich_deep_frozen
+    assert ally.design_lich_deep_shield_hp == 0.0
+
+    # 极寒霜冻：50 法伤 + 冻结 2 秒；解冻深度冰冻队友并回复 50% 生命
+    state2 = game.create_game_state(2, True)
+    lich2 = Character(job, 98721, (300, 300), owner_id=1)
+    ally2 = Character("Knight", 98722, (360, 300), owner_id=1)
+    enemy2 = Character("Knight", 98723, (600, 300), owner_id=2)
+    for character in (lich2, ally2, enemy2):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+        character.spell_resistance = 1.0
+    state2["characters"] = [lich2, ally2, enemy2]
+    state2["elapsed_time"] = 10.0
+    ally2.take_damage(ally2.hp + 500.0, source=enemy2, damage_type="true_lich_lethal", game_state=state2)
+    assert ally2.design_lich_deep_frozen
+    hp_before = enemy2.hp
+    lich2.mp = lich2.max_mp
+    lich2.cast_skill(state2)
+    assert abs((hp_before - enemy2.hp) - 50.0) < 1e-6, "极寒霜冻伤害不是 30+100% 攻击力"
+    assert abs(enemy2.freeze_timer - 2.0) < 1e-6, "极寒霜冻没有冻结目标 2 秒"
+    assert abs(enemy2.stun_timer - 2.0) < 1e-6
+    assert not ally2.design_lich_deep_frozen, "解冻没有移除深度冰冻"
+    assert ally2.freeze_timer == 0.0 and ally2.stun_timer == 0.0, "解冻没有解除冻结"
+    assert abs(ally2.hp - (1.0 + ally2.max_hp * 0.5)) < 1e-6, "解冻回复不是 50% 最大生命值"
+    # 冻结期间法术伤害 +50%（不影响物理伤害）
+    enemy2.hp = 1000.0
+    enemy2.take_damage(100.0, damage_type="design_spell_test", game_state=state2)
+    assert abs((1000.0 - enemy2.hp) - 150.0) < 1e-6, "冻结期间法术伤害没有 +50%"
+    enemy2.hp = 1000.0
+    enemy2.take_damage(100.0, damage_type="design_physical_test", game_state=state2)
+    assert abs((1000.0 - enemy2.hp) - 100.0) < 1e-6, "冻结错误提高物理伤害"
+    print("[lich] 霜巫妖重做 OK（HP 700 / 辅助 / 命匣 / 深度冰冻 / 解冻 / 极寒霜冻）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -2478,5 +2599,6 @@ if __name__ == "__main__":
     check_ranger_rework()
     check_golem_rework()
     check_ronin_rework()
+    check_frost_lich_rework()
     check_boss_portraits()
     print("ALL PASS")

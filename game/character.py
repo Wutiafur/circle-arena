@@ -613,6 +613,12 @@ class Character:
         # 61 浪人【心眼】：每 5 秒 1 秒免疫
         self.design_ronin_invuln_timer = 0.0
         self.design_ronin_mind_eye_cd = RONIN_MIND_EYE_INTERVAL
+        # 62 霜巫妖【命匣 / 深度冰冻】
+        self.design_lich_self_pending = False
+        self.design_lich_self_revive_timer = 0.0
+        self.design_lich_deep_frozen = False
+        self.design_lich_deep_shield_hp = 0.0
+        self.design_lich_saved_once = False
         # 71 魔剑士【三相轮转】/【符文共鸣】
         self.design_spellblade_step = 0
         self.design_spellblade_runes = 0
@@ -3215,6 +3221,60 @@ class Character:
                 game_state, self, 0.0, text="护甲-%d" % lost,
                 color=GOLEM_ARMOR_COLOR,
             )
+
+    def update_lich_status(self, dt, game_state=None):
+        """62 霜巫妖：命匣延迟复活与深度冰冻持续冻结。"""
+        if self.design_lich_self_pending:
+            self.design_lich_self_revive_timer = max(
+                0.0, self.design_lich_self_revive_timer - dt
+            )
+            if self.design_lich_self_revive_timer <= 0.0:
+                self.design_lich_self_pending = False
+                self.design_lich_self_revive_timer = 0.0
+                self.freeze_timer = 0.0
+                self.stun_timer = 0.0
+                if self.alive:
+                    self.hp = max(self.hp, self.max_hp * LICH_SELF_REVIVE_HP_RATIO)
+                if game_state is not None:
+                    spawn_damage_text(
+                        game_state, self, 0.0, text="命匣重生", color=LICH_ICE_COLOR,
+                    )
+                    spawn_attack_impact(
+                        game_state, self.pos, LICH_ICE_COLOR,
+                        radius=24, thickness=3, burst_count=12,
+                    )
+        if self.design_lich_deep_frozen and self.alive:
+            # 深度冰冻期间保持冻结，直到被【解冻】移除
+            # 本方法先于 process_effects 执行，补上本次 dt 以免被随后扣空
+            hold = dt + LICH_DEEP_FREEZE_RUNTIME
+            self.freeze_timer = max(self.freeze_timer, hold)
+            self.stun_timer = max(self.stun_timer, hold)
+
+    def enter_lich_deep_freeze(self):
+        """队友被命匣救下：不低于 1 血，获得深度冰冻与 100% 最大生命值护盾。"""
+        self.hp = 1.0
+        self.design_lich_deep_frozen = True
+        self.design_lich_deep_shield_hp = self.max_hp * LICH_DEEP_SHIELD_HP_RATIO
+        self.add_true_shield(self.design_lich_deep_shield_hp)
+        self.freeze_timer = max(self.freeze_timer, LICH_DEEP_FREEZE_INITIAL)
+        self.stun_timer = max(self.stun_timer, LICH_DEEP_FREEZE_INITIAL)
+
+    def release_lich_deep_freeze(self, game_state=None):
+        """【解冻】：消耗解冻，移除深度冰冻并回复 50% 最大生命值。"""
+        if not self.design_lich_deep_frozen:
+            return False
+        self.design_lich_deep_frozen = False
+        self.design_lich_deep_shield_hp = 0.0
+        self.freeze_timer = 0.0
+        self.stun_timer = 0.0
+        self.heal(self.max_hp * LICH_THAW_HEAL_RATIO)
+        if game_state is not None:
+            spawn_damage_text(game_state, self, 0.0, text="解冻", color=LICH_ICE_COLOR)
+            spawn_attack_impact(
+                game_state, self.pos, LICH_ICE_COLOR,
+                radius=18, thickness=2, burst_count=10,
+            )
+        return True
 
     def is_ranger(self):
         return self.job_name == RANGER_JOB_NAME
@@ -6941,6 +7001,9 @@ class Character:
     ):
         if not self.alive or amount <= 0:
             return 0.0
+        # 62 霜巫妖【命匣】：自身冻结等待复活期间免疫后续伤害
+        if self.job_name == LICH_JOB_NAME and self.design_lich_self_pending:
+            return 0.0
         # 地术师【岩石庇护】：受到伤害 30% 概率获得 2% 最大生命护盾
         if self.job_name == "Geomancer" and not str(damage_type).startswith("true_") and random.random() < GEOMANCER_SHELTER_CHANCE:
             self.true_shield = float(getattr(self, "true_shield", 0.0)) + self.max_hp * GEOMANCER_SHELTER_HP_RATIO
@@ -7249,14 +7312,40 @@ class Character:
                 * GOLEM_ARMOR_DAMAGE_REDUCTION_PER_STACK,
             )
         if self.true_shield > 0 and not ignore_shields:
-            absorbed = min(self.true_shield, damage)
-            self.true_shield -= absorbed
-            damage -= absorbed
-            # 149 共鸣咏者【同频】：每消耗 1 点护盾回复 0.4 生命
-            if absorbed > 0 and self.is_resonance_chanter():
-                self.heal(absorbed * RESONANCE_SHIELD_HEAL_PER_POINT)
-            if damage <= 0:
-                return 0.0
+            if self.design_lich_deep_frozen and self.design_lich_deep_shield_hp > 0:
+                # 62 霜巫妖【命匣】：深度冰冻护盾优先吸收；护盾耗尽则队友立刻死亡
+                absorbed = min(self.true_shield, self.design_lich_deep_shield_hp, damage)
+                self.true_shield -= absorbed
+                self.design_lich_deep_shield_hp -= absorbed
+                damage -= absorbed
+                if absorbed > 0 and self.is_resonance_chanter():
+                    self.heal(absorbed * RESONANCE_SHIELD_HEAL_PER_POINT)
+                if self.design_lich_deep_shield_hp <= 1e-9:
+                    self.design_lich_deep_shield_hp = 0.0
+                    self.design_lich_deep_frozen = False
+                    self.freeze_timer = 0.0
+                    self.stun_timer = 0.0
+                    self.hp = 1.0
+                    self.take_damage(
+                        self.max_hp * 10.0 + 100.0,
+                        source=source_character,
+                        damage_type="true_lich_deep_freeze_break",
+                        game_state=game_state,
+                        ignore_shields=True,
+                        count_on_damage_dealt=False,
+                    )
+                    return 0.0
+                if damage <= 0:
+                    return 0.0
+            else:
+                absorbed = min(self.true_shield, damage)
+                self.true_shield -= absorbed
+                damage -= absorbed
+                # 149 共鸣咏者【同频】：每消耗 1 点护盾回复 0.4 生命
+                if absorbed > 0 and self.is_resonance_chanter():
+                    self.heal(absorbed * RESONANCE_SHIELD_HEAL_PER_POINT)
+                if damage <= 0:
+                    return 0.0
         if self.bloodwraith_shield_hp > 0 and not ignore_shields:
             absorbed = min(self.bloodwraith_shield_hp, damage)
             self.bloodwraith_shield_hp -= absorbed
@@ -7377,6 +7466,9 @@ class Character:
         elif damage_kind == DAMAGE_KIND_SPELL:
             if not blood_shatter_bypass:
                 damage *= self.spell_resistance
+            # 冻结：冻结期间内法术减伤 -50%（受到的法术伤害 +50%）
+            if self.freeze_timer > 0:
+                damage *= FREEZE_SPELL_DAMAGE_TAKEN_MULT
             # 150 电弧织者【电能环】：被环命中的敌人法术抗性 -20%（受伤 ×1.2）
             if self.design_arc_spell_penalty_timer > 0:
                 damage *= 1.0 + ARC_RING_SPELL_PENALTY
@@ -7875,12 +7967,46 @@ class Character:
                     if getattr(candidate, "design_oath_guard_id", None) == self.id and candidate is not self:
                         candidate.design_oath_guard_id = None
                         candidate.design_oath_protect_timer = 0.0
-            if self.job_name == "DesignRole62_lich" and not self.design_has_revived:
+            if self.job_name == LICH_JOB_NAME and not self.design_has_revived:
+                # 命匣（自身）：冻结 3 秒后以 50% 生命复活（限 1 次）
                 self.design_has_revived = True
-                self.hp = max(1.0, self.max_hp * 0.3)
-                self.freeze_timer = 3.0
-                self.stun_timer = 3.0
+                self.design_lich_self_pending = True
+                self.design_lich_self_revive_timer = float(LICH_SELF_FREEZE_DURATION)
+                self.hp = 1.0
+                self.freeze_timer = max(self.freeze_timer, LICH_SELF_FREEZE_DURATION)
+                self.stun_timer = max(self.stun_timer, LICH_SELF_FREEZE_DURATION)
+                if game_state is not None:
+                    spawn_damage_text(game_state, self, 0.0, text="命匣冻结", color=LICH_ICE_COLOR)
+                    spawn_attack_impact(
+                        game_state, self.pos, LICH_ICE_COLOR,
+                        radius=26, thickness=3, burst_count=14,
+                    )
                 return damage
+            # 命匣（队友）：每名队友仅救 1 次，≥1 血、深度冰冻、100% 最大生命护盾
+            if (
+                game_state is not None
+                and not self.design_lich_saved_once
+                and not self.design_lich_deep_frozen
+            ):
+                lich_ally = next(
+                    (
+                        candidate for candidate in game_state.get("characters", [])
+                        if candidate is not self
+                        and getattr(candidate, "alive", False)
+                        and candidate.owner_id == self.owner_id
+                        and candidate.job_name == LICH_JOB_NAME
+                    ),
+                    None,
+                )
+                if lich_ally is not None:
+                    self.design_lich_saved_once = True
+                    self.enter_lich_deep_freeze()
+                    spawn_damage_text(game_state, self, 0.0, text="深度冰冻", color=LICH_ICE_COLOR)
+                    spawn_attack_impact(
+                        game_state, self.pos, LICH_ICE_COLOR,
+                        radius=26, thickness=3, burst_count=14,
+                    )
+                    return damage
             if self.job_name == "Bloodwraith" and not self.design_has_revived:
                 self.design_has_revived = True
                 self.clear_negative_states()
@@ -10387,6 +10513,7 @@ class Character:
         self.update_twin(dt, game_state)
         self.update_tiger_wound(dt)
         self.update_ronin(dt, game_state)
+        self.update_lich_status(dt, game_state)
         self.update_spellblade(dt, game_state)
         self.update_resonance(dt, game_state)
         self.update_arc_current(dt, game_state)
@@ -11595,6 +11722,8 @@ class Character:
             entries.append(("stun", 1))
         if getattr(self, "freeze_timer", 0.0) > 0:
             entries.append(("freeze", 1))
+        if getattr(self, "design_lich_deep_frozen", False):
+            entries.append(("deep_freeze", 1))
         if getattr(self, "root_timer", 0.0) > 0:
             entries.append(("root", 1))
         if getattr(self, "silence_timer", 0.0) > 0:

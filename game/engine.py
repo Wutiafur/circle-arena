@@ -6087,8 +6087,34 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "frost_burst":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
-            target.take_damage(20.0, source=caster, damage_type="design_spell_frostburst", game_state=game_state)
-            target.apply_freeze(2.0)
+            frost_damage = (
+                LICH_FROST_BURST_BASE
+                + caster.get_current_basic_damage() * LICH_FROST_BURST_ATTACK_RATIO
+            )
+            target.take_damage(
+                frost_damage, source=caster,
+                damage_type="design_spell_frostburst", game_state=game_state,
+            )
+            target.apply_freeze(LICH_FROST_BURST_FREEZE)
+            game_state["beam_events"].append(BeamEvent(caster.pos, target.pos, LICH_ICE_COLOR))
+            spawn_attack_impact(
+                game_state, target.pos, LICH_ICE_COLOR,
+                radius=16, thickness=3, burst_count=10,
+            )
+        # 使 1 位深度冰冻状态的队友获得【解冻】
+        deep_frozen_allies = [
+            unit for unit in game_state.get("characters", [])
+            if unit is not caster
+            and getattr(unit, "alive", False)
+            and unit.owner_id == caster.owner_id
+            and getattr(unit, "design_lich_deep_frozen", False)
+        ]
+        if deep_frozen_allies:
+            thaw_target = min(
+                deep_frozen_allies,
+                key=lambda unit: (unit.pos - caster.pos).length_squared(),
+            )
+            thaw_target.release_lich_deep_freeze(game_state)
     elif token == "guillotine":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
