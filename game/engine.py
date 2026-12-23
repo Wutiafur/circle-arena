@@ -6549,13 +6549,34 @@ def cast_design_skill(caster, game_state, token=None):
             on_hit=arc_blade_extra,
         )
     elif token == "soul_feast":
+        drain_amount = (
+            SOUL_EATER_FEAST_BASE_DRAIN
+            + caster.max_hp * SOUL_EATER_FEAST_MAXHP_RATIO
+        )
+        drained_total = 0.0
         hits = 0
         for enemy in enemies:
-            dealt = enemy.take_damage(25.0, source=caster, damage_type="true_design_soul_feast", game_state=game_state)
+            if not enemy.alive or enemy.owner_id == caster.owner_id:
+                continue
+            if (enemy.pos - caster.pos).length() > SOUL_EATER_FEAST_RADIUS + getattr(enemy, "radius", 0.0):
+                continue
+            dealt = enemy.take_damage(drain_amount, source=caster, damage_type="true_design_soul_feast", game_state=game_state)
             if dealt > 0:
+                drained_total += dealt
                 hits += 1
-        caster.max_hp += 5.0 * hits
-        caster.heal(5.0 * hits)
+                game_state["beam_events"].append(BeamEvent(caster.pos, enemy.pos, SOUL_EATER_COLOR))
+                spawn_attack_impact(
+                    game_state, enemy.pos, SOUL_EATER_COLOR,
+                    radius=14, thickness=2, burst_count=8,
+                )
+        if hits > 0:
+            caster.max_hp += drained_total
+            caster.heal(SOUL_EATER_FEAST_HEAL_PER_TARGET * hits)
+            spawn_damage_text(
+                game_state, caster, 0.0,
+                text="灵魂吞噬 +%d" % round(drained_total),
+                color=SOUL_EATER_COLOR,
+            )
     elif token == "holy_pillar":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:

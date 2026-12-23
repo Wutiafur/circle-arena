@@ -6526,6 +6526,14 @@ class Character:
     def on_attack_committed(self):
         if not self.alive:
             return
+        if self.job_name == SOUL_EATER_JOB_NAME:
+            # 72 噬魂者【灵魂收割】：每次普攻永久 +5 最大生命值，
+            # 并回复 0.1% 当前最大生命值生命
+            self.max_hp += SOUL_EATER_BASIC_MAXHP_GAIN
+            self.hp = min(
+                self.max_hp,
+                self.hp + self.max_hp * SOUL_EATER_BASIC_HEAL_MAXHP_RATIO,
+            )
         if self.job_name == CRIMSON_JOB_NAME:
             # 133 赤刃血姬【血刃疾袭】：每次普攻 +1 层攻速（二连击只算 1 次普攻）
             self.design_crimson_stacks = min(CRIMSON_AS_STACK_MAX, self.design_crimson_stacks + 1)
@@ -6671,9 +6679,6 @@ class Character:
                     game_state, self, 0.0, text="废料回收 +20%",
                     color=MECHANIST_DRONE_LASER_COLOR,
                 )
-        if self.job_name == "DesignRole72_soul_eater" and fallen.owner_id != self.owner_id:
-            self.max_hp += 2.0
-            self.hp = min(self.max_hp, self.hp + 5.0)
         if self.is_design_role() and self.design_meta.get("role_num") == 98 and fallen.owner_id != self.owner_id:
             self.add_design_xp(100.0)
 
@@ -8260,9 +8265,10 @@ class Character:
                 self.design_hive_damage_accum -= 15
                 for _ in range(3):
                     game_state["design_summons"].append(DesignSummon(self, "larva", self.pos + random_unit_vector() * 12))
-        if damage > 0 and self.job_name == "DesignRole72_soul_eater":
-            self.max_hp += 2.0
-            self.hp = min(self.max_hp, self.hp + 5.0)
+        if damage > 0 and self.job_name == SOUL_EATER_JOB_NAME and self.alive:
+            # 72 噬魂者【灵魂收割】：自身受伤永久 +10 最大 HP 并回复 10 HP
+            self.max_hp += SOUL_EATER_DAMAGE_TAKEN_MAXHP_GAIN
+            self.hp = min(self.max_hp, self.hp + SOUL_EATER_DAMAGE_TAKEN_HEAL)
         if damage > 0 and self.is_xuanwu():
             self.add_shell(1)
         # 136 血岩巨像【残血暂存】：每损失生命的 50% 进入残血池（上限 50% 最大生命，不自然衰减）

@@ -3190,6 +3190,97 @@ def check_raincaller_rework():
     print("[raincaller] 唤雨师重做 OK（HP 700 / 5秒净化 / 4秒全屏雨 / 每0.2秒10法伤 / 减速30%）")
 
 
+def check_soul_eater_rework():
+    """噬魂者：受伤/普攻永久成长与半径 100 灵魂吞噬。"""
+    from game.character import Character
+
+    job = "DesignRole72_soul_eater"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "噬魂者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远真"
+    assert abs(data["max_hp"] - 600.0) < 1e-6, "噬魂者生命不是 600"
+    assert abs(data["attack_damage"] - 10.0) < 1e-6, "噬魂者攻击不是 10"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "噬魂者攻速不是 1s/次"
+    assert abs(data["move_speed"] - 110.0) < 1e-6, "噬魂者移速不是 110"
+    description = data.get("display_skill_description", "")
+    for phrase in ("自身受伤永久+10最大HP并回10HP", "每次普攻+5最大生命值",
+                   "0.1%当前最大生命值", "100半径内全部敌人",
+                   "(10+1%自身最大生命值) HP", "获得等额最大HP和回复5HP"):
+        assert phrase in description, "噬魂者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("10 + 1%", "100", "5 生命", "+10 最大 HP", "+5 最大生命值", "0.1%"):
+        assert phrase in rows_text, "噬魂者技能伤害展示缺少: %s" % phrase
+
+    def make_duel(caster_id, enemy_positions):
+        state = game.create_game_state(2, True)
+        soul = Character(job, caster_id, (300, 300), owner_id=1)
+        soul.spawn_fx_timer = 0.0
+        soul.physical_resistance = 1.0
+        soul.spell_resistance = 1.0
+        enemies = []
+        for index, position in enumerate(enemy_positions):
+            enemy = Character("Knight", caster_id + 1 + index, position, owner_id=2)
+            enemy.spawn_fx_timer = 0.0
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemies.append(enemy)
+        state["characters"] = [soul] + enemies
+        state["elapsed_time"] = 10.0
+        return state, soul, enemies
+
+    # 自身受伤：永久 +10 最大 HP 并回复 10 HP
+    state0, soul0, enemies0 = make_duel(97601, [(350, 300)])
+    soul0.take_damage(100.0, source=enemies0[0], damage_type="true_soul_test", game_state=state0)
+    assert abs(soul0.hp - 510.0) < 1e-6 and abs(soul0.max_hp - 610.0) < 1e-6, \
+        "受伤成长不是 -100 +10HP / +10 最大HP"
+    soul0.take_damage(100.0, source=enemies0[0], damage_type="true_soul_test", game_state=state0)
+    assert abs(soul0.hp - 420.0) < 1e-6 and abs(soul0.max_hp - 620.0) < 1e-6
+
+    # 每次普攻：永久 +5 最大生命值，并回复 0.1% 当前最大生命值
+    state1, soul1, enemies1 = make_duel(97611, [(350, 300)])
+    soul1.fire_basic_attack(enemies1[0], state1)
+    assert abs(soul1.max_hp - 605.0) < 1e-6, "普攻没有永久 +5 最大生命值"
+    assert abs(soul1.hp - (600.0 + 605.0 * 0.001)) < 1e-4, \
+        "普攻没有回复 0.1% 当前最大生命值（605×0.1%=0.605）"
+    soul1.fire_basic_attack(enemies1[0], state1)
+    assert abs(soul1.max_hp - 610.0) < 1e-6
+    assert abs(soul1.hp - (600.0 + 605.0 * 0.001 + 610.0 * 0.001)) < 1e-4
+
+    # 旧版“敌人阵亡 +2 最大HP / +5HP”已移除
+    state2, soul2, enemies2 = make_duel(97621, [(350, 300)])
+    enemies2[0].take_damage(enemies2[0].hp + 100.0, damage_type="true_soul_test", game_state=state2)
+    assert abs(soul2.max_hp - 600.0) < 1e-6 and abs(soul2.hp - 600.0) < 1e-6, \
+        "旧版敌人阵亡成长仍然生效"
+
+    # 灵魂吞噬：100 半径内每个敌人吸取 10+1% 最大HP=16 真实伤害；
+    # 每吸取 1 个角色 +16 最大HP 并回复 5HP
+    state3, soul3, enemies3 = make_duel(97631, [(350, 300), (400, 300), (470, 300)])
+    soul3.hp = 400.0
+    soul3.mp = soul3.max_mp
+    before_hps = [enemy.hp for enemy in enemies3]
+    soul3.cast_skill(state3)
+    assert abs((before_hps[0] - enemies3[0].hp) - 16.0) < 1e-6, "半径内敌人没有被吸取 16 HP"
+    assert abs((before_hps[1] - enemies3[1].hp) - 16.0) < 1e-6, "半径内第二个敌人没有被吸取 16 HP"
+    assert abs(before_hps[2] - enemies3[2].hp) < 1e-6, "半径外敌人被错误吸取"
+    assert abs(soul3.max_hp - (600.0 + 16.0 * 2)) < 1e-6, "没有按吸取人数获得等量最大HP"
+    assert abs(soul3.hp - (400.0 + 5.0 * 2)) < 1e-6, "没有每吸取 1 人回复 5HP"
+
+    # 吸取量随自身当前最大生命值动态变化（1000 最大HP → 10+10=20）
+    state4, soul4, enemies4 = make_duel(97641, [(350, 300)])
+    soul4.max_hp = 1000.0
+    soul4.hp = 900.0
+    soul4.mp = soul4.max_mp
+    hp_before = enemies4[0].hp
+    soul4.cast_skill(state4)
+    assert abs((hp_before - enemies4[0].hp) - 20.0) < 1e-6, "吸取量没有按 1% 当前最大HP 计算"
+    assert abs(soul4.max_hp - 1020.0) < 1e-6 and abs(soul4.hp - 905.0) < 1e-6
+    print("[souleater] 噬魂者重做 OK（HP 600 / 受伤+10 / 普攻+5 / 灵魂吞噬100半径）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -3263,5 +3354,6 @@ if __name__ == "__main__":
     check_arachnid_rework()
     check_ironclad_rework()
     check_raincaller_rework()
+    check_soul_eater_rework()
     check_boss_portraits()
     print("ALL PASS")

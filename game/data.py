@@ -1676,6 +1676,17 @@ DESIGN_RAIN_DURATION = 4.0
 RAINCALLER_JOB_NAME = "DesignRole70_raincaller"
 RAINCALLER_CLEANSE_INTERVAL = 5.0
 RAINCALLER_CLEANSE_COLOR = (140, 190, 246)
+# 72 噬魂者【灵魂收割 / 灵魂吞噬】
+SOUL_EATER_JOB_NAME = "DesignRole72_soul_eater"
+SOUL_EATER_DAMAGE_TAKEN_MAXHP_GAIN = 10.0
+SOUL_EATER_DAMAGE_TAKEN_HEAL = 10.0
+SOUL_EATER_BASIC_MAXHP_GAIN = 5.0
+SOUL_EATER_BASIC_HEAL_MAXHP_RATIO = 0.001
+SOUL_EATER_FEAST_RADIUS = 100.0
+SOUL_EATER_FEAST_BASE_DRAIN = 10.0
+SOUL_EATER_FEAST_MAXHP_RATIO = 0.01
+SOUL_EATER_FEAST_HEAL_PER_TARGET = 5.0
+SOUL_EATER_COLOR = (150, 132, 210)
 RAIN_FX_COUNT = 54
 RAIN_FX_ANGLE_SLOPE = 0.45
 RAIN_FX_SPEED = 760.0
@@ -4253,6 +4264,12 @@ TOKEN_DAMAGE_ROWS = {
         ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
         ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
     ],
+    "soul_feast": [
+        ("灵魂吞噬", "吸取半径 {SOUL_EATER_FEAST_RADIUS:g} 内全部敌人（{SOUL_EATER_FEAST_BASE_DRAIN:g} + {SOUL_EATER_FEAST_MAXHP_RATIO:.0%} 自身最大生命值）真实伤害"),
+        ("吞噬成长", "每吸取 1 个角色，自身获得等量最大生命值并回复 {SOUL_EATER_FEAST_HEAL_PER_TARGET:g} 生命"),
+        ("灵魂收割", "自身受伤永久 +{SOUL_EATER_DAMAGE_TAKEN_MAXHP_GAIN:g} 最大 HP 并回复 {SOUL_EATER_DAMAGE_TAKEN_HEAL:g} HP"),
+        ("每次普攻", "+{SOUL_EATER_BASIC_MAXHP_GAIN:g} 最大生命值，并回复 {SOUL_EATER_BASIC_HEAL_MAXHP_RATIO:.1%} 当前最大生命值"),
+    ],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
     "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],
     "frost_coffin": [("冰棺伤害", "{FROST_COFFIN_DAMAGE:g}（法术）")],
@@ -4368,7 +4385,6 @@ AUTO_TOKEN_DAMAGE = {
     "phantom_lancer_throw": 30,
     "rend": 15,
     "soul_arbiter_bond": 25,
-    "soul_feast": 25,
     "sword_dash": 30,
 }
 
