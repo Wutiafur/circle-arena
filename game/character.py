@@ -8764,6 +8764,26 @@ class Character:
                     crit=is_true_damage or damage >= DAMAGE_TEXT_CRIT_THRESHOLD,
                 )
             )
+        # 76 练气士【澄心境·护命】：爆发状态下受到致命伤害 → 回复 20% 最大生命值并退出澄心境
+        if (
+            self.hp <= 0
+            and self.job_name == QI_CULTIVATOR_JOB_NAME
+            and getattr(self, "design_qi_chengxin_active", False)
+        ):
+            self.hp = self.max_hp * QI_CHENGXIN_FATAL_HEAL_RATIO
+            self.design_qi_chengxin_active = False
+            self.design_qi_chengxin_timer = 0.0
+            self.design_qi_chengxin_tick = 0.0
+            self.design_qi_chengxin_swords = 0
+            if game_state is not None:
+                spawn_damage_text(
+                    game_state, self, 0.0, text="澄心境·护",
+                    color=QI_CHENGXIN_COLOR,
+                )
+                spawn_attack_impact(
+                    game_state, self.pos, QI_CHENGXIN_COLOR,
+                    radius=30, thickness=3, burst_count=18,
+                )
         if self.hp <= 0 and blood_protected and self.job_name == BLOODARTIST_JOB_NAME:
             # 玄血护体（仅玄血武者）：本次受击前玄血>0（伤害已部分吸收）→ HP 归零保命（钳到 1 继续战斗）
             self.hp = 1.0

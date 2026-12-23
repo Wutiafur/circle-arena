@@ -4377,6 +4377,7 @@ TOKEN_DAMAGE_ROWS = {
         ("澄心境", "普攻攻速 +{QI_CHENGXIN_ATTACK_SPEED_BONUS:.0%}、普攻伤害 +{QI_CHENGXIN_BASIC_DAMAGE_BONUS:.0%}；每次普攻全部飞剑各造成 {QI_CHENGXIN_SYNC_SWORD_RATIO:.0%} 攻击力物理伤害并回复 {QI_CHENGXIN_SYNC_HEAL_RATIO:.1%} 最大生命值；飞剑飞出命中后飞回"),
         ("澄心境·续", "每 {QI_CHENGXIN_PERIODIC_INTERVAL:g} 秒自动向最近敌人射出 {QI_CHENGXIN_PERIODIC_COUNT:g} 把飞剑，每把 {QI_CHENGXIN_PERIODIC_SWORD_RATIO:.0%} 攻击力物理伤害"),
         ("澄心境·收势", "结束时对半径 {QI_CHENGXIN_FINISH_RADIUS:g} 内敌人造成 {QI_CHENGXIN_FINISH_DAMAGE_RATIO:.0%} 攻击力物理伤害，并返还 {QI_CHENGXIN_RETURN_INTENT:g} 点青溟剑势"),
+        ("澄心境·护命", "澄心境期间受到致命伤害时，回复 {QI_CHENGXIN_FATAL_HEAL_RATIO:.0%} 最大生命值并退出澄心境"),
         ("吐纳", "3 秒内未受伤害，每秒回复 {QI_SWORD_REGEN_PER_SEC:g} HP"),
     ],
     "infrasound": [("音波伤害", "{ACOUSTIC_WAVE_DAMAGE:g}")],
@@ -5322,7 +5323,7 @@ STATUS_ICON_DEFS = {
     "martial_counter": ("slash", (244, 240, 214), "蓄力反击", "闪避成功后，下一次普攻伤害 +50%"),
     "astral_dodge": ("diamond", (178, 150, 240), "虚化体质", "每 10 秒获得 3 秒 100% 闪避伤害"),
     "qi_sword_intent": ("slash", (152, 236, 204), "青溟剑势", "无上限；普攻/主动技能命中 +1；达到 10 点时下一次万剑归宗自动进入澄心境"),
-    "qi_chengxin": ("diamond", (238, 250, 246), "澄心境", "10 秒：普攻攻速 +25%、伤害 +60%；飞剑飞出命中后飞回，每把回复 0.5% 最大生命值；每 2 秒自动 3 剑；结束 300% 范围收尾并返还 2 点剑势"),
+    "qi_chengxin": ("diamond", (238, 250, 246), "澄心境", "10 秒：普攻攻速 +25%、伤害 +60%；飞剑飞出命中后飞回，每把回复 0.5% 最大生命值；每 2 秒自动 3 剑；结束 300% 范围收尾并返还 2 点剑势；受到致命伤害时回复 20% 最大生命值并退出澄心境"),
     "shadow_value": ("diamond", (168, 122, 242), "影", "普攻命中 +1（上限 3）；满 3 层后下一次拾取影匕触发半径 60 的 150% 攻击力斩击"),
     "shadow_waltz": ("slash", (190, 142, 255), "利刃华尔兹", "无法普攻；每 0.2 秒对半径 120 内最多 3 名敌人造成 40% 攻击力物理伤害；持续 2.8 秒；击杀延长 1 秒（最多 2 次）"),
     "root": ("chain", (186, 148, 96), "定身", "无法移动，但仍可正常攻击与释放技能"),
@@ -6360,6 +6361,7 @@ QI_CHENGXIN_PERIODIC_SWORD_RATIO = 0.20
 QI_CHENGXIN_FINISH_RADIUS = 100.0
 QI_CHENGXIN_FINISH_DAMAGE_RATIO = 3.0
 QI_CHENGXIN_RETURN_INTENT = 2
+QI_CHENGXIN_FATAL_HEAL_RATIO = 0.20
 QI_SWORD_COLOR = (152, 236, 204)
 QI_CHENGXIN_COLOR = (238, 250, 246)
 # 61 浪人加强

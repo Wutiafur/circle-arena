@@ -3812,6 +3812,7 @@ def check_qi_cultivator_rework():
     assert abs(data["attack_interval"] - 1.5) < 1e-6, "练气士攻速不是 1.5s/次"
     assert abs(data["move_speed"] - 110.0) < 1e-6, "练气士移速不是 110"
     assert abs(config.get("max_mp", 0.0) - 150.0) < 1e-6, "练气士最大 MP 不是 150"
+    assert abs(config.get("attack_range", 0.0) - 70.0) < 1e-6, "练气士攻击距离不是 70"
     description = data.get("display_skill_description", "")
     for phrase in ("3秒内未受伤害", "每秒自动恢复 8 点 HP", "（无上限）",
                    "普通攻击每命中 1 次敌人获得 1 点青溟剑势",
@@ -3827,7 +3828,8 @@ def check_qi_cultivator_rework():
                    "飞剑不再环绕", "飞回练气士身边",
                    "每 2 秒", "3 把飞剑",
                    "每把 20% 攻击力物理伤害", "100 半径", "300% 攻击力物理伤害",
-                   "返还 2 点青溟剑势"):
+                   "返还 2 点青溟剑势",
+                   "受到致命伤害时，回复 20% 最大生命值血量并退出澄心境爆发状态"):
         assert phrase in description, "练气士技能描述缺少: %s" % phrase
     rows = game.get_skill_damage_rows(job)
     rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
@@ -3836,7 +3838,8 @@ def check_qi_cultivator_rework():
                    "≥ 10 点", "(6 + (青溟剑势 - 10))",
                    "+25%", "+60%", "10% 攻击力", "0.5% 最大生命值", "飞剑飞出命中后飞回",
                    "2 秒", "3 把飞剑", "20% 攻击力",
-                   "100", "300% 攻击力", "2 点青溟剑势", "8 HP"):
+                   "100", "300% 攻击力", "2 点青溟剑势",
+                   "20% 最大生命值", "退出澄心境", "8 HP"):
         assert phrase in rows_text, "练气士技能伤害展示缺少: %s" % phrase
     assert "qi_sword_intent" in game.STATUS_ICON_DEFS
     assert "qi_chengxin" in game.STATUS_ICON_DEFS
@@ -3861,6 +3864,7 @@ def check_qi_cultivator_rework():
 
     # 快剑 80% 攻击力（16×0.8=12.8），命中 +1 剑势；无上限
     state0, caster0, target0 = duel(97601, 97602, target_pos=(320, 300))
+    assert abs(caster0.get_current_attack_range() - 70.0) < 1e-6, "练气士实际攻击距离不是 70"
     hp_before = target0.hp
     caster0.fire_basic_attack(target0, state0)
     assert abs((hp_before - target0.hp) - 12.8) < 1e-6, "快剑伤害不是 80% 攻击力"
@@ -3995,6 +3999,32 @@ def check_qi_cultivator_rework():
         getattr(effect, "return_only", False) and getattr(effect, "return_to", None) is caster3
         for effect in state3["design_effects"]
     ), "周期飞剑命中后没有播放飞回练气士的动画"
+
+    # 澄心境·护命：受到致命伤害 → 回复 20% 最大生命值并退出爆发，不触发正常收尾/返剑势
+    state3f, caster3f, target3f = duel(97636, 97637, target_pos=(350, 300))
+    state3f["weapon_orbs"] = []
+    caster3f.design_qi_sword_intent = 10
+    caster3f.mp = caster3f.max_mp
+    caster3f.cast_skill(state3f)
+    assert caster3f.design_qi_chengxin_active
+    caster3f.hp = 80.0
+    target3f_hp = target3f.hp
+    caster3f.take_damage(
+        5000.0, source=target3f, damage_type="true_qi_fatal_test", game_state=state3f,
+    )
+    assert caster3f.alive, "澄心境致命保护没有阻止阵亡"
+    assert abs(caster3f.hp - 1100.0 * 0.2) < 1e-6, "澄心境致命保护没有回复 20% 最大生命值"
+    assert not caster3f.design_qi_chengxin_active, "澄心境致命保护后没有退出爆发状态"
+    assert caster3f.design_qi_chengxin_timer == 0.0
+    assert caster3f.design_qi_chengxin_swords == 0
+    assert caster3f.get_figure_variant() == "black", "退出澄心境后没有恢复黑发"
+    assert caster3f.design_qi_sword_intent == 0, "护命退出不应按正常结束返还 2 点剑势"
+    assert abs(target3f.hp - target3f_hp) < 1e-6, "护命退出不应触发正常收尾伤害"
+    # 退出后再次受到致命伤害正常阵亡
+    caster3f.take_damage(
+        5000.0, source=target3f, damage_type="true_qi_fatal_test2", game_state=state3f,
+    )
+    assert not caster3f.alive, "护命只能触发一次，退出后应正常阵亡"
 
     # 强化时超过 10 点剑势：额外 +超过部分飞剑（13 点 → 6+3=9 把）
     state3b, caster3b, inside3b = duel(97634, 97635, target_pos=(350, 300))
