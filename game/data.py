@@ -1393,6 +1393,18 @@ RANGER_BIG_ARROW_ATTACK_RATIO = 1.5
 RANGER_CRIT_CHANCE_PER_MARK = 0.30
 RANGER_CRIT_MULTIPLIER = 1.5
 RANGER_BIG_ARROW_COLOR = (160, 255, 180)
+# 60 巨石魔【坚如磐石 / 摘石】
+GOLEM_JOB_NAME = "DesignRole60_golem"
+GOLEM_INITIAL_ARMOR = 20
+GOLEM_ARMOR_DAMAGE_STEP = 100.0
+GOLEM_ARMOR_DAMAGE_REDUCTION_PER_STACK = 1.0
+GOLEM_PETRIFY_INTERVAL = 30.0
+GOLEM_PETRIFY_DURATION = 5.0
+GOLEM_PETRIFY_GAIN_ARMOR = 3
+GOLEM_SKILL_HEAL_PER_ARMOR = 12.0
+GOLEM_SKILL_IMMUNITY_DURATION = 2.5
+GOLEM_ARMOR_COLOR = (176, 164, 142)
+GOLEM_ARMOR_EDGE_COLOR = (96, 86, 76)
 SHADOW_VALUE_MAX = 3
 SHADOW_WALTZ_THROW_RATIO = 1.5
 SHADOW_WALTZ_AOE_RADIUS = 60.0
@@ -4146,6 +4158,12 @@ TOKEN_DAMAGE_ROWS = {
         ("猎影印记", "立即叠满 3 层；目标减速 40%（2 秒）"),
         ("猎手", "普攻命中获得 1 层印记；每层使普攻与技能暴击率 +30%；暴击后清空；暴击伤害 ×{RANGER_CRIT_MULTIPLIER:g}"),
     ],
+    "stone_skin": [
+        ("坚如磐石", "移除自身所有负面状态；免疫控制 {GOLEM_SKILL_IMMUNITY_DURATION:g} 秒"),
+        ("回复生命", "{GOLEM_SKILL_HEAL_PER_ARMOR:g} × 坚硬护甲层数"),
+        ("坚硬护甲", "初始 {GOLEM_INITIAL_ARMOR:g} 层；每层受到伤害 -1；每受到 100 伤害失去 1 层"),
+        ("摘石", "每 30 秒：5 秒无法移动和攻击，获得 3 层坚硬护甲"),
+    ],
     "swallow_return": [("燕返伤害", "{RONIN_SWALLOW_DAMAGE:g}")],
     "web_bind": [("蛛网伤害", "{ARACHNID_WEB_DAMAGE:g}（法术）")],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
@@ -5075,6 +5093,7 @@ STATUS_ICON_DEFS = {
     "satin": ("ring", (226, 176, 90), "红绸缎", "每层使纺织灵攻击力 +10%"),
     "gambler_lucky": ("diamond", (244, 198, 96), "幸运护体", "接下来若干次掷骰点数 +2（不超过 6）"),
     "ranger_mark": ("diamond", (160, 255, 180), "游侠印记", "每层使普攻与技能暴击率 +30%（最多 3 层）；暴击后清空"),
+    "golem_armor": ("hex", (176, 164, 142), "坚硬护甲", "每层使受到伤害 -1；每受到 100 伤害失去 1 层；每 30 秒获得 3 层并石化 5 秒"),
     "warwound": ("bar", (206, 178, 96), "战伤", "圣拳战医的强化资源，数值为当前累积层数"),
     "shells": ("bar", (150, 166, 190), "弹匣", "破片枪手剩余霰弹数，打空后进入装填"),
     "ammo": ("bar", (214, 178, 92), "支援弹", "弹药中继师剩余支援弹数量"),

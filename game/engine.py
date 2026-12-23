@@ -6005,8 +6005,13 @@ def cast_design_skill(caster, game_state, token=None):
         return True
     elif token == "stone_skin":
         caster.clear_negative_states()
-        caster.heal(80.0)
-        caster.control_immunity_timer = 2.5
+        armor_layers = max(0, int(getattr(caster, "design_golem_armor_stacks", 0)))
+        caster.heal(armor_layers * GOLEM_SKILL_HEAL_PER_ARMOR)
+        caster.control_immunity_timer = GOLEM_SKILL_IMMUNITY_DURATION
+        spawn_attack_impact(
+            game_state, caster.pos, GOLEM_ARMOR_COLOR,
+            radius=26, thickness=3, burst_count=14,
+        )
     elif token == "swallow_return":
         direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
         direction = direction.normalize()

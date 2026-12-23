@@ -555,6 +555,9 @@ class Character:
         self.design_weaver_chant_effect = None
         self.design_gambler_lucky_charges = 0
         self.design_voidwalker_blackhole_timer = 0.0
+        self.design_golem_armor_stacks = 0
+        self.design_golem_armor_damage_pool = 0.0
+        self.design_golem_petrify_timer = 0.0
         self.design_can_gain_mp = True
         self.design_recent_attack_target = None
         self.design_recent_damage_taken = 0.0
@@ -975,6 +978,9 @@ class Character:
             self.design_grenadier_ammo = GRENADIER_MAGAZINE_SIZE
         if self.job_name == WEAVER_JOB_NAME:
             self.design_weaver_passive_timer = WEAVER_PASSIVE_INTERVAL
+        if self.job_name == GOLEM_JOB_NAME:
+            self.design_golem_armor_stacks = GOLEM_INITIAL_ARMOR
+            self.design_golem_petrify_timer = GOLEM_PETRIFY_INTERVAL
         self.update_rect()
 
     def update_rect(self):
@@ -1250,6 +1256,8 @@ class Character:
         self.design_dread_timer = GHOST_DREAD_DURATION
 
     def apply_fear(self, duration, source_id, source_pos=None, speed_mult=1.0):
+        if self.control_immunity_timer > 0:
+            return
         self.design_fear_timer = max(self.design_fear_timer, duration)
         self.design_fear_source_id = source_id
         if source_pos is not None:
@@ -2034,12 +2042,18 @@ class Character:
         )
 
     def apply_disarm(self, duration):
+        if self.control_immunity_timer > 0:
+            return
         self.disarm_timer = max(self.disarm_timer, duration)
 
     def apply_silence(self, duration):
+        if self.control_immunity_timer > 0:
+            return
         self.silence_timer = max(self.silence_timer, duration)
 
     def apply_blind(self, duration):
+        if self.control_immunity_timer > 0:
+            return
         self.blind_timer = max(self.blind_timer, duration)
 
     def apply_bleed(self, stacks=1, duration=DESIGN_BLEED_DURATION):
@@ -2076,10 +2090,14 @@ class Character:
         self.equilibrium_mark_timer = max(self.equilibrium_mark_timer, duration)
 
     def apply_sleep(self, duration):
+        if self.control_immunity_timer > 0:
+            return
         self.sleep_timer = max(self.sleep_timer, duration)
         self.apply_stun(duration)
 
     def _apply_freeze_impl(self, duration):
+        if self.control_immunity_timer > 0:
+            return
         self.freeze_timer = max(self.freeze_timer, duration)
         stun_before = self.stun_timer
         self.apply_stun(duration)
@@ -2089,13 +2107,19 @@ class Character:
             notify_frost_burst(self)
 
     def apply_doom(self, duration):
+        if self.control_immunity_timer > 0:
+            return
         self.doom_timer = max(self.doom_timer, duration)
 
     def apply_control(self, owner_id, duration):
+        if self.control_immunity_timer > 0:
+            return
         self.control_owner_id = owner_id
         self.control_timer = max(self.control_timer, duration)
 
     def apply_charm(self, owner_id, duration):
+        if self.control_immunity_timer > 0:
+            return
         self.charm_owner_id = owner_id
         self.charm_timer = max(self.charm_timer, duration)
 
@@ -2127,6 +2151,12 @@ class Character:
         self.knight_backlash_timer = 0.0
         self.knight_backlash_tick_accumulator = 0.0
         self.hex_curse_timer = 0.0
+        self.design_fear_timer = 0.0
+        self.design_fear_source_id = None
+        self.design_fear_source_pos = None
+        self.design_fear_speed_mult = 1.0
+        self.design_dread = 0
+        self.design_dread_timer = 0.0
 
     def clear_control_states(self):
         self.slow_timer = 0.0
@@ -3133,6 +3163,57 @@ class Character:
         if self.design_voidwalker_blackhole_timer > 0:
             self.design_voidwalker_blackhole_timer = max(
                 0.0, self.design_voidwalker_blackhole_timer - dt
+            )
+
+    def is_golem(self):
+        return self.job_name == GOLEM_JOB_NAME
+
+    def trigger_golem_petrify(self, game_state=None):
+        """摘石：每 30 秒石化 5 秒（无法移动与普攻）并获得 3 层坚硬护甲。"""
+        self.design_golem_armor_stacks = int(self.design_golem_armor_stacks) + GOLEM_PETRIFY_GAIN_ARMOR
+        self.root_timer = max(self.root_timer, GOLEM_PETRIFY_DURATION)
+        self.disarm_timer = max(self.disarm_timer, GOLEM_PETRIFY_DURATION)
+        if game_state is not None:
+            spawn_damage_text(
+                game_state, self, 0.0, text="摘石 +%d" % GOLEM_PETRIFY_GAIN_ARMOR,
+                color=GOLEM_ARMOR_COLOR,
+            )
+            spawn_attack_impact(
+                game_state, self.pos, GOLEM_ARMOR_EDGE_COLOR,
+                radius=28, thickness=3, burst_count=14,
+            )
+
+    def update_golem_status(self, dt, game_state=None):
+        if not self.is_golem() or not self.alive:
+            return
+        self.design_golem_petrify_timer -= dt
+        while self.design_golem_petrify_timer <= 0.0:
+            self.design_golem_petrify_timer += GOLEM_PETRIFY_INTERVAL
+            self.trigger_golem_petrify(game_state)
+
+    def consume_golem_armor_from_damage(self, damage, game_state=None):
+        """每累计受到 100 点实际伤害失去 1 层坚硬护甲。"""
+        if not self.is_golem() or damage <= 0:
+            return
+        if self.design_golem_armor_stacks <= 0:
+            self.design_golem_armor_damage_pool = 0.0
+            return
+        self.design_golem_armor_damage_pool += float(damage)
+        lost = 0
+        while (
+            self.design_golem_armor_damage_pool >= GOLEM_ARMOR_DAMAGE_STEP
+            and self.design_golem_armor_stacks > 0
+        ):
+            self.design_golem_armor_damage_pool -= GOLEM_ARMOR_DAMAGE_STEP
+            self.design_golem_armor_stacks -= 1
+            lost += 1
+        if self.design_golem_armor_stacks <= 0:
+            self.design_golem_armor_stacks = 0
+            self.design_golem_armor_damage_pool = 0.0
+        if lost > 0 and game_state is not None:
+            spawn_damage_text(
+                game_state, self, 0.0, text="护甲-%d" % lost,
+                color=GOLEM_ARMOR_COLOR,
             )
 
     def is_ranger(self):
@@ -6682,6 +6763,8 @@ class Character:
         self.mp = clamp(self.mp + amount, 0.0, self.max_mp)
 
     def apply_slow(self, amount, duration):
+        if self.control_immunity_timer > 0:
+            return
         if self.is_sentinel():
             return
         if self.job_name == "DesignRole64_dreamweaver":
@@ -7153,6 +7236,18 @@ class Character:
             )
             if tombstone_count > 0:
                 damage *= max(0.0, 1.0 - tombstone_count * GRAVEKEEPER_TOMBSTONE_SPELL_REDUCTION)
+        # 60 巨石魔【坚硬护甲】：每层使受到伤害 -1（在护盾吸收前结算）
+        if (
+            self.job_name == GOLEM_JOB_NAME
+            and damage > 0
+            and getattr(self, "design_golem_armor_stacks", 0) > 0
+        ):
+            damage = max(
+                0.0,
+                damage
+                - float(self.design_golem_armor_stacks)
+                * GOLEM_ARMOR_DAMAGE_REDUCTION_PER_STACK,
+            )
         if self.true_shield > 0 and not ignore_shields:
             absorbed = min(self.true_shield, damage)
             self.true_shield -= absorbed
@@ -7507,6 +7602,9 @@ class Character:
         # 53 哨兵【巩固】：每受到一次实际伤害消耗 1 层，并获得 10 秒的 1% 最大生命值护盾
         if damage > 0 and self.design_fortify_stack_timers:
             self.trigger_fortify_on_damage(game_state)
+        # 60 巨石魔【坚硬护甲】：每受到累计 100 点实际伤害失去 1 层
+        if damage > 0 and self.job_name == GOLEM_JOB_NAME:
+            self.consume_golem_armor_from_damage(damage, game_state)
         # 圣骑士【神圣治愈】：强化普攻命中 → 20 半径范围伤害 + 50% 伤害转护盾
         if (source is not None and getattr(source, "job_name", None) == "Paladin"
                 and getattr(source, "paladin_empower_attacks", 0) > 0 and not getattr(self, "is_decoy", False)):
@@ -8262,6 +8360,8 @@ class Character:
 
     def fire_basic_attack(self, target, game_state):
         if self.design_fear_timer > 0:
+            return
+        if self.disarm_timer > 0:
             return
         self.attack_anim_timer = ATTACK_ANIM_DURATION
         if self.job_name == "Mech Armor":
@@ -10279,6 +10379,7 @@ class Character:
         self.update_grenadier(dt, game_state)
         self.update_weaver_status(dt, game_state)
         self.update_voidwalker_status(dt, game_state)
+        self.update_golem_status(dt, game_state)
         self.update_rift_mark(dt, game_state)
         self.update_riftblade(dt, game_state)
         self.update_oath(dt, game_state)
@@ -11545,6 +11646,9 @@ class Character:
         ranger_marks = int(getattr(self, "design_ranger_mark", 0))
         if self.job_name == RANGER_JOB_NAME and ranger_marks > 0:
             entries.append(("ranger_mark", ranger_marks))
+        golem_armor = int(getattr(self, "design_golem_armor_stacks", 0))
+        if self.job_name == GOLEM_JOB_NAME and golem_armor > 0:
+            entries.append(("golem_armor", golem_armor))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:

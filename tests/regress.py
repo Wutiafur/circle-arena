@@ -2192,6 +2192,124 @@ def check_ranger_rework():
     print("[ranger] 游侠重做 OK（HP 650 / 18攻击0.8s / 印记暴击 / 30后跳 / 大箭20+150%）")
 
 
+def check_golem_rework():
+    """巨石魔：坚硬护甲减伤/受击消耗、摘石石化与坚如磐石清控回复。"""
+    from game.character import Character
+    from game.engine import cast_design_skill
+
+    job = "DesignRole60_golem"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "巨石魔"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1800.0) < 1e-6, "巨石魔生命不是 1800"
+    assert abs(data["attack_damage"] - 75.0) < 1e-6, "巨石魔攻击不是 75"
+    assert abs(data["attack_interval"] - 4.0) < 1e-6, "巨石魔攻速不是 4s/次"
+    assert abs(data["move_speed"] - 40.0) < 1e-6, "巨石魔移速不是 40"
+    description = data.get("display_skill_description", "")
+    for phrase in ("初始拥有20层【坚硬护甲】", "每受到100伤害失去1层【坚硬护甲】",
+                   "每30秒", "5秒无法移动和攻击", "获得3层【坚硬护甲】",
+                   "每1层【坚硬护甲】使受到伤害-1", "移除自身所有负面状态",
+                   "12×【坚硬护甲】层数", "2.5秒内免疫一切控制效果"):
+        assert phrase in description, "巨石魔技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("12 ×", "20", "100", "5 秒", "30 秒"):
+        assert phrase in rows_text, "巨石魔技能伤害展示缺少: %s" % phrase
+    assert "golem_armor" in game.STATUS_ICON_DEFS
+
+    state = game.create_game_state(2, True)
+    golem = Character(job, 99001, (300, 300), owner_id=1)
+    golem.spawn_fx_timer = 0.0
+    golem.physical_resistance = 1.0
+    golem.spell_resistance = 1.0
+    state["characters"] = [golem]
+    state["elapsed_time"] = 10.0
+    assert golem.design_golem_armor_stacks == 20, "巨石魔初始坚硬护甲不是 20 层"
+    assert abs(golem.design_golem_petrify_timer - 30.0) < 1e-6
+    assert ("golem_armor", 20) in golem.get_status_entries()
+
+    # 每层受到伤害 -1；每累计受到 100 点实际伤害失去 1 层
+    hp_before = golem.hp
+    golem.take_damage(100.0, damage_type="design_physical_test", game_state=state)
+    assert abs((hp_before - golem.hp) - 80.0) < 1e-6, "20 层护甲没有使 100 伤害 -20"
+    assert golem.design_golem_armor_stacks == 20
+    assert abs(golem.design_golem_armor_damage_pool - 80.0) < 1e-6
+    hp_before = golem.hp
+    golem.take_damage(30.0, damage_type="design_physical_test", game_state=state)
+    assert abs((hp_before - golem.hp) - 10.0) < 1e-6
+    assert golem.design_golem_armor_stacks == 20
+    hp_before = golem.hp
+    golem.take_damage(30.0, damage_type="design_physical_test", game_state=state)
+    assert abs((hp_before - golem.hp) - 10.0) < 1e-6
+    assert golem.design_golem_armor_stacks == 19, "累计受到 100 实际伤害没有失去 1 层护甲"
+    hp_before = golem.hp
+    golem.take_damage(100.0, damage_type="design_physical_test", game_state=state)
+    assert abs((hp_before - golem.hp) - 81.0) < 1e-6, "失去 1 层后 100 伤害没有变成 -19"
+
+    # 坚如磐石：清负面、按 12×当前护甲层数回复、2.5 秒控制免疫
+    golem.hp = 500.0
+    golem.slow_timer = 2.0
+    golem.slow_factor = 0.5
+    golem.stun_timer = 2.0
+    golem.root_timer = 2.0
+    golem.disarm_timer = 2.0
+    golem.silence_timer = 2.0
+    golem.blind_timer = 2.0
+    golem.freeze_timer = 2.0
+    golem.apply_fear(2.0, 2)
+    cast_design_skill(golem, state, "stone_skin")
+    assert abs(golem.hp - (500.0 + 12.0 * 19)) < 1e-6, "坚如磐石回复不是 12×19"
+    assert golem.slow_timer == 0.0 and golem.stun_timer == 0.0 and golem.root_timer == 0.0
+    assert golem.disarm_timer == 0.0 and golem.silence_timer == 0.0 and golem.freeze_timer == 0.0
+    assert golem.design_fear_timer == 0.0, "坚如磐石没有移除恐惧"
+    assert abs(golem.control_immunity_timer - 2.5) < 1e-6, "坚如磐石没有 2.5 秒控制免疫"
+    golem.apply_slow(0.5, 2.0)
+    golem.apply_stun(2.0)
+    golem.apply_root(2.0)
+    golem.apply_disarm(2.0)
+    golem.apply_silence(2.0)
+    golem.apply_blind(2.0)
+    golem.apply_freeze(2.0)
+    golem.apply_fear(2.0, 2)
+    assert golem.slow_timer == 0.0 and golem.stun_timer == 0.0 and golem.root_timer == 0.0
+    assert golem.disarm_timer == 0.0 and golem.silence_timer == 0.0
+    assert golem.blind_timer == 0.0 and golem.freeze_timer == 0.0
+    assert golem.design_fear_timer == 0.0, "控制免疫期间仍被施加控制"
+
+    # 摘石：每 30 秒获得 3 层、5 秒无法移动和攻击（root + disarm）
+    state2 = game.create_game_state(2, True)
+    golem2 = Character(job, 99011, (300, 300), owner_id=1)
+    target = Character("Knight", 99012, (320, 300), owner_id=2)
+    for character in (golem2, target):
+        character.spawn_fx_timer = 0.0
+    target.physical_resistance = 1.0
+    state2["characters"] = [golem2, target]
+    state2["elapsed_time"] = 10.0
+    golem2.update_golem_status(29.0, state2)
+    assert golem2.design_golem_armor_stacks == 20
+    assert golem2.root_timer == 0.0 and golem2.disarm_timer == 0.0
+    golem2.update_golem_status(1.0, state2)
+    assert golem2.design_golem_armor_stacks == 23, "摘石触发后没有获得 3 层坚硬护甲"
+    assert abs(golem2.root_timer - 5.0) < 1e-6, "摘石没有 5 秒无法移动"
+    assert abs(golem2.disarm_timer - 5.0) < 1e-6, "摘石没有 5 秒无法攻击"
+    assert ("root", 1) in golem2.get_status_entries()
+    assert ("disarm", 1) in golem2.get_status_entries()
+    assert ("golem_armor", 23) in golem2.get_status_entries()
+    hp_before = target.hp
+    golem2.fire_basic_attack(target, state2)
+    assert abs(target.hp - hp_before) < 1e-6, "摘石石化期间仍能普攻"
+
+    # 坚如磐石可解除自身石化，回复 12×23，并继续获得控制免疫
+    golem2.hp = 500.0
+    cast_design_skill(golem2, state2, "stone_skin")
+    assert abs(golem2.hp - (500.0 + 12.0 * 23)) < 1e-6, "解除石化后的回复不是 12×23"
+    assert golem2.root_timer == 0.0 and golem2.disarm_timer == 0.0, "坚如磐石没有移除自身石化"
+    print("[golem] 巨石魔重做 OK（HP 1800 / 坚硬护甲 / 摘石 / 坚如磐石）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -2255,5 +2373,6 @@ if __name__ == "__main__":
     check_gambler_rework()
     check_voidwalker_rework()
     check_ranger_rework()
+    check_golem_rework()
     check_boss_portraits()
     print("ALL PASS")
