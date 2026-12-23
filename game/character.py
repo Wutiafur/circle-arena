@@ -12046,30 +12046,11 @@ class Character:
                 surface, QI_CHENGXIN_COLOR, center,
                 round(self.radius + 10 + pulse * 2), 2,
             )
-            swords = max(1, int(self.design_qi_chengxin_swords))
-            center_v = pygame.Vector2(center)
-            phase = pygame.time.get_ticks() / 1000.0
-            for index in range(swords):
-                angle = phase * 2.2 + index * math.tau / swords
-                radial = pygame.Vector2(math.cos(angle), math.sin(angle))
-                tangent = pygame.Vector2(-radial.y, radial.x)
-                base = center_v + radial * (self.radius + 15)
-                tip = base + radial * 7.0
-                tail = base - radial * 4.0
-                pygame.draw.line(
-                    surface, (204, 248, 238),
-                    (round(tail.x), round(tail.y)),
-                    (round(tip.x), round(tip.y)), 2,
-                )
-                side = tangent * 2.2
-                pygame.draw.polygon(
-                    surface, QI_CHENGXIN_COLOR,
-                    [
-                        (round(tip.x + side.x), round(tip.y + side.y)),
-                        (round((tip + radial * 4.0).x), round((tip + radial * 4.0).y)),
-                        (round(tip.x - side.x), round(tip.y - side.y)),
-                    ],
-                )
+            # 飞剑不再环绕：平时只保留澄心境灵光环，飞剑仅在攻击时飞出并飞回
+            pygame.draw.circle(
+                surface, (190, 246, 224), center,
+                round(self.radius + 6), 1,
+            )
         if self.is_shadow_dancer() and self.design_shadow_waltz_active:
             phase = pygame.time.get_ticks() / 1000.0
             pygame.draw.circle(

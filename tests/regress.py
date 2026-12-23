@@ -3821,9 +3821,11 @@ def check_qi_cultivator_rework():
                    "150mp", "常态（剑势 < 10 点）", "保底射出 4 把飞剑", "额外 +1 把",
                    "每把造成 36 物理伤害", "释放后自动获得 2 点青溟剑势",
                    "强化爆发（剑势 ≥ 10 点）", "持续 10 秒的【澄心境】",
-                   "开启获得 n 把飞剑", "保底 6 把 + 超过 10 点的剑势部分",
+                   "开启获得 n 把飞剑", "n = 6 + (青溟剑势 - 10)",
                    "普攻攻速 +25%", "普攻伤害 +60%",
-                   "每把 10% 攻击力物理伤害", "每 2 秒", "3 把飞剑",
+                   "每把 10% 攻击力物理伤害", "并回复 0.5% 最大生命值血量",
+                   "飞剑不再环绕", "飞回练气士身边",
+                   "每 2 秒", "3 把飞剑",
                    "每把 20% 攻击力物理伤害", "100 半径", "300% 攻击力物理伤害",
                    "返还 2 点青溟剑势"):
         assert phrase in description, "练气士技能描述缺少: %s" % phrase
@@ -3831,8 +3833,9 @@ def check_qi_cultivator_rework():
     rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
     for phrase in ("80% 攻击力", "无上限", "达到 10 点", "冷却 6 秒", "200% 攻击力", "12×当前剑势", "150 MP",
                    "剑势 < 10 点", "4 + 场上武器点", "36 物理", "+2 点", "10 秒",
-                   "≥ 10 点", "6 把 + 超过 10 点",
-                   "+25%", "+60%", "10% 攻击力", "2 秒", "3 把飞剑", "20% 攻击力",
+                   "≥ 10 点", "(6 + (青溟剑势 - 10))",
+                   "+25%", "+60%", "10% 攻击力", "0.5% 最大生命值", "飞剑飞出命中后飞回",
+                   "2 秒", "3 把飞剑", "20% 攻击力",
                    "100", "300% 攻击力", "2 点青溟剑势", "8 HP"):
         assert phrase in rows_text, "练气士技能伤害展示缺少: %s" % phrase
     assert "qi_sword_intent" in game.STATUS_ICON_DEFS
@@ -3955,12 +3958,16 @@ def check_qi_cultivator_rework():
     assert len(state3["projectiles"]) == 0, "强化开启不应立即发射普通飞剑"
 
     # 澄心境普攻：基础 16×0.8×1.6=20.48，6 把飞剑各 10%×16=1.6，共 +9.6
+    # 每把飞剑命中回复 0.5% 最大生命值：6×5.5=33
+    caster3.hp = 500.0
     hp_before = inside3.hp
     caster3.fire_basic_attack(inside3, state3)
     assert abs((hp_before - inside3.hp) - (20.48 + 9.6)) < 1e-6, \
         "澄心境普攻+飞剑齐射伤害不正确"
     assert caster3.design_qi_sword_intent == 0, "澄心境期间不应再积蓄剑势"
     assert abs(caster3.attack_cooldown - 1.2) < 1e-6
+    assert abs(caster3.hp - (500.0 + 6 * 1100.0 * 0.005)) < 1e-6, \
+        "澄心境 6 把飞剑齐射没有每把回复 0.5% 最大生命值"
     synced_anims = [
         effect for effect in state3["design_effects"]
         if getattr(effect, "effect_type", None) == "qi_sword_strike" and not effect.impact_only
@@ -3982,6 +3989,8 @@ def check_qi_cultivator_rework():
     advance_projectiles(state3, 1.0)
     assert abs((hp_before - inside3.hp) - 9.6) < 1e-6, "3 把周期飞剑合计不是 9.6"
     assert caster3.design_qi_sword_intent == 0
+    assert abs(caster3.hp - (500.0 + 6 * 1100.0 * 0.005)) < 1e-6, \
+        "周期飞剑不应触发普攻齐射的 0.5% 回复"
     assert any(
         getattr(effect, "return_only", False) and getattr(effect, "return_to", None) is caster3
         for effect in state3["design_effects"]
@@ -3996,10 +4005,13 @@ def check_qi_cultivator_rework():
     assert caster3b.design_qi_chengxin_active
     assert caster3b.design_qi_sword_intent == 0, "超过 10 点强化时未消耗全部剑势"
     assert caster3b.design_qi_chengxin_swords == 9, "13 点剑势开启飞剑数不是 6+(13-10)=9"
+    caster3b.hp = 400.0
     hp_before = inside3b.hp
     caster3b.fire_basic_attack(inside3b, state3b)
     assert abs((hp_before - inside3b.hp) - (20.48 + 9 * 1.6)) < 1e-6, \
         "9 把飞剑时澄心境普攻齐射伤害不正确"
+    assert abs(caster3b.hp - (400.0 + 9 * 1100.0 * 0.005)) < 1e-6, \
+        "9 把飞剑齐射应回复 9×0.5% 最大生命值"
 
     # 10 秒结束：100 半径内 300% 攻击力（48）收尾；返还 2 点剑势；恢复黑发
     state4, caster4, inside4 = duel(97641, 97642, target_pos=(380, 300))

@@ -5007,12 +5007,14 @@ def fire_design_basic_attack(attacker, target, game_state):
                     return_offset=side_vec * (offset * 3.0),
                 )
                 if getattr(target, "alive", False):
-                    target.take_damage(
+                    sync_dealt = target.take_damage(
                         sword_damage * attacker.get_target_attack_bonus(target),
                         source=attacker,
                         damage_type="design_physical_qi_chengxin_sync",
                         game_state=game_state,
                     )
+                    if sync_dealt > 0:
+                        attacker.heal(attacker.max_hp * QI_CHENGXIN_SYNC_HEAL_RATIO)
             if sword_count > 0 and game_state is not None:
                 spawn_attack_impact(
                     game_state, target.pos, QI_CHENGXIN_COLOR,
