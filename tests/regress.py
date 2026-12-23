@@ -2698,6 +2698,139 @@ def check_dreamweaver_rework():
     print("[dreamweaver] 织梦者重做 OK（HP 800 / 辅助 / 60MP / 深度睡眠 / 受击双倍 / 三控免疫）")
 
 
+def check_mechanist_rework():
+    """机械师：废料回收攻击叠加、浮游炮跟随/8秒/3秒双激光/视为阵亡。"""
+    from game.character import Character
+
+    job = "DesignRole65_mechanist"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "机械师"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远物"
+    assert abs(data["max_hp"] - 800.0) < 1e-6, "机械师生命不是 800"
+    assert abs(data["attack_damage"] - 10.0) < 1e-6, "机械师攻击不是 10"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "机械师攻速不是 2s/次"
+    assert abs(data["move_speed"] - 100.0) < 1e-6, "机械师移速不是 100"
+    description = data.get("display_skill_description", "")
+    for phrase in ("周围有角色阵亡时自身攻击力+20%",
+                   "召唤1个跟随自身的浮游炮8秒", "每3秒对目标发射2枚激光",
+                   "(25+200%攻击力)法术伤害", "浮游炮消失视为1次角色阵亡"):
+        assert phrase in description, "机械师技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("25 + 200%", "法术伤害", "8 秒", "3 秒", "2 枚", "+20%"):
+        assert phrase in rows_text, "机械师技能伤害展示缺少: %s" % phrase
+    assert "scrap_recycle" in game.STATUS_ICON_DEFS
+
+    def advance(state, seconds, dt=0.05):
+        for _ in range(int(round(seconds / dt))):
+            for summon in list(state.get("design_summons", [])):
+                summon.update(dt, state)
+            for projectile in list(state.get("projectiles", [])):
+                projectile.update(dt, state)
+            state["projectiles"] = [p for p in state["projectiles"] if p.alive]
+
+    def make_duel(caster_id, target_id, target_pos=(450, 300)):
+        state = game.create_game_state(2, True)
+        mechanic = Character(job, caster_id, (300, 300), owner_id=1)
+        target = Character("Knight", target_id, target_pos, owner_id=2)
+        for character in (mechanic, target):
+            character.spawn_fx_timer = 0.0
+            character.physical_resistance = 1.0
+            character.spell_resistance = 1.0
+        state["characters"] = [mechanic, target]
+        state["elapsed_time"] = 10.0
+        return state, mechanic, target
+
+    # 浮游炮：8 秒、跟随、每 3 秒 2 枚 (25+200%攻击力) 法术激光，消失 +20% 攻击
+    state0, mech0, target0 = make_duel(98101, 98102)
+    mech0.mp = mech0.max_mp
+    mech0.cast_skill(state0)
+    drones = [summon for summon in state0["design_summons"] if summon.summon_type == "drone"]
+    assert len(drones) == 1 and drones[0].alive, "浮游炮没有召唤成功"
+    drone0 = drones[0]
+    assert abs(drone0.lifetime - 8.0) < 1e-6, "浮游炮持续时间不是 8 秒"
+    assert abs(drone0.attack_interval - 3.0) < 1e-6, "浮游炮攻击间隔不是 3 秒"
+    assert abs(drone0.damage - 45.0) < 1e-6, "浮游炮激光伤害不是 25+200%×10"
+    advance(state0, 3.0)
+    lasers = [p for p in state0["projectiles"] if p.source_kind == "design_spell_drone_laser"]
+    assert len(lasers) == 2, "浮游炮每 3 秒没有发射 2 枚激光"
+    assert all(abs(p.damage - 45.0) < 1e-6 for p in lasers), "激光伤害不是 45"
+    hp_before = target0.hp
+    advance(state0, 0.8)
+    assert abs((hp_before - target0.hp) - 90.0) < 1e-6, "两枚激光没有合计造成 90 法术伤害"
+    hp_before = target0.hp
+    advance(state0, 2.2)
+    advance(state0, 0.8)
+    assert abs((hp_before - target0.hp) - 90.0) < 1e-6, "浮游炮没有每 3 秒循环发射"
+    assert drone0.alive
+    advance(state0, 1.3)
+    assert not drone0.alive, "浮游炮没有在 8 秒后消失"
+    assert abs(mech0.design_mechanist_attack_bonus - 0.20) < 1e-6, \
+        "浮游炮消失没有视为角色阵亡并触发废料回收"
+    assert abs(mech0.get_current_basic_damage() - 12.0) < 1e-6, "废料回收没有使攻击 +20%"
+    assert ("scrap_recycle", 1) in mech0.get_status_entries()
+
+    # 浮游炮被摧毁也视为阵亡，并使后续浮游炮伤害按新攻击力计算
+    state1, mech1, target1 = make_duel(98111, 98112)
+    mech1.mp = mech1.max_mp
+    mech1.cast_skill(state1)
+    drone1 = state1["design_summons"][0]
+    drone1.take_damage(100.0, source=target1, game_state=state1)
+    assert not drone1.alive
+    assert abs(mech1.design_mechanist_attack_bonus - 0.20) < 1e-6, "浮游炮被摧毁没有计为阵亡"
+    mech1.mp = mech1.max_mp
+    mech1.cast_skill(state1)
+    alive_drones = [s for s in state1["design_summons"] if s.summon_type == "drone" and s.alive]
+    assert len(alive_drones) == 1, "重复施放后应只保留 1 个浮游炮"
+    drone2 = alive_drones[0]
+    assert abs(drone2.damage - 49.0) < 1e-6, "回收 +20% 后激光伤害应为 25+200%×12=49"
+    hp_before = target1.hp
+    advance(state1, 3.8)
+    assert abs((hp_before - target1.hp) - 98.0) < 1e-6, "回收增伤没有作用于浮游炮激光"
+
+    # 废料回收：周围 120 内角色阵亡 +20%（可叠加），远处阵亡不触发
+    state2 = game.create_game_state(2, True)
+    mech2 = Character(job, 98121, (300, 300), owner_id=1)
+    near = Character("Knight", 98122, (350, 300), owner_id=1)
+    far = Character("Knight", 98123, (500, 300), owner_id=1)
+    target2 = Character("Knight", 98124, (430, 300), owner_id=2)
+    for character in (mech2, near, far, target2):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+        character.spell_resistance = 1.0
+    state2["characters"] = [mech2, near, far, target2]
+    state2["elapsed_time"] = 10.0
+    near.take_damage(near.hp + 100.0, damage_type="true_mechanist_test", game_state=state2)
+    assert abs(mech2.design_mechanist_attack_bonus - 0.20) < 1e-6, "近处角色阵亡没有触发废料回收"
+    far.take_damage(far.hp + 100.0, damage_type="true_mechanist_test", game_state=state2)
+    assert abs(mech2.design_mechanist_attack_bonus - 0.20) < 1e-6, "远处角色阵亡不应触发废料回收"
+    hp_before = target2.hp
+    mech2.fire_basic_attack(target2, state2)
+    for _ in range(20):
+        for projectile in list(state2["projectiles"]):
+            projectile.update(0.05, state2)
+        state2["projectiles"] = [p for p in state2["projectiles"] if p.alive]
+    assert abs((hp_before - target2.hp) - 12.0) < 1e-6, "废料回收增伤没有作用于普攻"
+
+    # 浮游炮跟随自身
+    state3 = game.create_game_state(2, True)
+    mech3 = Character(job, 98131, (300, 300), owner_id=1)
+    mech3.spawn_fx_timer = 0.0
+    state3["characters"] = [mech3]
+    state3["elapsed_time"] = 10.0
+    mech3.mp = mech3.max_mp
+    mech3.cast_skill(state3)
+    drone3 = state3["design_summons"][0]
+    mech3.pos.x += 80.0
+    advance(state3, 1.0)
+    assert abs((drone3.pos - mech3.pos).length() - 30.0) < 3.0, \
+        "浮游炮没有跟随机械师"
+    print("[mechanist] 机械师重做 OK（HP 800 / 浮游炮8秒 / 双激光法伤 / 视为阵亡 / 废料回收）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -2766,5 +2899,6 @@ if __name__ == "__main__":
     check_frost_lich_rework()
     check_executioner_rework()
     check_dreamweaver_rework()
+    check_mechanist_rework()
     check_boss_portraits()
     print("ALL PASS")

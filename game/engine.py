@@ -3277,6 +3277,7 @@ class DesignSummon(_TargetableProps):
         self.alive = True
         self.is_decoy = False
         self.attack_cooldown = 0.0
+        self._death_notified = False
         self.mage_burn_timer = 0.0
         if summon_type == "wolf":
             self.shape = "diamond"
@@ -3297,14 +3298,16 @@ class DesignSummon(_TargetableProps):
             self.radius = 9
             self.hp = 30
             self.max_hp = 30
-            self.damage = 4
+            owner_damage = owner.get_current_basic_damage() if hasattr(owner, "get_current_basic_damage") else 10.0
+            self.damage = MECHANIST_DRONE_LASER_BASE + MECHANIST_DRONE_LASER_ATTACK_RATIO * owner_damage
             self.speed = 120.0
             self.lifetime = DESIGN_DRONE_DURATION
             self.attack_type = "ranged"
             self.projectile_speed = 290.0
-            self.attack_range = 240.0
-            self.attack_interval = 3.0
-            self.attack_cooldown = 3.0
+            self.attack_range = MECHANIST_DRONE_ATTACK_RANGE
+            self.attack_interval = MECHANIST_DRONE_INTERVAL
+            self.attack_cooldown = MECHANIST_DRONE_INTERVAL
+            self.summon_follow_offset = pygame.Vector2(MECHANIST_DRONE_FOLLOW_OFFSET)
         elif summon_type == "sailor":
             self.shape = "diamond"
             self.color = (116, 218, 142)
@@ -3431,6 +3434,8 @@ class DesignSummon(_TargetableProps):
         if self.hp <= 0:
             self.hp = 0
             self.alive = False
+            if self.summon_type == "drone":
+                self.notify_character_death(game_state)
             if self.summon_type == "wolf" and self.owner is not None and hasattr(self.owner, "design_wolf_cd_timer"):
                 self.owner.design_wolf_cd_timer = max(self.owner.design_wolf_cd_timer, BEASTMASTER_WOLF_DEATH_CD)
         return amount
@@ -3454,20 +3459,88 @@ class DesignSummon(_TargetableProps):
         self.hp = min(self.max_hp, self.hp + amount)
         return self.hp - previous_hp
 
+    def notify_character_death(self, game_state):
+        """65 机械师：浮游炮消失视为 1 次角色阵亡，广播阵亡事件。"""
+        if self.summon_type != "drone" or getattr(self, "_death_notified", False):
+            return
+        self._death_notified = True
+        if game_state is None:
+            return
+        for character in game_state.get("characters", []):
+            if getattr(character, "alive", False) and character is not self:
+                if hasattr(character, "on_character_death"):
+                    character.on_character_death(self, game_state)
+
+    def update_mechanist_drone(self, dt, game_state):
+        owner = self.owner
+        if owner is None or not getattr(owner, "alive", False):
+            self.alive = False
+            self.notify_character_death(game_state)
+            return
+        offset = getattr(self, "summon_follow_offset", pygame.Vector2(MECHANIST_DRONE_FOLLOW_OFFSET))
+        desired = owner.pos + offset
+        delta = desired - self.pos
+        if delta.length_squared() > 4.0:
+            direction = delta.normalize()
+            self.pos += direction * min(delta.length(), self.speed * dt)
+            self.vel = direction * self.speed
+        else:
+            self.vel *= 0.2
+        self.pos.x = clamp(self.pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+        self.pos.y = clamp(self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+        self.update_rect()
+        target = select_nearest_targetable(self, game_state)
+        if target is None:
+            return
+        offset_to_target = target.pos - self.pos
+        distance = offset_to_target.length()
+        if self.attack_cooldown > 1e-6 or distance > self.attack_range + getattr(target, "radius", 0):
+            return
+        direction = offset_to_target.normalize() if distance > 0 else random_unit_vector()
+        attack = owner.get_current_basic_damage()
+        self.damage = MECHANIST_DRONE_LASER_BASE + MECHANIST_DRONE_LASER_ATTACK_RATIO * attack
+        side_axis = direction.rotate(90.0)
+        for shot_index in range(int(MECHANIST_DRONE_SHOTS)):
+            side_sign = -1.0 if shot_index == 0 else 1.0
+            shot_dir = direction
+            velocity = shot_dir * self.projectile_speed
+            start = (
+                self.pos
+                + side_axis * (side_sign * min(6.0, self.radius * 0.6))
+                + shot_dir * (self.radius + 4)
+            )
+            game_state["projectiles"].append(
+                Projectile(
+                    start,
+                    velocity,
+                    self.owner,
+                    self.damage,
+                    MECHANIST_DRONE_LASER_COLOR,
+                    source_kind="design_spell_drone_laser",
+                    max_range=self.attack_range,
+                )
+            )
+        self.attack_cooldown = float(self.attack_interval)
+
     def update(self, dt, game_state):
         if not self.alive:
             return
         if game_state.get("global_time_stop_timer", 0.0) > 0 and self.owner_id != game_state.get("global_time_stop_owner"):
             return
         self.lifetime -= dt
-        if self.lifetime <= 0:
+        if self.lifetime <= 1e-9:
             self.alive = False
+            if self.summon_type == "drone":
+                self.notify_character_death(game_state)
             if self.summon_type == "wolf" and self.owner is not None and hasattr(self.owner, "design_wolf_cd_timer"):
                 self.owner.design_wolf_cd_timer = max(self.owner.design_wolf_cd_timer, BEASTMASTER_WOLF_DEATH_CD)
             return
         if getattr(self, "spawn_grace_timer", 0.0) > 0:
             self.spawn_grace_timer = max(0.0, self.spawn_grace_timer - dt)
         self.attack_cooldown = max(0.0, self.attack_cooldown - dt)
+        if self.summon_type == "drone":
+            self.update_mechanist_drone(dt, game_state)
+            return
         if self.summon_type in {"spirit", "puppet"}:
             target = select_nearest_targetable(self, game_state)
             if target is None:
@@ -6159,7 +6232,16 @@ def cast_design_skill(caster, game_state, token=None):
                     radius=20, thickness=2, burst_count=10,
                 )
     elif token == "drone":
-        game_state["design_summons"].append(DesignSummon(caster, "drone", caster.pos + random_unit_vector() * 18))
+        for existing_drone in list(game_state.get("design_summons", [])):
+            if (
+                existing_drone.alive
+                and existing_drone.summon_type == "drone"
+                and existing_drone.owner_id == caster.owner_id
+            ):
+                existing_drone.alive = False
+                existing_drone.notify_character_death(game_state)
+        spawn_pos = caster.pos + pygame.Vector2(MECHANIST_DRONE_FOLLOW_OFFSET)
+        game_state["design_summons"].append(DesignSummon(caster, "drone", spawn_pos))
     elif token == "blood_contract":
         hp_cost = min(50.0, max(0.0, caster.hp - 1.0))
         if hp_cost > 0:

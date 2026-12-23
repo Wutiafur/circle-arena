@@ -1667,7 +1667,17 @@ RAIN_SPLASH_LIFETIME = 0.45
 RAIN_SPLASH_COLOR = (180, 216, 250)
 DESIGN_WOLF_DURATION = 20.0
 BEASTMASTER_WOLF_DEATH_CD = 4.0
-DESIGN_DRONE_DURATION = 5.0
+DESIGN_DRONE_DURATION = 8.0
+MECHANIST_JOB_NAME = "DesignRole65_mechanist"
+MECHANIST_RECYCLE_RADIUS = 120.0
+MECHANIST_RECYCLE_ATTACK_BONUS = 0.20
+MECHANIST_DRONE_INTERVAL = 3.0
+MECHANIST_DRONE_SHOTS = 2
+MECHANIST_DRONE_LASER_BASE = 25.0
+MECHANIST_DRONE_LASER_ATTACK_RATIO = 2.0
+MECHANIST_DRONE_ATTACK_RANGE = 360.0
+MECHANIST_DRONE_LASER_COLOR = (160, 230, 255)
+MECHANIST_DRONE_FOLLOW_OFFSET = (-24.0, -18.0)
 DESIGN_GHOST_SAILOR_DURATION = 8.0
 DESIGN_LARVA_DURATION = 8.0
 LARVA_SPAWN_GRACE = 0.5
@@ -4241,6 +4251,12 @@ TOKEN_DAMAGE_ROWS = {
         ("梦境漫步", "永远免疫减速、定身与眩晕"),
         ("受击惊醒", "受到伤害立即醒来，且该次伤害 ×{DREAMWEAVER_SLEEP_WAKE_MULTIPLIER:g}"),
     ],
+    "drone": [
+        ("浮游炮", "召唤 1 个跟随自身的浮游炮 {DESIGN_DRONE_DURATION:g} 秒；每 {MECHANIST_DRONE_INTERVAL:g} 秒发射 {MECHANIST_DRONE_SHOTS:g} 枚激光"),
+        ("激光伤害", "{MECHANIST_DRONE_LASER_BASE:g} + {MECHANIST_DRONE_LASER_ATTACK_RATIO:.0%} × 攻击力（法术伤害）"),
+        ("废料回收", "周围 {MECHANIST_RECYCLE_RADIUS:g} 距离内有角色阵亡时，自身攻击力 +20%（可叠加）"),
+        ("视为阵亡", "浮游炮消失（到期 / 被摧毁 / 替换）视为 1 次角色阵亡"),
+    ],
     "blood_contract": [("自身代价", "最多消耗 50 点生命（不低于 1）"),
                        ("对敌伤害", "等于本次已消耗的生命值（真实伤害）")],
     "one_inch_punch": [("寸拳伤害", "自身普攻伤害 × 4")],
@@ -5133,6 +5149,7 @@ STATUS_ICON_DEFS = {
     "freeze": ("hex", (150, 220, 255), "冰冻", "无法移动；冻结期间受到的法术伤害 +50%"),
     "deep_freeze": ("snow", (178, 228, 255), "深度冰冻", "冻结直到失去深度冰冻；护盾耗尽时死亡；获得解冻时解除并回复 50% 生命"),
     "execute_buff": ("slash", (220, 72, 72), "斩杀", "造成的伤害 +25%（斩杀成功后 5 秒）"),
+    "scrap_recycle": ("diamond", (190, 206, 224), "废料回收", "周围有角色阵亡时攻击力 +20%（可叠加）"),
     "root": ("chain", (186, 148, 96), "定身", "无法移动，但仍可正常攻击与释放技能"),
     "silence": ("cross", (120, 150, 180), "沉默", "无法释放主动技能，普攻不受影响"),
     "disarm": ("slash", (200, 150, 160), "缴械", "无法进行普攻，技能不受影响"),

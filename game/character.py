@@ -619,6 +619,8 @@ class Character:
         self.design_lich_deep_frozen = False
         self.design_lich_deep_shield_hp = 0.0
         self.design_lich_saved_once = False
+        # 65 机械师【废料回收】
+        self.design_mechanist_attack_bonus = 0.0
         # 71 魔剑士【三相轮转】/【符文共鸣】
         self.design_spellblade_step = 0
         self.design_spellblade_runes = 0
@@ -1457,6 +1459,8 @@ class Character:
         if self.job_name == "DesignRole66_blood_mage":
             missing_ratio = clamp((self.max_hp - self.hp) / max(1.0, self.max_hp - 100.0), 0.0, 1.0)
             damage *= 1.0 + 1.2 * missing_ratio
+        if self.job_name == MECHANIST_JOB_NAME and self.design_mechanist_attack_bonus > 0:
+            damage *= 1.0 + self.design_mechanist_attack_bonus
         if self.job_name == "DesignRole77_shadow_dancer" and self.design_shadow_stacks >= SHADOW_VALUE_MAX:
             damage *= 1.5
             self.design_shadow_stacks = 0
@@ -6578,8 +6582,17 @@ class Character:
                 or inside_field
             ):
                 self.gain_mp_scaled(GRAVEKEEPER_NEARBY_CHARGE_BONUS, "gravekeeper_bonus")
-        if self.job_name == "DesignRole65_mechanist" and (fallen.pos - self.pos).length() <= 120.0:
-            self.heal(10.0)
+        if (
+            self.job_name == MECHANIST_JOB_NAME
+            and (fallen.pos - self.pos).length() <= MECHANIST_RECYCLE_RADIUS
+        ):
+            # 65 机械师【废料回收】：周围有角色阵亡时自身攻击力 +20%（可叠加）
+            self.design_mechanist_attack_bonus += MECHANIST_RECYCLE_ATTACK_BONUS
+            if game_state is not None:
+                spawn_damage_text(
+                    game_state, self, 0.0, text="废料回收 +20%",
+                    color=MECHANIST_DRONE_LASER_COLOR,
+                )
         if self.job_name == "DesignRole72_soul_eater" and fallen.owner_id != self.owner_id:
             self.max_hp += 2.0
             self.hp = min(self.max_hp, self.hp + 5.0)
@@ -11793,6 +11806,11 @@ class Character:
             entries.append(("golem_armor", golem_armor))
         if self.job_name == EXECUTIONER_JOB_NAME and self.design_execute_buff_timer > 0:
             entries.append(("execute_buff", 1))
+        if self.job_name == MECHANIST_JOB_NAME and self.design_mechanist_attack_bonus > 0:
+            entries.append((
+                "scrap_recycle",
+                max(1, int(round(self.design_mechanist_attack_bonus / MECHANIST_RECYCLE_ATTACK_BONUS))),
+            ))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:
