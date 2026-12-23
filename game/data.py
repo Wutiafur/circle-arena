@@ -494,8 +494,15 @@ FROST_NOVA_RADIUS = 72.0
 FROST_NOVA_TICKS = 12
 # 61 浪人【心眼】：每 5 秒获得 1 秒免疫（此前从未实现）
 RONIN_MIND_EYE_INTERVAL = 5.0
-RONIN_MIND_EYE_DURATION = 1.3
+RONIN_MIND_EYE_DURATION = 1.0
 RONIN_MIND_EYE_COLOR = (226, 226, 236)
+RONIN_JOB_NAME = "DesignRole61_ronin"
+RONIN_SWALLOW_RADIUS = 100.0
+RONIN_SWALLOW_HALF_ANGLE = 22.5
+RONIN_SWALLOW_BASE_DAMAGE = 30.0
+RONIN_SWALLOW_ATTACK_RATIO = 1.5
+RONIN_SWALLOW_HEAL_RATIO = 0.05
+RONIN_SWALLOW_COLOR = (226, 226, 236)
 PYRO_BREATH_DURATION = 5.0
 PYRO_BREATH_INTERVAL = 1.0
 PYRO_BREATH_DAMAGE = 20.0
@@ -4164,7 +4171,12 @@ TOKEN_DAMAGE_ROWS = {
         ("坚硬护甲", "初始 {GOLEM_INITIAL_ARMOR:g} 层；每层受到伤害 -1；每受到 100 伤害失去 1 层"),
         ("摘石", "每 30 秒：5 秒无法移动和攻击，获得 3 层坚硬护甲"),
     ],
-    "swallow_return": [("燕返伤害", "{RONIN_SWALLOW_DAMAGE:g}")],
+    "swallow_return": [
+        ("燕返伤害", "{RONIN_SWALLOW_BASE_DAMAGE:g} + {RONIN_SWALLOW_ATTACK_RATIO:.0%} × 攻击力"),
+        ("燕返范围", "前方半径 {RONIN_SWALLOW_RADIUS:g}、45° 扇形；摧毁敌方子弹"),
+        ("燕返回复", "每命中 1 个敌人回复 {RONIN_SWALLOW_HEAL_RATIO:.0%} 最大生命值"),
+        ("心眼", "每 {RONIN_MIND_EYE_INTERVAL:g} 秒，免疫所有伤害 {RONIN_MIND_EYE_DURATION:g} 秒"),
+    ],
     "web_bind": [("蛛网伤害", "{ARACHNID_WEB_DAMAGE:g}（法术）")],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
     "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],

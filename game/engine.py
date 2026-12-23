@@ -2886,6 +2886,27 @@ class DesignEffect:
         elif self.effect_type == "meteor":
             pygame.draw.circle(overlay, (255, 180, 110, 70), (round(self.pos.x), round(self.pos.y)), round(self.radius))
             pygame.draw.circle(overlay, (255, 220, 160, 180), (round(self.pos.x), round(self.pos.y)), round(self.radius), 2)
+        elif self.effect_type == "ronin_swallow":
+            total = max(0.01, float(self.data.get("lifetime", 0.22)))
+            progress = clamp(1.0 - self.lifetime / total, 0.0, 1.0)
+            direction = self.direction if self.direction.length_squared() > 0 else pygame.Vector2(1.0, 0.0)
+            base_angle = math.atan2(direction.y, direction.x)
+            half_angle = math.radians(RONIN_SWALLOW_HALF_ANGLE)
+            radius = float(self.radius)
+            cx, cy = round(self.pos.x), round(self.pos.y)
+            alpha = int(205 * max(0.0, 1.0 - progress) ** 1.15)
+            if alpha > 0:
+                steps = 18
+                points = [(cx, cy)]
+                for index in range(steps + 1):
+                    angle = base_angle - half_angle + 2.0 * half_angle * index / steps
+                    reach = radius * (0.80 + 0.20 * min(1.0, progress * 2.5))
+                    points.append((round(cx + math.cos(angle) * reach), round(cy + math.sin(angle) * reach)))
+                pygame.draw.polygon(overlay, (*RONIN_SWALLOW_COLOR, max(18, alpha // 4)), points)
+                pygame.draw.lines(overlay, (*RONIN_SWALLOW_COLOR, alpha), False, points[1:], 3)
+                tip = (round(cx + math.cos(base_angle) * radius), round(cy + math.sin(base_angle) * radius))
+                pygame.draw.line(overlay, (250, 250, 255, alpha), (cx, cy), tip, 2)
+                pygame.draw.circle(overlay, (*RONIN_SWALLOW_COLOR, alpha), tip, 4)
         elif self.effect_type == "black_hole":
             cx = round(self.pos.x)
             cy = round(self.pos.y)
@@ -6013,20 +6034,56 @@ def cast_design_skill(caster, game_state, token=None):
             radius=26, thickness=3, burst_count=14,
         )
     elif token == "swallow_return":
-        direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
-        direction = direction.normalize()
-        beam_end = caster.pos + direction * 80.0
-        game_state["beam_events"].append(BeamEvent(caster.pos, beam_end, (226, 226, 226)))
+        # 燕返：前方半径 100、45° 扇形拔刀斩，摧毁弹丸并命中回血
+        if getattr(caster, "recent_move_dir", pygame.Vector2()).length_squared() > 0:
+            direction = pygame.Vector2(caster.recent_move_dir).normalize()
+        else:
+            face_rad = math.radians(getattr(caster, "facing_angle", 0.0))
+            direction = pygame.Vector2(math.cos(face_rad), math.sin(face_rad))
+            if direction.length_squared() <= 0:
+                direction = pygame.Vector2(1.0, 0.0)
+        slash_damage = (
+            RONIN_SWALLOW_BASE_DAMAGE
+            + caster.get_current_basic_damage() * RONIN_SWALLOW_ATTACK_RATIO
+        )
+        targets = collect_targets_in_cone(
+            caster.pos, direction, RONIN_SWALLOW_RADIUS,
+            RONIN_SWALLOW_HALF_ANGLE, caster.owner_id, game_state,
+        )
         hits = 0
-        for enemy in enemies:
-            if distance_point_to_segment(enemy.pos, caster.pos, beam_end) <= enemy.radius + 18:
-                enemy.take_damage(RONIN_SWALLOW_DAMAGE, source=caster, damage_type="design_physical_swallow", game_state=game_state)
-                call_target_method(enemy, "apply_bleed", 1)
+        for enemy in targets:
+            dealt = enemy.take_damage(
+                slash_damage, source=caster,
+                damage_type="design_physical_swallow", game_state=game_state,
+            )
+            if dealt > 0:
                 hits += 1
-        for projectile in game_state["projectiles"]:
-            if projectile.alive and projectile.owner_id != caster.owner_id and distance_point_to_segment(projectile.pos, caster.pos, beam_end) <= 14.0:
-                projectile.alive = False
-        caster.heal(caster.max_hp * 0.06 * hits)
+        half_cos = math.cos(math.radians(RONIN_SWALLOW_HALF_ANGLE))
+        for projectile in game_state.get("projectiles", []):
+            if not projectile.alive or projectile.owner_id == caster.owner_id:
+                continue
+            offset = projectile.pos - caster.pos
+            distance = offset.length()
+            if distance > RONIN_SWALLOW_RADIUS + getattr(projectile, "radius", 0.0):
+                continue
+            if distance > 0 and offset.normalize().dot(direction) < half_cos:
+                continue
+            projectile.alive = False
+        if hits > 0:
+            caster.heal(caster.max_hp * RONIN_SWALLOW_HEAL_RATIO * hits)
+        add_design_effect(
+            game_state,
+            DesignEffect(
+                "ronin_swallow",
+                caster,
+                pygame.Vector2(caster.pos),
+                radius=RONIN_SWALLOW_RADIUS,
+                direction=direction,
+                lifetime=0.22,
+                color=RONIN_SWALLOW_COLOR,
+            ),
+        )
+        return True
     elif token == "frost_burst":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:

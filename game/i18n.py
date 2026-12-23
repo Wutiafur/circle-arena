@@ -27,8 +27,8 @@ TEXTS = {
     "menu.settings": {"zh": "设置", "en": "Settings"},
     "menu.weapon_drops": {"zh": "关闭定时武器掉落", "en": "Disable timed weapon drops"},
     "menu.footer": {
-        "zh": "已收录 {} 名角色 · 圆环斗场 v0.9.5.25",
-        "en": "{} characters · Circle Arena v0.9.5.25",
+        "zh": "已收录 {} 名角色 · 圆环斗场 v0.9.5.26",
+        "en": "{} characters · Circle Arena v0.9.5.26",
     },
     "menu.keyboard_hint": {"zh": "方向键 / Tab 选择 · Enter 确认", "en": "Arrows / Tab to move · Enter to confirm"},
     "menu.language": {"zh": "EN", "en": "中文"},

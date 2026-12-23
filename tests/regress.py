@@ -2310,6 +2310,109 @@ def check_golem_rework():
     print("[golem] 巨石魔重做 OK（HP 1800 / 坚硬护甲 / 摘石 / 坚如磐石）")
 
 
+def check_ronin_rework():
+    """浪人：心眼周期无敌、100 半径 45° 燕返、回血与清弹。"""
+    from game.character import Character
+    from game.engine import Projectile, cast_design_skill
+
+    job = "DesignRole61_ronin"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "浪人"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1000.0) < 1e-6, "浪人生命不是 1000"
+    assert abs(data["attack_damage"] - 22.0) < 1e-6, "浪人攻击不是 22"
+    assert abs(data["attack_interval"] - 0.8) < 1e-6, "浪人攻速不是 0.8s/次"
+    assert abs(data["move_speed"] - 130.0) < 1e-6, "浪人移速不是 130"
+    description = data.get("display_skill_description", "")
+    for phrase in ("每5秒", "1秒免疫所有伤害", "半径100", "45度扇形",
+                   "30+150%攻击力", "物理伤害", "摧毁子弹", "5%最大生命值"):
+        assert phrase in description, "浪人技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("30 + 150%", "100", "45°", "5%", "5 秒", "1 秒"):
+        assert phrase in rows_text, "浪人技能伤害展示缺少: %s" % phrase
+
+    # 心眼：每 5 秒获得 1 秒全伤害免疫
+    state0 = game.create_game_state(2, True)
+    ronin0 = Character(job, 98901, (300, 300), owner_id=1)
+    ronin0.spawn_fx_timer = 0.0
+    ronin0.physical_resistance = 1.0
+    ronin0.spell_resistance = 1.0
+    state0["characters"] = [ronin0]
+    state0["elapsed_time"] = 10.0
+    hp_before = ronin0.hp
+    ronin0.take_damage(100.0, damage_type="design_physical_test", game_state=state0)
+    assert abs((hp_before - ronin0.hp) - 100.0) < 1e-6, "浪人未触发心眼时减伤异常"
+    ronin0.hp = ronin0.max_hp
+    ronin0.update_ronin(4.9, state0)
+    assert ronin0.design_ronin_invuln_timer == 0.0
+    ronin0.update_ronin(0.1, state0)
+    assert abs(ronin0.design_ronin_invuln_timer - 1.0) < 1e-6, "心眼不是每 5 秒无敌 1 秒"
+    hp_before = ronin0.hp
+    ronin0.take_damage(100.0, damage_type="design_physical_test", game_state=state0)
+    ronin0.take_damage(100.0, damage_type="design_spell_test", game_state=state0)
+    ronin0.take_damage(100.0, damage_type="true_ronin_test", game_state=state0)
+    assert abs(ronin0.hp - hp_before) < 1e-6, "心眼期间没有免疫所有伤害"
+    ronin0.update_ronin(1.0, state0)
+    assert ronin0.design_ronin_invuln_timer == 0.0
+    ronin0.hp = ronin0.max_hp
+    ronin0.take_damage(100.0, damage_type="design_physical_test", game_state=state0)
+    assert abs((ronin0.max_hp - ronin0.hp) - 100.0) < 1e-6, "心眼结束后仍免疫伤害"
+
+    # 燕返：前方 100 半径 45° 扇形，伤害 30+150% 攻击力，每命中回 5% 最大生命
+    state = game.create_game_state(2, True)
+    ronin = Character(job, 98911, (300, 300), owner_id=1)
+    center_target = Character("Knight", 98912, (380, 300), owner_id=2)
+    up_target = Character("Knight", 98913, (380, 330), owner_id=2)
+    down_target = Character("Knight", 98914, (380, 270), owner_id=2)
+    outside_cone = Character("Knight", 98915, (360, 360), owner_id=2)
+    outside_range = Character("Knight", 98916, (520, 300), owner_id=2)
+    for character in (ronin, center_target, up_target, down_target, outside_cone, outside_range):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+    state["characters"] = [ronin, center_target, up_target, down_target, outside_cone, outside_range]
+    state["elapsed_time"] = 10.0
+    ronin.recent_move_dir = pygame.Vector2(1.0, 0.0)
+    ronin.hp = 500.0
+    projectile_owner = outside_cone
+    inside_bullet = Projectile(
+        pygame.Vector2(360, 300), pygame.Vector2(0, 0), projectile_owner, 10.0,
+        (255, 255, 255), source_kind="basic",
+    )
+    outside_bullet = Projectile(
+        pygame.Vector2(360, 360), pygame.Vector2(0, 0), projectile_owner, 10.0,
+        (255, 255, 255), source_kind="basic",
+    )
+    behind_bullet = Projectile(
+        pygame.Vector2(250, 300), pygame.Vector2(0, 0), projectile_owner, 10.0,
+        (255, 255, 255), source_kind="basic",
+    )
+    state["projectiles"] = [inside_bullet, outside_bullet, behind_bullet]
+    hp_before = {
+        "center": center_target.hp, "up": up_target.hp, "down": down_target.hp,
+        "outside": outside_cone.hp, "far": outside_range.hp,
+    }
+    cast_design_skill(ronin, state, "swallow_return")
+    assert abs((hp_before["center"] - center_target.hp) - 63.0) < 1e-6, \
+        "燕返伤害不是 30 + 150% 攻击力"
+    assert abs((hp_before["up"] - up_target.hp) - 63.0) < 1e-6, "45° 扇形内敌人未被命中"
+    assert abs((hp_before["down"] - down_target.hp) - 63.0) < 1e-6
+    assert abs(outside_cone.hp - hp_before["outside"]) < 1e-6, "45° 扇形外敌人被误伤"
+    assert abs(outside_range.hp - hp_before["far"]) < 1e-6, "100 半径外敌人被误伤"
+    assert abs(ronin.hp - (500.0 + 1000.0 * 0.05 * 3)) < 1e-6, \
+        "燕返每命中 1 个敌人没有回复 5% 最大生命值"
+    assert not inside_bullet.alive, "燕返没有摧毁扇形内敌方子弹"
+    assert outside_bullet.alive, "燕返错误摧毁扇形外子弹"
+    assert behind_bullet.alive
+    assert center_target.bleed_stacks == 0, "燕返不应再附带旧版流血"
+    swallows = [effect for effect in state["design_effects"] if effect.effect_type == "ronin_swallow"]
+    assert len(swallows) == 1 and abs(swallows[0].radius - 100.0) < 1e-6
+    print("[ronin] 浪人重做 OK（HP 1000 / 0.8s普攻 / 心眼无敌 / 100半径45°燕返 / 回血）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -2374,5 +2477,6 @@ if __name__ == "__main__":
     check_voidwalker_rework()
     check_ranger_rework()
     check_golem_rework()
+    check_ronin_rework()
     check_boss_portraits()
     print("ALL PASS")
