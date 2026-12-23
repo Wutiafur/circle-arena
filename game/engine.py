@@ -6258,10 +6258,20 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "one_inch_punch":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
-            punch_damage = caster.get_current_basic_damage() * 4.0
+            # 67 武神【寸劲】：400% 攻击力物理伤害；闪避蓄力只作用于下一次普攻，
+            # 施放寸劲时暂不读取、也不消耗蓄力倍率
+            saved_counter_multiplier = caster.design_crit_multiplier
+            caster.design_crit_multiplier = 1.0
+            punch_attack = caster.get_current_basic_damage()
+            caster.design_crit_multiplier = saved_counter_multiplier
+            punch_damage = punch_attack * MARTIAL_PUNCH_ATTACK_RATIO
             target.take_damage(punch_damage, source=caster, damage_type="design_physical_punch", game_state=game_state)
-            target.apply_knockback(target.pos - caster.pos, 90.0)
-            target.apply_stun(0.4)
+            target.apply_knockback(target.pos - caster.pos, MARTIAL_PUNCH_KNOCKBACK)
+            target.apply_stun(MARTIAL_PUNCH_STUN)
+            spawn_attack_impact(
+                game_state, target.pos, MARTIAL_COUNTER_COLOR,
+                radius=18, thickness=3, burst_count=10,
+            )
     elif token == "web_bind":
         # 68 蛛后【蛛网束缚】：以最近敌人为中心，半径 100 内所有敌人受伤 + 减速 + 禁技
         target = select_nearest_enemy(caster, game_state["characters"])

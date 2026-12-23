@@ -2831,6 +2831,100 @@ def check_mechanist_rework():
     print("[mechanist] 机械师重做 OK（HP 800 / 浮游炮8秒 / 双激光法伤 / 视为阵亡 / 废料回收）")
 
 
+def check_martial_artist_rework():
+    """武神：15% 完全闪避蓄力、下一普攻 +50% 与寸劲 400% 物理/40击退/0.4眩晕。"""
+    from unittest.mock import patch
+
+    import game.engine as engine_module
+    from game.character import Character
+    from game.engine import Projectile
+
+    job = "DesignRole67_martial_artist"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "武神"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 900.0) < 1e-6, "武神生命不是 900"
+    assert abs(data["attack_damage"] - 10.0) < 1e-6, "武神攻击不是 10"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "武神攻速不是 1s/次"
+    assert abs(data["move_speed"] - 120.0) < 1e-6, "武神移速不是 120"
+    description = data.get("display_skill_description", "")
+    for phrase in ("15%概率完全闪避任何攻击或子弹", "下一次普攻伤害+50%",
+                   "（400%攻击力）物理伤害", "击退目标40距离", "0.4 秒眩晕"):
+        assert phrase in description, "武神技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("400%", "物理伤害", "40", "0.4 秒", "15%", "+50%"):
+        assert phrase in rows_text, "武神技能伤害展示缺少: %s" % phrase
+    assert "martial_counter" in game.STATUS_ICON_DEFS
+
+    def make_duel(caster_id, target_id, target_pos=(320, 300)):
+        state = game.create_game_state(2, True)
+        martial = Character(job, caster_id, (300, 300), owner_id=1)
+        target = Character("Knight", target_id, target_pos, owner_id=2)
+        for character in (martial, target):
+            character.spawn_fx_timer = 0.0
+            character.physical_resistance = 1.0
+            character.spell_resistance = 1.0
+        state["characters"] = [martial, target]
+        state["elapsed_time"] = 10.0
+        return state, martial, target
+
+    # 闪避本能：15% 完全闪避任意伤害，并蓄力下一次普攻 +50%
+    state0, martial0, target0 = make_duel(98001, 98002)
+    hp_before = martial0.hp
+    with patch.object(engine_module.random, "random", return_value=0.0):
+        assert martial0.take_damage(100.0, source=target0, damage_type="design_physical_test", game_state=state0) == 0.0
+    assert abs(martial0.hp - hp_before) < 1e-6, "闪避成功后仍受到伤害"
+    assert abs(martial0.design_crit_multiplier - 1.5) < 1e-6, "闪避成功后没有蓄力 +50%"
+    assert ("martial_counter", 1) in martial0.get_status_entries()
+    # 未触发闪避时正常受伤
+    with patch.object(engine_module.random, "random", return_value=0.5):
+        dealt = martial0.take_damage(10.0, source=target0, damage_type="design_physical_test", game_state=state0)
+    assert abs(dealt - 10.0) < 1e-6, "未闪避时伤害不正确"
+    # 下一次普攻伤害 +50%（10 → 15），并消耗蓄力
+    hp_before = target0.hp
+    martial0.fire_basic_attack(target0, state0)
+    assert abs((hp_before - target0.hp) - 15.0) < 1e-6, "闪避蓄力没有使下一次普攻 +50%"
+    assert abs(martial0.design_crit_multiplier - 1.0) < 1e-6, "普攻后没有消耗蓄力"
+    assert ("martial_counter", 1) not in martial0.get_status_entries()
+
+    # 闪避同样对子弹生效
+    state1, martial1, target1 = make_duel(98011, 98012, target_pos=(200, 300))
+    bullet = Projectile(
+        pygame.Vector2(280, 300), pygame.Vector2(400, 0), target1, 20.0,
+        (255, 255, 255), source_kind="basic",
+    )
+    state1["projectiles"] = [bullet]
+    hp_before = martial1.hp
+    with patch.object(engine_module.random, "random", return_value=0.0):
+        for _ in range(10):
+            bullet.update(0.05, state1)
+    assert not bullet.alive, "测试用子弹未命中"
+    assert abs(martial1.hp - hp_before) < 1e-6, "闪避没有完全免疫子弹伤害"
+    assert abs(martial1.design_crit_multiplier - 1.5) < 1e-6
+
+    # 寸劲：400% 攻击力物理伤害（40）、击退 40、眩晕 0.4 秒；不消耗也不吃闪避蓄力
+    state2, martial2, target2 = make_duel(98021, 98022)
+    martial2.design_crit_multiplier = 1.5
+    martial2.mp = martial2.max_mp
+    hp_before = target2.hp
+    martial2.cast_skill(state2)
+    assert abs((hp_before - target2.hp) - 40.0) < 1e-6, "寸劲伤害不是 400% 攻击力"
+    assert abs(target2.pos.x - 360.0) < 1e-6, "寸劲没有将目标击退 40 距离"
+    assert abs(target2.stun_timer - 0.4) < 1e-6, "寸劲没有附加 0.4 秒眩晕"
+    assert abs(martial2.design_crit_multiplier - 1.5) < 1e-6, "寸劲错误消耗了闪避蓄力"
+    assert ("martial_counter", 1) in martial2.get_status_entries()
+    hp_before = target2.hp
+    martial2.fire_basic_attack(target2, state2)
+    assert abs((hp_before - target2.hp) - 15.0) < 1e-6, \
+        "寸劲后下一次普攻没有获得闪避蓄力 +50%"
+    assert abs(martial2.design_crit_multiplier - 1.0) < 1e-6
+    print("[martial] 武神重做 OK（HP 900 / 闪避15%蓄力 / 寸劲400% / 击退40 / 眩晕0.4）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -2900,5 +2994,6 @@ if __name__ == "__main__":
     check_executioner_rework()
     check_dreamweaver_rework()
     check_mechanist_rework()
+    check_martial_artist_rework()
     check_boss_portraits()
     print("ALL PASS")

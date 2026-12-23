@@ -535,6 +535,14 @@ DREAMWEAVER_SKILL_MP_COST = 60.0
 DREAMWEAVER_SLEEP_DURATION = 4.0
 DREAMWEAVER_SLEEP_WAKE_MULTIPLIER = 2.0
 DREAMWEAVER_SLEEP_COLOR = (156, 140, 220)
+# 67 武神【闪避本能 / 寸劲】
+MARTIAL_ARTIST_JOB_NAME = "DesignRole67_martial_artist"
+MARTIAL_DODGE_CHANCE = 0.15
+MARTIAL_COUNTER_DAMAGE_BONUS = 0.50
+MARTIAL_PUNCH_ATTACK_RATIO = 4.0
+MARTIAL_PUNCH_KNOCKBACK = 40.0
+MARTIAL_PUNCH_STUN = 0.4
+MARTIAL_COUNTER_COLOR = (244, 240, 214)
 PYRO_BREATH_DURATION = 5.0
 PYRO_BREATH_INTERVAL = 1.0
 PYRO_BREATH_DAMAGE = 20.0
@@ -4259,7 +4267,11 @@ TOKEN_DAMAGE_ROWS = {
     ],
     "blood_contract": [("自身代价", "最多消耗 50 点生命（不低于 1）"),
                        ("对敌伤害", "等于本次已消耗的生命值（真实伤害）")],
-    "one_inch_punch": [("寸拳伤害", "自身普攻伤害 × 4")],
+    "one_inch_punch": [
+        ("寸劲伤害", "{MARTIAL_PUNCH_ATTACK_RATIO:.0%} × 攻击力（物理伤害）"),
+        ("击退", "击退目标 {MARTIAL_PUNCH_KNOCKBACK:g} 距离；眩晕 {MARTIAL_PUNCH_STUN:g} 秒"),
+        ("闪避本能", "{MARTIAL_DODGE_CHANCE:.0%} 概率完全闪避任何攻击或子弹；成功后下一次普攻伤害 +50%"),
+    ],
     "abyss_eye": [("凝视射线伤害", "{ABYSS_RAY_BASE:g} + {ABYSS_RAY_PER_STACK:g} × 凝视层数"),
                   ("凝视层数上限", "{GAZE_MAX:g}")],
     # ---- 第八批（地面效果类）----
@@ -5150,6 +5162,7 @@ STATUS_ICON_DEFS = {
     "deep_freeze": ("snow", (178, 228, 255), "深度冰冻", "冻结直到失去深度冰冻；护盾耗尽时死亡；获得解冻时解除并回复 50% 生命"),
     "execute_buff": ("slash", (220, 72, 72), "斩杀", "造成的伤害 +25%（斩杀成功后 5 秒）"),
     "scrap_recycle": ("diamond", (190, 206, 224), "废料回收", "周围有角色阵亡时攻击力 +20%（可叠加）"),
+    "martial_counter": ("slash", (244, 240, 214), "蓄力反击", "闪避成功后，下一次普攻伤害 +50%"),
     "root": ("chain", (186, 148, 96), "定身", "无法移动，但仍可正常攻击与释放技能"),
     "silence": ("cross", (120, 150, 180), "沉默", "无法释放主动技能，普攻不受影响"),
     "disarm": ("slash", (200, 150, 160), "缴械", "无法进行普攻，技能不受影响"),

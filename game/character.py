@@ -7224,8 +7224,17 @@ class Character:
             return 0.0
         if source_character is not None and source_character.owner_id == self.owner_id:
             pass
-        elif self.job_name == "DesignRole67_martial_artist" and random.random() < 0.15:
-            self.design_crit_multiplier = max(1.0, self.design_crit_multiplier, 1.5)
+        elif self.job_name == MARTIAL_ARTIST_JOB_NAME and random.random() < MARTIAL_DODGE_CHANCE:
+            # 67 武神【闪避本能】：完全闪避，并蓄力使下一次普攻伤害 +50%
+            self.design_crit_multiplier = max(
+                1.0, self.design_crit_multiplier, 1.0 + MARTIAL_COUNTER_DAMAGE_BONUS
+            )
+            if game_state is not None:
+                spawn_damage_text(game_state, self, 0.0, text="闪", color=MARTIAL_COUNTER_COLOR)
+                spawn_attack_impact(
+                    game_state, self.pos, MARTIAL_COUNTER_COLOR,
+                    radius=14, thickness=2, burst_count=6,
+                )
             return 0.0
         elif self.job_name == "DesignRole75_astral_being" and random.random() < 0.5:
             self.heal(self.max_hp * 0.02)
@@ -11811,6 +11820,8 @@ class Character:
                 "scrap_recycle",
                 max(1, int(round(self.design_mechanist_attack_bonus / MECHANIST_RECYCLE_ATTACK_BONUS))),
             ))
+        if self.job_name == MARTIAL_ARTIST_JOB_NAME and self.design_crit_multiplier > 1.0:
+            entries.append(("martial_counter", 1))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:
