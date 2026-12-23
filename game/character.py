@@ -4392,11 +4392,11 @@ class Character:
         if self.design_qi_chengxin_active:
             return 0
         before = int(self.design_qi_sword_intent)
-        self.design_qi_sword_intent = min(QI_SWORD_INTENT_MAX, before + int(amount))
+        self.design_qi_sword_intent = before + int(amount)
         gained = self.design_qi_sword_intent - before
         if (
             gained > 0
-            and self.design_qi_sword_intent >= QI_SWORD_INTENT_MAX
+            and before < QI_CHENGXIN_THRESHOLD <= self.design_qi_sword_intent
             and game_state is not None
         ):
             spawn_damage_text(
@@ -4435,12 +4435,15 @@ class Character:
             on_hit=on_hit,
         )
 
-    def start_qi_chengxin(self, game_state=None):
+    def start_qi_chengxin(self, game_state=None, sword_count=None):
         """76 练气士【万剑归宗·澄心境】：消耗全部剑势进入 10 秒爆发。"""
         self.design_qi_sword_intent = 0
         self.design_qi_chengxin_active = True
         self.design_qi_chengxin_timer = QI_CHENGXIN_DURATION
-        self.design_qi_chengxin_swords = QI_CHENGXIN_BASE_SWORDS
+        if sword_count is None:
+            self.design_qi_chengxin_swords = QI_CHENGXIN_BASE_SWORDS
+        else:
+            self.design_qi_chengxin_swords = max(1, int(sword_count))
         self.design_qi_chengxin_tick = 0.0
         if game_state is not None:
             spawn_damage_text(

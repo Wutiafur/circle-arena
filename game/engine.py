@@ -7028,11 +7028,17 @@ def cast_design_skill(caster, game_state, token=None):
             radius=18, thickness=2, burst_count=8,
         )
     elif token == "flying_swords":
-        # 76 练气士【万剑归宗】：剑势未满 6 点为常态，满 6 点自动强化【澄心境】
+        # 76 练气士【万剑归宗】：剑势无上限；< 10 点常态，≥ 10 点自动强化【澄心境】
         if caster.design_qi_chengxin_active:
             return False
-        if caster.design_qi_sword_intent >= QI_SWORD_INTENT_MAX:
-            caster.start_qi_chengxin(game_state)
+        if caster.design_qi_sword_intent >= QI_CHENGXIN_THRESHOLD:
+            over_threshold = max(
+                0, int(caster.design_qi_sword_intent) - QI_CHENGXIN_THRESHOLD
+            )
+            caster.start_qi_chengxin(
+                game_state,
+                sword_count=QI_CHENGXIN_BASE_SWORDS + over_threshold,
+            )
         else:
             weapon_points = (
                 game_state.get("weapon_orbs", [])
