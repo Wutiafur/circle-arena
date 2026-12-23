@@ -536,6 +536,13 @@ class Character:
         self.design_element_mode = None
         self.design_element_ice_shield_timer = 0.0
         self.design_sentinel_lock = False
+        self.design_sentinel_block_charges = 0
+        self.design_sentinel_block_timer = 0.0
+        self.design_sentinel_guard_shield_max = 0.0
+        self.design_sentinel_guard_shield_timer = 0.0
+        self.design_sentinel_guard_shield_ticks = 0
+        self.design_fortify_stack_timers = []
+        self.design_fortify_shield_entries = []
         self.design_can_gain_mp = True
         self.design_recent_attack_target = None
         self.design_recent_damage_taken = 0.0
@@ -947,6 +954,9 @@ class Character:
             self.init_twin_mirror_state()
         if self.is_elementalist() and self.design_element_mode is None:
             self.design_element_mode = random.choice(ELEMENTALIST_MODE_IDS)
+        if self.is_sentinel():
+            self.design_sentinel_block_charges = SENTINEL_BLOCK_CHARGES
+            self.design_sentinel_block_timer = SENTINEL_BLOCK_INTERVAL
         self.update_rect()
 
     def update_rect(self):
@@ -2748,6 +2758,128 @@ class Character:
                     game_state, self.pos, ELEMENTALIST_ICE_COLOR,
                     radius=14, thickness=2, burst_count=6,
                 )
+
+    def is_sentinel(self):
+        return self.job_name == SENTINEL_JOB_NAME
+
+    def is_ranged_basic_attack_source(self, source_character, damage_type):
+        """判断一次伤害是否来自敌方角色的远程普攻。"""
+        if source_character is None or source_character is self:
+            return False
+        if getattr(source_character, "owner_id", None) == self.owner_id:
+            return False
+        damage_text = str(damage_type)
+        if not (damage_text == "basic" or damage_text.endswith("_basic")):
+            return False
+        getter = getattr(source_character, "get_current_basic_attack_type", None)
+        try:
+            attack_type = getter() if callable(getter) else getattr(source_character, "attack_type", None)
+        except Exception:
+            return False
+        return attack_type == "ranged"
+
+    def grant_fortify_stack(self, layers=1):
+        """53 哨兵：给予 1 层【巩固】，每层独立持续 5 秒。"""
+        for _ in range(max(0, int(layers))):
+            self.design_fortify_stack_timers.append(float(SENTINEL_FORTIFY_DURATION))
+
+    def trigger_fortify_on_damage(self, game_state=None):
+        """【巩固】：受到伤害时消耗 1 层，并获得 10 秒的 1% 最大生命值护盾。"""
+        if not self.design_fortify_stack_timers:
+            return False
+        self.design_fortify_stack_timers.pop(0)
+        shield_amount = self.max_hp * SENTINEL_FORTIFY_SHIELD_HP_RATIO
+        if shield_amount > 0:
+            self.add_true_shield(shield_amount)
+            self.design_fortify_shield_entries.append(
+                [float(SENTINEL_FORTIFY_SHIELD_DURATION), shield_amount]
+            )
+            if game_state is not None:
+                spawn_attack_impact(
+                    game_state, self.pos, SENTINEL_FORTIFY_COLOR,
+                    radius=12, thickness=2, burst_count=6,
+                )
+        return True
+
+    def use_sentinel_guard(self, game_state):
+        """53 哨兵【守护之力】：获得护盾并给予最近友方 1 层巩固。"""
+        if not self.is_sentinel() or game_state is None or not self.alive:
+            return False
+        shield_grant = SENTINEL_GUARD_SHIELD_BASE + self.max_hp * SENTINEL_GUARD_SHIELD_HP_RATIO
+        self.add_true_shield(shield_grant)
+        self.design_sentinel_guard_shield_max = shield_grant
+        self.design_sentinel_guard_shield_timer = SENTINEL_GUARD_SHIELD_DECAY_INTERVAL
+        self.design_sentinel_guard_shield_ticks = SENTINEL_GUARD_SHIELD_DECAY_TICKS
+
+        nearest_ally = None
+        nearest_distance = None
+        for unit in game_state.get("characters", []):
+            if not getattr(unit, "alive", False) or unit is self:
+                continue
+            if getattr(unit, "owner_id", None) != self.owner_id:
+                continue
+            distance = (unit.pos - self.pos).length_squared()
+            if nearest_distance is None or distance < nearest_distance:
+                nearest_distance = distance
+                nearest_ally = unit
+        if nearest_ally is not None:
+            nearest_ally.grant_fortify_stack(1)
+            game_state["beam_events"].append(BeamEvent(self.pos, nearest_ally.pos, SENTINEL_GUARD_COLOR))
+            spawn_attack_impact(
+                game_state, nearest_ally.pos, SENTINEL_FORTIFY_COLOR,
+                radius=12, thickness=2, burst_count=6,
+            )
+        spawn_attack_impact(
+            game_state, self.pos, SENTINEL_GUARD_COLOR,
+            radius=24, thickness=3, burst_count=12,
+        )
+        return True
+
+    def update_sentinel_status(self, dt, game_state=None):
+        """【巩固】对任意角色生效；哨兵自身处理格挡与护盾衰减。"""
+        # 【巩固】独立层计时（每层 5 秒）
+        if self.design_fortify_stack_timers:
+            remaining_stacks = []
+            for timer in self.design_fortify_stack_timers:
+                timer -= dt
+                if timer > 0:
+                    remaining_stacks.append(timer)
+            self.design_fortify_stack_timers = remaining_stacks
+        # 【巩固】产生的临时护盾（持续 10 秒）
+        if self.design_fortify_shield_entries:
+            remaining_entries = []
+            for entry in self.design_fortify_shield_entries:
+                entry[0] -= dt
+                if entry[0] > 0:
+                    remaining_entries.append(entry)
+                else:
+                    removed = min(max(0.0, self.true_shield), entry[1])
+                    if removed > 0:
+                        self.true_shield = max(0.0, self.true_shield - removed)
+            self.design_fortify_shield_entries = remaining_entries
+        if not self.is_sentinel():
+            return
+        # 防御支架：每 5 秒刷新 2 次格挡
+        self.design_sentinel_block_timer -= dt
+        while self.design_sentinel_block_timer <= 0.0:
+            self.design_sentinel_block_timer += SENTINEL_BLOCK_INTERVAL
+            self.design_sentinel_block_charges = SENTINEL_BLOCK_CHARGES
+        # 守护之力护盾：每 2 秒失去 10% 最大护盾
+        if self.design_sentinel_guard_shield_ticks > 0:
+            self.design_sentinel_guard_shield_timer -= dt
+            while (
+                self.design_sentinel_guard_shield_timer <= 0.0
+                and self.design_sentinel_guard_shield_ticks > 0
+            ):
+                self.design_sentinel_guard_shield_timer += SENTINEL_GUARD_SHIELD_DECAY_INTERVAL
+                self.design_sentinel_guard_shield_ticks -= 1
+                decay = self.design_sentinel_guard_shield_max * SENTINEL_GUARD_SHIELD_DECAY_RATIO
+                removed = min(max(0.0, self.true_shield), decay)
+                if removed > 0:
+                    self.true_shield = max(0.0, self.true_shield - removed)
+            if self.design_sentinel_guard_shield_ticks <= 0:
+                self.design_sentinel_guard_shield_timer = 0.0
+                self.design_sentinel_guard_shield_max = 0.0
 
     def begin_riftblade(self, game_state, candidates=None):
         """145 断界剑豪【十方断界】：排定瞬斩名单（优先刃痕层数最多者，其次最近）。"""
@@ -6228,6 +6360,8 @@ class Character:
         self.mp = clamp(self.mp + amount, 0.0, self.max_mp)
 
     def apply_slow(self, amount, duration):
+        if self.is_sentinel():
+            return
         if self.job_name == "DesignRole64_dreamweaver":
             return
         if self.design_tide_link_active:
@@ -6637,6 +6771,21 @@ class Character:
                     damage_type="design_spell_elementalist_shock",
                     game_state=game_state,
                 )
+        # 53 哨兵【防御支架】：每 5 秒抵挡 2 次远程普攻（放在护盾与减伤结算前）
+        if (
+            damage > 0
+            and self.is_sentinel()
+            and self.design_sentinel_block_charges > 0
+            and self.is_ranged_basic_attack_source(source_character, damage_type)
+        ):
+            self.design_sentinel_block_charges -= 1
+            if game_state is not None:
+                spawn_damage_text(game_state, self, 0.0, text="格挡", color=SENTINEL_GUARD_COLOR)
+                spawn_attack_impact(
+                    game_state, self.pos, SENTINEL_GUARD_COLOR,
+                    radius=14, thickness=2, burst_count=6,
+                )
+            return 0.0
         if self.bloodwraith_shield_hp > 0:
             absorbed = min(self.bloodwraith_shield_hp, damage)
             self.bloodwraith_shield_hp -= absorbed
@@ -7028,6 +7177,9 @@ class Character:
                     self.design_corrupted_blood = 0.0
         else:
             self.hp -= damage
+        # 53 哨兵【巩固】：每受到一次实际伤害消耗 1 层，并获得 10 秒的 1% 最大生命值护盾
+        if damage > 0 and self.design_fortify_stack_timers:
+            self.trigger_fortify_on_damage(game_state)
         # 圣骑士【神圣治愈】：强化普攻命中 → 20 半径范围伤害 + 50% 伤害转护盾
         if (source is not None and getattr(source, "job_name", None) == "Paladin"
                 and getattr(source, "paladin_empower_attacks", 0) > 0 and not getattr(self, "is_decoy", False)):
@@ -7525,9 +7677,9 @@ class Character:
             modifier *= 1.0 + self.bomber_fuse_stacks * 0.03
         if self.is_vampire():
             modifier *= 1.0 + self.get_vampire_blood_stacks() * 0.03
-        if self.slow_timer > 0:
+        if self.slow_timer > 0 and not self.is_sentinel():
             modifier *= max(0.15, 1.0 - self.slow_factor)
-        if self.hex_curse_timer > 0:
+        if self.hex_curse_timer > 0 and not self.is_sentinel():
             modifier *= 0.5
         if self.berserker_spin_timer > 0:
             modifier *= 1.35
@@ -7564,13 +7716,16 @@ class Character:
             modifier *= 1.0 + TWINSHADE_SHADOW_MOVE_BONUS
         if self.design_ranger_speed_timer > 0:
             modifier *= 1.0 + RANGER_DASH_SPEED_BONUS
-        if self.gravekeeper_rot_stacks > 0:
+        if self.gravekeeper_rot_stacks > 0 and not self.is_sentinel():
             modifier *= 1.0 - GRAVEKEEPER_ROT_SLOW_PER_STACK * min(GRAVEKEEPER_ROT_MAX, self.gravekeeper_rot_stacks)
-        if self.design_dread > 0:
+        if self.design_dread > 0 and not self.is_sentinel():
             modifier *= 1.0 - GHOST_DREAD_SLOW_PER_STACK * min(GHOST_DREAD_MAX, self.design_dread)
         if self.design_spell_haste_timer > 0:
             modifier *= 1.0 + FLAME_DANCER_HASTE_BONUS
-        modifier *= max(0.6, 1.0 + self.design_bonus_speed)
+        speed_bonus = self.design_bonus_speed
+        if self.is_sentinel():
+            speed_bonus = max(0.0, speed_bonus)
+        modifier *= max(0.6, 1.0 + speed_bonus)
         if self.faction_bonus.get("move_speed", 0.0) > 0:
             modifier *= 1.0 + self.faction_bonus["move_speed"]
         if self.soul_fire_luck_timer > 0:
@@ -9769,6 +9924,7 @@ class Character:
         self.update_rites(dt, game_state)
         self.update_star_mark(dt, game_state)
         self.update_elementalist(dt, game_state)
+        self.update_sentinel_status(dt, game_state)
         self.update_rift_mark(dt, game_state)
         self.update_riftblade(dt, game_state)
         self.update_oath(dt, game_state)
@@ -11012,6 +11168,9 @@ class Character:
         flesh = int(getattr(self, "design_flesh_stacks", 0))
         if flesh > 0:
             entries.append(("flesh", flesh))
+        fortify = len(getattr(self, "design_fortify_stack_timers", []))
+        if fortify > 0:
+            entries.append(("fortify", fortify))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:

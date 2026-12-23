@@ -5532,6 +5532,8 @@ def cast_design_skill(caster, game_state, token=None):
             cast_design_skill(caster, game_state, copied)
     elif token == "grave_swamp":
         caster.use_gravekeeper_skill(game_state)
+    elif token == "guardian_force":
+        caster.use_sentinel_guard(game_state)
     elif token == "eagle_eye":
         caster.design_sentinel_lock = True
     elif token == "joker_box":

@@ -1459,6 +1459,20 @@ GRAVEKEEPER_MARKER_COLOR = (92, 92, 96)
 GRAVEKEEPER_MARKER_EDGE_COLOR = (48, 48, 52)
 GRAVEKEEPER_WRAITH_COLOR = (228, 232, 238)
 GRAVEKEEPER_WRAITH_TRAIL_COLOR = (166, 132, 224)
+# 53 哨兵【防御支架 / 守护之力】
+SENTINEL_JOB_NAME = "DesignRole53_sentinel"
+SENTINEL_BLOCK_INTERVAL = 5.0
+SENTINEL_BLOCK_CHARGES = 2
+SENTINEL_GUARD_SHIELD_BASE = 500.0
+SENTINEL_GUARD_SHIELD_HP_RATIO = 0.20
+SENTINEL_GUARD_SHIELD_DECAY_INTERVAL = 2.0
+SENTINEL_GUARD_SHIELD_DECAY_RATIO = 0.10
+SENTINEL_GUARD_SHIELD_DECAY_TICKS = 10
+SENTINEL_FORTIFY_DURATION = 5.0
+SENTINEL_FORTIFY_SHIELD_DURATION = 10.0
+SENTINEL_FORTIFY_SHIELD_HP_RATIO = 0.01
+SENTINEL_GUARD_COLOR = (136, 206, 255)
+SENTINEL_FORTIFY_COLOR = (168, 222, 255)
 HELLBRINGER_TRAIL_DURATION = 2.0
 HELLBRINGER_TRAIL_DAMAGE = 5.0
 HELLBRINGER_TRAIL_COLOR = (255, 118, 118)
@@ -4084,6 +4098,12 @@ TOKEN_DAMAGE_ROWS = {
         ("墓碑", "自身 300 距离内角色死亡时生成；自身 200 距离内每块使受到法术伤害 -2%"),
         ("怨魂", "领域结束或再次施放时按消耗的阴土层数生成，追击最近敌人"),
     ],
+    "guardian_force": [
+        ("守护护盾", "500 + 20% 最大生命值；每 2 秒失去 10% 最大护盾"),
+        ("巩固", "最近友方 1 层；每层持续 5 秒"),
+        ("巩固护盾", "每受到一次伤害消耗 1 层，获得 10 秒的 1% 最大生命值护盾"),
+        ("防御支架", "免疫减速；物理减伤 +50%；法术减伤 -40%；每 5 秒抵挡 2 次远程普攻"),
+    ],
     "black_hole": [("黑洞持续伤害", "每跳 15")],
     "aurora_wall": [("极光墙伤害", "60")],
     # ---- 第九批（apply_aoe_damage 范围伤害）----
@@ -4935,6 +4955,7 @@ STATUS_ICON_DEFS = {
     "coffin": ("hex", (168, 216, 255), "冰棺", "冻结期间无法被治疗，且受到的法术伤害 +40%"),
     "imbalance": ("crack", (212, 132, 84), "失衡", "移速 -15%"),
     "flesh": ("diamond", (214, 78, 92), "血肉", "普攻命中时触发狂热者的追加法术伤害与回复，并消耗 1 层"),
+    "fortify": ("hex", (150, 214, 255), "巩固", "每层持续 5 秒；受到伤害时消耗 1 层并获得 10 秒的 1% 最大生命值护盾"),
     "warwound": ("bar", (206, 178, 96), "战伤", "圣拳战医的强化资源，数值为当前累积层数"),
     "shells": ("bar", (150, 166, 190), "弹匣", "破片枪手剩余霰弹数，打空后进入装填"),
     "ammo": ("bar", (214, 178, 92), "支援弹", "弹药中继师剩余支援弹数量"),
@@ -5143,6 +5164,7 @@ POKEDEX_CATEGORY_TANK = [
     "Knight", "Behemoth", "Mech Armor", "Smasher", "Shield Guard", "Gladiator", "Dark Knight",
     "DesignRole47_role", "DesignRole52_gravekeeper", "DesignRole60_golem", "DesignRole69_ironclad",
     "DesignRole87_frost_giant", "DesignRole92_soul_arbiter", "DesignRole96_sea_sage",
+    "DesignRole53_sentinel",
     "DesignRole100_xuanwu", "DesignRole102_azure_dragon", "DesignRole124_loyalguard",
     "DesignRole131_bastion", "DesignRole136_blood_colossus", "DesignRole137_iron_vow",
     "DesignRole146_oathwarden", "DesignRole152_rampart_breaker", "DesignRole160_leywarden",

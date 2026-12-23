@@ -1019,7 +1019,7 @@ def check_elementalist_rework():
                    "40+30%攻击力", "30+50%攻击力"):
         assert phrase in description, "元素切换描述缺少: %s" % phrase
     rows = game.get_skill_damage_rows(job)
-    rows_text = " ".join(value for _, value in rows)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
     assert "105%" in rows_text and "80%" in rows_text and "125%" in rows_text, \
         "元素切换技能伤害展示未同步三形态倍率"
 
@@ -1317,6 +1317,143 @@ def check_gravekeeper_rework():
     print("[gravekeeper] 守墓人重做 OK（HP 2000 / 安息领域 / 强化普攻 / 墓碑 / 怨魂）")
 
 
+def check_sentinel_rework():
+    """哨兵：防御支架、守护之力护盾衰减、巩固与远程普攻格挡。"""
+    from game.character import Character
+    from game.engine import cast_design_skill
+    import game.data as data_module
+
+    job = "DesignRole53_sentinel"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "哨兵"
+    assert data.get("category") == "坦克", "哨兵定位不是坦克"
+    assert data.get("display_attack_type") == "近战", "哨兵攻击类型不是近战"
+    assert data.get("display_attack_tag") == "近物", "哨兵伤害类型不是近物"
+    assert abs(data["max_hp"] - 1700.0) < 1e-6, "哨兵生命不是 1700"
+    assert abs(data["attack_damage"] - 60.0) < 1e-6, "哨兵攻击不是 60"
+    assert abs(data["attack_interval"] - 5.0) < 1e-6, "哨兵攻速不是 5s/次"
+    assert abs(data["move_speed"] - 90.0) < 1e-6, "哨兵移速不是 90"
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6, "哨兵攻击距离不是近战"
+    assert abs(config.get("physical_resistance", 0.0) - 0.5) < 1e-6, \
+        "哨兵物理减伤不是 50%"
+    assert abs(config.get("spell_resistance", 0.0) - 1.4) < 1e-6, \
+        "哨兵法术减伤不是 -40%"
+    description = data.get("display_skill_description", "")
+    for phrase in ("免疫减速", "物理减伤+50%", "法术减伤-40%", "每5秒抵挡2次远程普攻",
+                   "500+20%最大生命值", "每2秒失去10%最大护盾",
+                   "最近友方1层【巩固】", "持续5秒", "持续10秒", "1%最大生命值"):
+        assert phrase in description, "哨兵技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    assert "500" in rows_text and "20%" in rows_text and "巩固" in rows_text, \
+        "哨兵技能伤害展示未同步"
+    assert "fortify" in data_module.STATUS_ICON_DEFS, "缺少巩固状态图标"
+
+    state = game.create_game_state(2, True)
+    sentinel = Character(job, 99551, (300, 300), owner_id=1)
+    near_ally = Character("Knight", 99552, (350, 300), owner_id=1)
+    far_ally = Character("Mage", 99553, (650, 300), owner_id=1)
+    enemy = Character("Sniper", 99554, (700, 500), owner_id=2)
+    for character in (sentinel, near_ally, far_ally, enemy):
+        character.spawn_fx_timer = 0.0
+    state["characters"] = [sentinel, near_ally, far_ally, enemy]
+    state["elapsed_time"] = 10.0
+
+    cast_design_skill(sentinel, state, "guardian_force")
+    expected_shield = 500.0 + sentinel.max_hp * 0.20
+    assert abs(sentinel.true_shield - expected_shield) < 1e-6, \
+        "守护之力护盾不是 500 + 20% 最大生命值"
+    assert abs(sentinel.design_sentinel_guard_shield_max - expected_shield) < 1e-6
+    assert sentinel.design_sentinel_guard_shield_ticks == 10
+    assert len(near_ally.design_fortify_stack_timers) == 1, \
+        "守护之力没有给予最近友方 1 层巩固"
+    assert not far_ally.design_fortify_stack_timers, "巩固给予了较远友方"
+    assert ("fortify", 1) in near_ally.get_status_entries(), "巩固没有进入状态行"
+
+    # 每 2 秒失去 10% 最大护盾，10 次后护盾归零
+    sentinel.update_sentinel_status(2.0, state)
+    assert abs(sentinel.true_shield - expected_shield * 0.9) < 1e-6, \
+        "守护之力护盾没有每 2 秒失去 10% 最大护盾"
+    sentinel.update_sentinel_status(18.0, state)
+    assert abs(sentinel.true_shield) < 1e-6, "守护之力护盾衰减 20 秒后没有归零"
+    assert sentinel.design_sentinel_guard_shield_ticks == 0
+
+    # 巩固：持续 5 秒
+    near_ally.grant_fortify_stack(2)
+    near_ally.update_sentinel_status(4.9, state)
+    assert len(near_ally.design_fortify_stack_timers) == 3, "巩固不应在 5 秒前消失"
+    near_ally.update_sentinel_status(0.2, state)
+    assert len(near_ally.design_fortify_stack_timers) == 0, "巩固没有在 5 秒后消失"
+
+    # 巩固：受到伤害消耗 1 层，获得 10 秒的 1% 最大生命值护盾
+    near_ally.grant_fortify_stack(1)
+    near_ally.physical_resistance = 1.0
+    near_ally.spell_resistance = 1.0
+    near_ally.hp = near_ally.max_hp
+    near_ally.true_shield = 0.0
+    hp_before = near_ally.hp
+    near_ally.take_damage(100.0, source=enemy, damage_type="design_physical_test", game_state=state)
+    assert near_ally.hp < hp_before
+    assert not near_ally.design_fortify_stack_timers, "受到伤害没有消耗 1 层巩固"
+    expected_fortify_shield = near_ally.max_hp * 0.01
+    assert abs(near_ally.true_shield - expected_fortify_shield) < 1e-6, \
+        "巩固没有给予 1% 最大生命值护盾"
+    near_ally.update_sentinel_status(9.9, state)
+    assert abs(near_ally.true_shield - expected_fortify_shield) < 1e-6
+    near_ally.update_sentinel_status(0.2, state)
+    assert abs(near_ally.true_shield) < 1e-6, "巩固护盾没有在 10 秒后消失"
+
+    # 防御支架：每 5 秒抵挡 2 次远程普攻；近战普攻与技能不抵挡
+    state2 = game.create_game_state(2, True)
+    tank = Character(job, 99561, (300, 300), owner_id=1)
+    enemy_ranged = Character("Sniper", 99562, (600, 400), owner_id=2)
+    enemy_melee = Character("Knight", 99563, (330, 300), owner_id=2)
+    for character in (tank, enemy_ranged, enemy_melee):
+        character.spawn_fx_timer = 0.0
+    state2["characters"] = [tank, enemy_ranged, enemy_melee]
+    state2["elapsed_time"] = 10.0
+    assert tank.design_sentinel_block_charges == 2
+    hp_before = tank.hp
+    tank.take_damage(100.0, source=enemy_ranged, damage_type="basic", game_state=state2)
+    tank.take_damage(100.0, source=enemy_ranged, damage_type="design_physical_basic", game_state=state2)
+    assert abs(tank.hp - hp_before) < 1e-6, "前 2 次远程普攻没有被抵挡"
+    assert tank.design_sentinel_block_charges == 0
+    tank.take_damage(100.0, source=enemy_ranged, damage_type="basic", game_state=state2)
+    assert tank.hp < hp_before, "第 3 次远程普攻不应继续抵挡"
+    assert tank.design_sentinel_block_charges == 0
+    tank.update_sentinel_status(5.0, state2)
+    assert tank.design_sentinel_block_charges == 2, "5 秒后没有刷新 2 次格挡"
+    hp_before = tank.hp
+    tank.take_damage(100.0, source=enemy_ranged, damage_type="design_physical_test", game_state=state2)
+    assert tank.hp < hp_before, "远程技能伤害被误当作远程普攻抵挡"
+    assert tank.design_sentinel_block_charges == 2
+    hp_before = tank.hp
+    tank.take_damage(100.0, source=enemy_melee, damage_type="basic_melee", game_state=state2)
+    assert tank.hp < hp_before, "近战普攻被误抵挡"
+    assert tank.design_sentinel_block_charges == 2
+
+    # 被动双抗：物理 100 → 50，法术 100 → 140
+    tank.true_shield = 0.0
+    tank.hp = tank.max_hp
+    hp_before = tank.hp
+    tank.take_damage(100.0, damage_type="design_physical_test", game_state=state2)
+    assert abs((hp_before - tank.hp) - 50.0) < 1e-6, "物理减伤不是 50%"
+    tank.true_shield = 0.0
+    tank.hp = tank.max_hp
+    hp_before = tank.hp
+    tank.take_damage(100.0, damage_type="design_spell_test", game_state=state2)
+    assert abs((hp_before - tank.hp) - 140.0) < 1e-6, "法术减伤不是 -40%"
+
+    # 免疫减速
+    tank.apply_slow(0.5, 2.0)
+    assert tank.slow_timer == 0.0 and tank.slow_factor == 0.0, "哨兵没有免疫减速"
+    tank.slow_timer = 2.0
+    tank.slow_factor = 0.5
+    assert abs(tank.get_speed_modifier() - 1.0) < 1e-6, "已有减速仍影响哨兵移速"
+    print("[sentinel] 哨兵重做 OK（HP 1700 / 守护之力 / 巩固 / 远程普攻格挡）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -1373,5 +1510,6 @@ if __name__ == "__main__":
     check_cultist_rework()
     check_elementalist_rework()
     check_gravekeeper_rework()
+    check_sentinel_rework()
     check_boss_portraits()
     print("ALL PASS")
