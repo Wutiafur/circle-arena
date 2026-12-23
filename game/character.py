@@ -870,6 +870,8 @@ class Character:
         self.design_dread_timer = 0.0
         self.design_fear_timer = 0.0
         self.design_fear_source_id = None
+        self.design_fear_source_pos = None
+        self.design_fear_speed_mult = 1.0
         # 105 炎舞姬
         self.design_ember = 0
         self.design_ember_timer = 0.0
@@ -1231,9 +1233,14 @@ class Character:
         self.design_dread = min(GHOST_DREAD_MAX, self.design_dread + max(0, int(stacks)))
         self.design_dread_timer = GHOST_DREAD_DURATION
 
-    def apply_fear(self, duration, source_id):
+    def apply_fear(self, duration, source_id, source_pos=None, speed_mult=1.0):
         self.design_fear_timer = max(self.design_fear_timer, duration)
         self.design_fear_source_id = source_id
+        if source_pos is not None:
+            self.design_fear_source_pos = pygame.Vector2(source_pos)
+        else:
+            self.design_fear_source_pos = None
+        self.design_fear_speed_mult = max(0.1, float(speed_mult))
 
     def apply_ember(self, stacks=1):
         self.design_ember = min(FLAME_EMBER_MAX, self.design_ember + max(0, int(stacks)))
@@ -2880,6 +2887,47 @@ class Character:
             if self.design_sentinel_guard_shield_ticks <= 0:
                 self.design_sentinel_guard_shield_timer = 0.0
                 self.design_sentinel_guard_shield_max = 0.0
+
+    def use_joker_box(self, game_state):
+        """54 小丑【惊吓魔盒】：向面前 20 距离抛出白色小正方体魔盒。"""
+        if self.job_name != JESTER_JOB_NAME or not self.alive or game_state is None:
+            return False
+        nearest_enemy = None
+        nearest_distance = None
+        for unit in game_state.get("characters", []):
+            if not getattr(unit, "alive", False) or unit is self:
+                continue
+            if getattr(unit, "owner_id", None) == self.owner_id:
+                continue
+            distance = (unit.pos - self.pos).length_squared()
+            if nearest_distance is None or distance < nearest_distance:
+                nearest_distance = distance
+                nearest_enemy = unit
+        if nearest_enemy is not None:
+            direction = nearest_enemy.pos - self.pos
+        elif self.recent_move_dir.length_squared() > 0.0001:
+            direction = pygame.Vector2(self.recent_move_dir)
+        else:
+            direction = pygame.Vector2(1.0, 0.0)
+        if direction.length_squared() <= 1e-9:
+            direction = pygame.Vector2(1.0, 0.0)
+        direction = direction.normalize()
+        box_pos = self.pos + direction * JOKER_BOX_THROW_DISTANCE
+        add_design_effect(
+            game_state,
+            DesignEffect(
+                "joker_box",
+                self,
+                box_pos,
+                radius=10.0,
+                lifetime=JOKER_BOX_OPEN_DELAY,
+            ),
+        )
+        spawn_attack_impact(
+            game_state, box_pos, JOKER_BOX_COLOR,
+            radius=6, thickness=1, burst_count=4,
+        )
+        return True
 
     def begin_riftblade(self, game_state, candidates=None):
         """145 断界剑豪【十方断界】：排定瞬斩名单（优先刃痕层数最多者，其次最近）。"""
@@ -6288,6 +6336,9 @@ class Character:
             return 0.0
         if not self.alive or amount <= 0:
             return
+        # 恐惧期间无法回复 MP（普攻回能、被动充能与技能回蓝均被阻止）
+        if self.design_fear_timer > 0:
+            return
         if self.design_banished:
             return
         # 157 弹药中继师：装填期不获得任何 MP
@@ -7681,6 +7732,8 @@ class Character:
             modifier *= max(0.15, 1.0 - self.slow_factor)
         if self.hex_curse_timer > 0 and not self.is_sentinel():
             modifier *= 0.5
+        if self.design_fear_timer > 0:
+            modifier *= max(0.1, float(getattr(self, "design_fear_speed_mult", 1.0)))
         if self.berserker_spin_timer > 0:
             modifier *= 1.35
         if self.paladin_buff_timer > 0:
@@ -7918,6 +7971,8 @@ class Character:
             self.mech_burst_target = None
 
     def fire_basic_attack(self, target, game_state):
+        if self.design_fear_timer > 0:
+            return
         self.attack_anim_timer = ATTACK_ANIM_DURATION
         if self.job_name == "Mech Armor":
             self.fire_mech_burst(target, game_state)
@@ -8098,6 +8153,8 @@ class Character:
         return healed
 
     def fire_melee_attack(self, target, game_state):
+        if self.design_fear_timer > 0:
+            return
         # 双生剑鬼：多段连击（剑士相 2 段 ×75%，剑鬼相 3 段 ×70%，20% 追加目标）
         if self.job_name == TWIN_SWORD_WRAITH_JOB_NAME:
             if getattr(self, "twin_reviving", False):
@@ -8227,6 +8284,8 @@ class Character:
         self.on_attack_committed()
 
     def fire_ranged_basic_attack(self, target, game_state):
+        if self.design_fear_timer > 0:
+            return
         targets = self.get_ranged_attack_targets(target, game_state)
         if self.succubus_barrage_timer > 0:
             direction = target.pos - self.pos
@@ -9312,6 +9371,8 @@ class Character:
             self.design_fear_timer = max(0.0, self.design_fear_timer - dt)
             if self.design_fear_timer == 0:
                 self.design_fear_source_id = None
+                self.design_fear_source_pos = None
+                self.design_fear_speed_mult = 1.0
         if self.design_spell_haste_timer > 0:
             self.design_spell_haste_timer = max(0.0, self.design_spell_haste_timer - dt)
         if self.design_wolf_cd_timer > 0:
@@ -10159,22 +10220,28 @@ class Character:
             hold_position = True
             apply_chase_noise = False
 
-        if self.design_fear_timer > 0 and self.design_fear_source_id is not None and game_state is not None:
-            fear_source = next((c for c in game_state["characters"] if c.owner_id == self.design_fear_source_id and c.alive), None)
-            if fear_source is not None:
-                away = self.pos - fear_source.pos
+        if self.design_fear_timer > 0 and game_state is not None:
+            fear_origin = None
+            if getattr(self, "design_fear_source_pos", None) is not None:
+                fear_origin = pygame.Vector2(self.design_fear_source_pos)
+            elif self.design_fear_source_id is not None:
+                fear_source = next(
+                    (c for c in game_state["characters"]
+                     if c.owner_id == self.design_fear_source_id and c.alive),
+                    None,
+                )
+                if fear_source is not None:
+                    fear_origin = fear_source.pos
+            if fear_origin is not None:
+                away = self.pos - fear_origin
                 if away.length_squared() > 0:
                     desired = away.normalize()
-                    hold_position = False
-                    apply_chase_noise = True
                 else:
                     desired = random_unit_vector()
-                    hold_position = False
-                    apply_chase_noise = True
             else:
                 desired = random_unit_vector()
-                hold_position = False
-                apply_chase_noise = True
+            hold_position = False
+            apply_chase_noise = True
 
         if apply_chase_noise and desired.length_squared() > 0:
             desired = self.apply_chase_noise(desired.normalize(), dt)

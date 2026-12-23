@@ -1473,6 +1473,27 @@ SENTINEL_FORTIFY_SHIELD_DURATION = 10.0
 SENTINEL_FORTIFY_SHIELD_HP_RATIO = 0.01
 SENTINEL_GUARD_COLOR = (136, 206, 255)
 SENTINEL_FORTIFY_COLOR = (168, 222, 255)
+# 54 小丑【惊吓魔盒】
+JESTER_JOB_NAME = "DesignRole54_jester"
+JOKER_BOX_MP_COST = 60.0
+JOKER_ATTACK_MP_GAIN = 5.0
+JOKER_BOX_THROW_DISTANCE = 20.0
+JOKER_BOX_OPEN_DELAY = 3.0
+JOKER_BOX_OPEN_CHANCE = 0.5
+JOKER_DAGGER_COUNT = 3
+JOKER_DAGGER_ATTACK_RATIO = 0.30
+JOKER_DAGGER_STUN_DURATION = 1.0
+JOKER_DAGGER_SPEED = 540.0
+JOKER_DAGGER_MAX_RANGE = 1200.0
+JOKER_FEAR_RADIUS = 100.0
+JOKER_FEAR_DURATION = 3.0
+JOKER_FEAR_MOVE_SPEED_MULT = 0.5
+JOKER_BOX_COLOR = (250, 249, 244)
+JOKER_BOX_SIDE_COLOR = (220, 221, 228)
+JOKER_BOX_EDGE_COLOR = (82, 88, 108)
+JOKER_BOX_ACCENT_COLOR = (214, 78, 98)
+JOKER_DAGGER_COLOR = (238, 234, 222)
+JOKER_FEAR_COLOR = (188, 160, 236)
 HELLBRINGER_TRAIL_DURATION = 2.0
 HELLBRINGER_TRAIL_DAMAGE = 5.0
 HELLBRINGER_TRAIL_COLOR = (255, 118, 118)
@@ -4104,6 +4125,11 @@ TOKEN_DAMAGE_ROWS = {
         ("巩固护盾", "每受到一次伤害消耗 1 层，获得 10 秒的 1% 最大生命值护盾"),
         ("防御支架", "免疫减速；物理减伤 +50%；法术减伤 -40%；每 5 秒抵挡 2 次远程普攻"),
     ],
+    "joker_box": [
+        ("惊吓魔盒", "60 MP；向面前 20 距离抛出白色小正方体，3 秒后打开"),
+        ("飞刀", "50%：向最近敌人射出 3 发，每发 30% 攻击力物理伤害并击晕 1 秒"),
+        ("恐惧", "50%：盒 100 范围内敌人恐惧 3 秒，缓慢远离魔盒，期间无法普攻和回复 MP"),
+    ],
     "black_hole": [("黑洞持续伤害", "每跳 15")],
     "aurora_wall": [("极光墙伤害", "60")],
     # ---- 第九批（apply_aoe_damage 范围伤害）----
@@ -6340,6 +6366,11 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole159_needle_runner": 20.0,
     # 163 三相咒士：普攻命中 +10 点，上限 100（10 次命中充满）
     "DesignRole163_triad_hexer": 100.0,
+    # 54 小丑：技能固定 60 MP，每次普攻固定回复 5 MP
+    "DesignRole54_jester": JOKER_BOX_MP_COST,
+}
+MP_RATE_ROLE_OVERRIDES = {
+    "DesignRole54_jester": JOKER_ATTACK_MP_GAIN,
 }
 
 
@@ -6353,6 +6384,9 @@ def assign_mp_caps():
         rate = config.get("mp_rate")
         if rate:
             config["mp_rate"] = round(float(rate) * cap / MAX_MP, 4)
+        fixed_rate = MP_RATE_ROLE_OVERRIDES.get(job_name)
+        if fixed_rate is not None:
+            config["mp_rate"] = float(fixed_rate)
 
 
 assign_mp_caps()

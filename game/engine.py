@@ -2367,10 +2367,97 @@ class DesignEffect:
             if not point_inside_arena(self.pos, self.radius + 4):
                 self.alive = False
 
+        elif self.effect_type == "joker_box":
+            if self.lifetime <= 0:
+                self.open_joker_box(game_state)
+
         if self.lifetime <= 0 and self.effect_type not in {"meteor", "black_hole"}:
             if self.effect_type == "gravity":
                 self.collapse_gravity(game_state)
             self.alive = False
+
+    def open_joker_box(self, game_state):
+        """惊吓魔盒打开：50% 三发飞刀，50% 范围恐惧。"""
+        if not self.alive or self.effect_type != "joker_box":
+            return None
+        outcome = "daggers" if random.random() < JOKER_BOX_OPEN_CHANCE else "fear"
+        self.data["joker_box_outcome"] = outcome
+        if outcome == "daggers":
+            self.fire_joker_daggers(game_state)
+        else:
+            self.fear_joker_targets(game_state)
+        self.alive = False
+        return outcome
+
+    def fire_joker_daggers(self, game_state):
+        owner = self.owner
+        if owner is None or game_state is None:
+            return 0
+        target = None
+        nearest_distance = None
+        for unit in get_targetables(game_state):
+            if not getattr(unit, "alive", False) or unit is owner:
+                continue
+            if getattr(unit, "owner_id", None) == self.owner_id:
+                continue
+            distance = (unit.pos - self.pos).length_squared()
+            if nearest_distance is None or distance < nearest_distance:
+                nearest_distance = distance
+                target = unit
+        if target is None:
+            return 0
+        try:
+            attack_damage = float(owner.get_current_basic_damage())
+        except (AttributeError, TypeError, ValueError):
+            attack_damage = 0.0
+        dagger_damage = attack_damage * JOKER_DAGGER_ATTACK_RATIO
+        base_direction = target.pos - self.pos
+        if base_direction.length_squared() <= 1e-9:
+            base_direction = pygame.Vector2(1.0, 0.0)
+        base_direction = base_direction.normalize()
+        perpendicular = pygame.Vector2(-base_direction.y, base_direction.x)
+        for index in range(JOKER_DAGGER_COUNT):
+            offset = (index - (JOKER_DAGGER_COUNT - 1) * 0.5) * 6.0
+            start = self.pos + perpendicular * offset
+            aim = target.pos - start
+            if aim.length_squared() <= 1e-9:
+                aim = base_direction
+            spawn_design_projectile(
+                owner, game_state, aim, dagger_damage,
+                "design_physical_joker_dagger", JOKER_DAGGER_COLOR,
+                speed=JOKER_DAGGER_SPEED,
+                max_range=JOKER_DAGGER_MAX_RANGE,
+                visual_shape="crescent",
+                visual_radius=6.0,
+                stun_duration=JOKER_DAGGER_STUN_DURATION,
+                start=start,
+            )
+        spawn_attack_impact(
+            game_state, self.pos, JOKER_DAGGER_COLOR,
+            radius=16, thickness=2, burst_count=10,
+        )
+        return JOKER_DAGGER_COUNT
+
+    def fear_joker_targets(self, game_state):
+        feared = 0
+        for unit in get_targetables(game_state):
+            if not getattr(unit, "alive", False):
+                continue
+            if getattr(unit, "owner_id", None) == self.owner_id:
+                continue
+            if (unit.pos - self.pos).length() > JOKER_FEAR_RADIUS + getattr(unit, "radius", 0.0):
+                continue
+            if hasattr(unit, "apply_fear"):
+                unit.apply_fear(
+                    JOKER_FEAR_DURATION, self.owner_id,
+                    pygame.Vector2(self.pos), JOKER_FEAR_MOVE_SPEED_MULT,
+                )
+                feared += 1
+        spawn_attack_impact(
+            game_state, self.pos, JOKER_FEAR_COLOR,
+            radius=26, thickness=3, burst_count=16,
+        )
+        return feared
 
     def _abyss_ray_resolve(self, game_state):
         if self.owner is None:
@@ -2784,6 +2871,61 @@ class DesignEffect:
             )
             if is_guard:
                 pygame.draw.circle(overlay, (150, 226, 166, min(255, alpha + 10)), center, round(self.radius + 3), 2)
+        elif self.effect_type == "joker_box":
+            bob = math.sin(self.timer * 5.0) * 1.4
+            cx = round(self.pos.x)
+            cy = round(self.pos.y + bob)
+            size = max(7, round(self.radius * 0.95))
+            # 地面阴影
+            pygame.draw.ellipse(
+                overlay, (8, 10, 18, 70),
+                pygame.Rect(cx - size - 4, cy + size + 3, size * 2 + 8, max(4, size // 2)),
+            )
+            # 白色小正方体（等距三面）
+            top = [
+                (cx, cy - size),
+                (cx + size, cy - round(size * 0.42)),
+                (cx, cy + round(size * 0.18)),
+                (cx - size, cy - round(size * 0.42)),
+            ]
+            left = [
+                (cx - size, cy - round(size * 0.42)),
+                (cx, cy + round(size * 0.18)),
+                (cx, cy + round(size * 1.18)),
+                (cx - size, cy + round(size * 0.58)),
+            ]
+            right = [
+                (cx, cy + round(size * 0.18)),
+                (cx + size, cy - round(size * 0.42)),
+                (cx + size, cy + round(size * 0.58)),
+                (cx, cy + round(size * 1.18)),
+            ]
+            pygame.draw.polygon(overlay, (*JOKER_BOX_COLOR, 252), top)
+            pygame.draw.polygon(overlay, (*JOKER_BOX_SIDE_COLOR, 248), left)
+            pygame.draw.polygon(overlay, (191, 193, 204, 248), right)
+            for face in (top, left, right):
+                pygame.draw.polygon(overlay, (*JOKER_BOX_EDGE_COLOR, 238), face, 1)
+            # 撞色红蓝缎带装饰
+            pygame.draw.line(
+                overlay, (*JOKER_BOX_ACCENT_COLOR, 220),
+                (cx - round(size * 0.58), cy - round(size * 0.12)),
+                (cx - round(size * 0.12), cy + round(size * 0.32)), 2,
+            )
+            pygame.draw.line(
+                overlay, (78, 120, 214, 200),
+                (cx + round(size * 0.18), cy + round(size * 0.42)),
+                (cx + round(size * 0.62), cy + round(size * 0.12)), 2,
+            )
+            pygame.draw.line(
+                overlay, (255, 255, 255, 235),
+                (cx - round(size * 0.6), cy - round(size * 0.38)),
+                (cx - round(size * 0.08), cy - round(size * 0.75)), 1,
+            )
+            pulse = 0.5 + 0.5 * math.sin(self.timer * 7.0)
+            pygame.draw.circle(
+                overlay, (*JOKER_BOX_COLOR, int(80 + 120 * pulse)),
+                (cx, cy - size - 3), 2,
+            )
         elif self.effect_type == "mirror_void":
             pygame.draw.circle(overlay, (92, 88, 104, 82), (round(self.pos.x), round(self.pos.y)), round(self.radius))
             pygame.draw.circle(overlay, (176, 168, 184, 180), (round(self.pos.x), round(self.pos.y)), round(self.radius), 2)
@@ -3280,6 +3422,7 @@ def spawn_design_projectile(
     pierce=False,
     slow_amount=0.0,
     slow_duration=0.0,
+    stun_duration=0.0,
     visual_shape="circle",
     on_hit=None,
     explosion_radius=0.0,
@@ -3307,6 +3450,7 @@ def spawn_design_projectile(
             pierce=pierce,
             slow_amount=slow_amount,
             slow_duration=slow_duration,
+            stun_duration=stun_duration,
             visual_shape=visual_shape,
             on_hit=on_hit,
             explosion_radius=explosion_radius,
@@ -3526,6 +3670,8 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
 
 def fire_design_basic_attack(attacker, target, game_state):
     role_num = attacker.design_meta.get("role_num")
+    if getattr(attacker, "design_fear_timer", 0.0) > 0:
+        return
     if getattr(attacker, "design_confuse_timer", 0.0) > 0:
         return
     if getattr(attacker, "design_sparrow_host_id", None) is not None:
@@ -5537,11 +5683,7 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "eagle_eye":
         caster.design_sentinel_lock = True
     elif token == "joker_box":
-        target = select_nearest_enemy(caster, game_state["characters"])
-        if random.random() < 0.5 and target is not None:
-            spawn_design_projectile(caster, game_state, target.pos - caster.pos, 30.0, "design_physical_joker", (244, 244, 244))
-        else:
-            caster.heal(20.0)
+        caster.use_joker_box(game_state)
     elif token == "mortar_barrage":
         caster.apply_root(3.0)
         total_shells = GRENADIER_MORTAR_TOTAL

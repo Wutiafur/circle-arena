@@ -1454,6 +1454,129 @@ def check_sentinel_rework():
     print("[sentinel] 哨兵重做 OK（HP 1700 / 守护之力 / 巩固 / 远程普攻格挡）")
 
 
+def check_jester_rework():
+    """小丑：60 MP 惊吓魔盒、延迟开盒、飞刀击晕与恐惧。"""
+    from unittest.mock import patch
+
+    import game.engine as engine_module
+    from game.character import Character
+    from game.engine import cast_design_skill
+
+    job = "DesignRole54_jester"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "小丑"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程", "小丑攻击类型不是远程"
+    assert data.get("display_attack_tag") == "远物", "小丑伤害类型不是远物"
+    assert abs(data["max_hp"] - 600.0) < 1e-6, "小丑生命不是 600"
+    assert abs(data["attack_damage"] - 40.0) < 1e-6, "小丑攻击不是 40"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "小丑攻速不是 1s/次"
+    assert abs(data["move_speed"] - 140.0) < 1e-6, "小丑移速不是 140"
+    assert abs(config.get("max_mp", 0.0) - game.JOKER_BOX_MP_COST) < 1e-6, \
+        "小丑技能 MP 消耗/上限不是 60"
+    assert config.get("mp_mode") == "attack_count" and \
+        abs(config.get("mp_rate", 0.0) - game.JOKER_ATTACK_MP_GAIN) < 1e-6, \
+        "小丑不是每次攻击回复 5 MP"
+    assert abs(game.JOKER_BOX_MP_COST - 60.0) < 1e-6
+    assert abs(game.JOKER_ATTACK_MP_GAIN - 5.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("60MP", "20距离", "白色小正方体", "3秒后打开", "50%",
+                   "3发飞刀", "30%攻击力", "击晕1秒", "100范围", "恐惧", "3秒",
+                   "无法普攻", "回复MP"):
+        assert phrase in description, "小丑技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    assert "60 MP" in rows_text and "3 发" in rows_text and "恐惧" in rows_text, \
+        "小丑技能伤害展示未同步"
+
+    # 每次攻击回复 5 MP；满 60 MP 后施放技能消耗全部 MP 并抛出魔盒
+    state = game.create_game_state(2, True)
+    joker = Character(job, 99601, (300, 300), owner_id=1)
+    target = Character("Sniper", 99602, (450, 300), owner_id=2)
+    for character in (joker, target):
+        character.spawn_fx_timer = 0.0
+    state["characters"] = [joker, target]
+    state["elapsed_time"] = 10.0
+    joker.fire_basic_attack(target, state)
+    assert abs(joker.mp - 5.0) < 1e-6, "小丑一次攻击没有回复 5 MP"
+    for _ in range(11):
+        joker.fire_basic_attack(target, state)
+    assert abs(joker.mp - 60.0) < 1e-6, "小丑 12 次攻击没有充满 60 MP"
+    state["projectiles"].clear()
+    joker.cast_skill(state)
+    assert abs(joker.mp) < 1e-6, "小丑施放技能没有消耗 60 MP"
+    boxes = [effect for effect in state["design_effects"] if effect.effect_type == "joker_box"]
+    assert len(boxes) == 1, "小丑没有抛出惊吓魔盒"
+    box = boxes[0]
+    expected_box_pos = pygame.Vector2(300, 300) + pygame.Vector2(1, 0) * 20.0
+    assert (box.pos - expected_box_pos).length() < 1e-6, \
+        "魔盒没有抛到面前 20 距离"
+    assert abs(box.lifetime - 3.0) < 1e-6, "魔盒不是 3 秒后打开"
+
+    # 飞刀结果：3 秒后打开，3 发飞刀，每发 30% 攻击力物理伤害并击晕 1 秒
+    state2 = game.create_game_state(2, True)
+    joker2 = Character(job, 99611, (300, 300), owner_id=1)
+    target2 = Character("Sniper", 99612, (450, 300), owner_id=2)
+    for character in (joker2, target2):
+        character.spawn_fx_timer = 0.0
+    target2.physical_resistance = 1.0
+    state2["characters"] = [joker2, target2]
+    state2["elapsed_time"] = 10.0
+    cast_design_skill(joker2, state2, "joker_box")
+    box2 = next(effect for effect in state2["design_effects"] if effect.effect_type == "joker_box")
+    box2.update(2.9, state2)
+    assert box2.alive and not state2["projectiles"], "魔盒不应在 3 秒前打开"
+    with patch.object(engine_module.random, "random", return_value=0.1):
+        box2.update(0.2, state2)
+    assert not box2.alive and box2.data.get("joker_box_outcome") == "daggers"
+    assert len(state2["projectiles"]) == 3, "惊吓魔盒没有射出 3 发飞刀"
+    for projectile in state2["projectiles"]:
+        assert projectile.source_kind == "design_physical_joker_dagger"
+        assert abs(projectile.damage - 12.0) < 1e-6, "飞刀伤害不是 30% 攻击力"
+        assert abs(projectile.stun_duration - 1.0) < 1e-6, "飞刀没有击晕 1 秒"
+    hp_before = target2.hp
+    for _ in range(10):
+        for projectile in list(state2["projectiles"]):
+            projectile.update(0.05, state2)
+    assert abs((hp_before - target2.hp) - 36.0) < 1e-6, "3 发飞刀没有各造成 30% 攻击力物理伤害"
+    assert abs(target2.stun_timer - 1.0) < 1e-6, "飞刀没有击晕目标 1 秒"
+
+    # 恐惧结果：100 范围内敌人恐惧 3 秒，缓慢远离魔盒，无法普攻与回复 MP
+    state3 = game.create_game_state(2, True)
+    joker3 = Character(job, 99621, (300, 300), owner_id=1)
+    near_enemy = Character("Sniper", 99622, (410, 300), owner_id=2)
+    far_enemy = Character("Sniper", 99623, (600, 300), owner_id=2)
+    for character in (joker3, near_enemy, far_enemy):
+        character.spawn_fx_timer = 0.0
+    state3["characters"] = [joker3, near_enemy, far_enemy]
+    state3["elapsed_time"] = 10.0
+    cast_design_skill(joker3, state3, "joker_box")
+    box3 = next(effect for effect in state3["design_effects"] if effect.effect_type == "joker_box")
+    with patch.object(engine_module.random, "random", return_value=0.9):
+        box3.update(3.1, state3)
+    assert not box3.alive and box3.data.get("joker_box_outcome") == "fear"
+    assert abs(near_enemy.design_fear_timer - 3.0) < 1e-6, "100 范围内敌人没有恐惧 3 秒"
+    assert far_enemy.design_fear_timer == 0.0, "100 范围外敌人被误恐惧"
+    assert getattr(near_enemy, "design_fear_source_pos", None) is not None
+    assert (near_enemy.design_fear_source_pos - box3.pos).length() < 1e-6, \
+        "恐惧没有以魔盒为来源"
+    assert abs(near_enemy.get_speed_modifier() - 0.5) < 1e-6, "恐惧期间没有缓慢移动"
+    assert near_enemy.get_target(state3) is None, "恐惧期间仍可选择普攻目标"
+    mp_before = near_enemy.mp
+    near_enemy.gain_mp(10.0, "test")
+    assert abs(near_enemy.mp - mp_before) < 1e-6, "恐惧期间仍回复 MP"
+    projectiles_before = len(state3["projectiles"])
+    near_enemy.fire_basic_attack(joker3, state3)
+    assert len(state3["projectiles"]) == projectiles_before, "恐惧期间仍能普攻"
+    distance_before = (near_enemy.pos - box3.pos).length()
+    for _ in range(10):
+        near_enemy.update(0.1, state3)
+    assert (near_enemy.pos - box3.pos).length() > distance_before, \
+        "恐惧没有使敌人远离魔盒"
+    print("[jester] 小丑重做 OK（HP 600 / 60MP 惊吓魔盒 / 飞刀 / 恐惧）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -1511,5 +1634,6 @@ if __name__ == "__main__":
     check_elementalist_rework()
     check_gravekeeper_rework()
     check_sentinel_rework()
+    check_jester_rework()
     check_boss_portraits()
     print("ALL PASS")
