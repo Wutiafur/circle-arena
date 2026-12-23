@@ -4029,10 +4029,12 @@ def check_shadow_dancer_rework():
     assert data.get("display_attack_type") == "近战"
     assert data.get("display_attack_tag") == "近物"
     assert abs(data["max_hp"] - 700.0) < 1e-6, "影舞者生命不是 700"
-    assert abs(data["attack_damage"] - 14.0) < 1e-6, "影舞者攻击不是 14"
+    assert abs(data["attack_damage"] - 26.0) < 1e-6, "影舞者攻击不是 26"
     assert abs(data["attack_interval"] - 1.0) < 1e-6, "影舞者攻速不是 1s/次"
     assert abs(data["move_speed"] - 140.0) < 1e-6, "影舞者移速不是 140"
     assert abs(config.get("max_mp", 0.0) - 180.0) < 1e-6, "影舞者最大 MP 不是 180"
+    assert config.get("mp_mode") == "attack_count" and abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6, \
+        "影舞者充能方式不是每次普攻获得 10 MP"
     assert not config.get("attack_repeat"), "旧版普攻双击仍存在"
     description = data.get("display_skill_description", "")
     for phrase in ("叠加 1 层【影】（上限 3）", "下一次拾取影匕时自动触发范围斩击",
@@ -4069,12 +4071,13 @@ def check_shadow_dancer_rework():
         state["elapsed_time"] = 10.0
         return state, caster, targets
 
-    # 普攻：14 物理，命中 +1 影（上限 3）；不再双击/减速，满层也不强化普攻
+    # 普攻：26 物理，命中 +1 影（上限 3），每次普攻获得 10 MP；不再双击/减速，满层也不强化普攻
     state0, caster0, targets0 = duel([97701, 97702], [(320, 300)])
     target0 = targets0[0]
     hp_before = target0.hp
     caster0.fire_basic_attack(target0, state0)
-    assert abs((hp_before - target0.hp) - 14.0) < 1e-6, "影舞者普攻伤害不是 14"
+    assert abs((hp_before - target0.hp) - 26.0) < 1e-6, "影舞者普攻伤害不是 26"
+    assert abs(caster0.mp - 10.0) < 1e-6, "影舞者普攻没有获得 10 MP"
     assert caster0.design_shadow_stacks == 1 and target0.slow_timer == 0.0, \
         "普攻命中未 +1 影或仍附带旧版减速"
     assert abs(caster0.attack_cooldown - 1.0) < 1e-6
@@ -4084,17 +4087,18 @@ def check_shadow_dancer_rework():
     assert caster0.design_shadow_stacks == 3, "影值上限不是 3"
     hp_before = target0.hp
     caster0.fire_basic_attack(target0, state0)
-    assert abs((hp_before - target0.hp) - 14.0) < 1e-6, "满 3 层后普攻仍错误触发旧版强化"
+    assert abs((hp_before - target0.hp) - 26.0) < 1e-6, "满 3 层后普攻仍错误触发旧版强化"
     assert caster0.design_shadow_stacks == 3, "满 3 层普攻不应消耗影值"
+    assert abs(caster0.mp - 50.0) < 1e-6, "连续 5 次普攻没有累计获得 50 MP"
 
-    # 弹射影刃：120% 起手（16.8），弹射 2 次各衰减 30%（11.76 / 8.232），终点留 5 秒影匕
+    # 弹射影刃：120% 起手（31.2），弹射 2 次各衰减 30%（21.84 / 15.288），终点留 5 秒影匕
     state1, caster1, targets1 = duel(
         [97711, 97712, 97713, 97714, 97715],
         [(400, 300), (480, 300), (560, 300), (700, 300)],
     )
     hp_before = [target.hp for target in targets1]
     assert cast_design_skill(caster1, state1, "shadow_q")
-    expected_q = [16.8, 11.76, 8.232, 0.0]
+    expected_q = [31.2, 21.84, 15.288, 0.0]
     for index, target in enumerate(targets1):
         assert abs((hp_before[index] - target.hp) - expected_q[index]) < 1e-6, \
             "弹射影刃第 %d 个目标伤害不是 %.3f" % (index + 1, expected_q[index])
@@ -4112,10 +4116,10 @@ def check_shadow_dancer_rework():
     caster2.update_shadow_status(7.9, state2)
     assert len(state2.get("design_shadow_daggers", [])) == 0
     caster2.update_shadow_status(0.1, state2)
-    assert abs((target2.max_hp - target2.hp) - 16.8) < 1e-6, "8 秒时 Q 没有自动施放"
+    assert abs((target2.max_hp - target2.hp) - 31.2) < 1e-6, "8 秒时 Q 没有自动施放"
     assert len(state2["design_shadow_daggers"]) == 1
     caster2.update_shadow_status(2.0, state2)
-    assert abs((target2.max_hp - target2.hp) - (16.8 + 25.2)) < 1e-6, \
+    assert abs((target2.max_hp - target2.hp) - (31.2 + 46.8)) < 1e-6, \
         "10 秒时 E 没有自动瞬移并造成 180% 落地伤害"
     assert len(state2["design_shadow_daggers"]) == 0, "E 没有拾取最近的影匕"
     assert abs(caster2.pos.x - 400.0) < 1e-6, "E 没有瞬移到影匕位置"
@@ -4132,7 +4136,7 @@ def check_shadow_dancer_rework():
     caster3.update_shadow_status(0.1, state3)
     assert len(state3.get("design_shadow_daggers", [])) == 0, "影匕 5 秒后没有消失"
 
-    # 满 3 层拾取：先触发半径 60 的 150% 斩击（21），再 +1 层；并重置普攻冷却
+    # 满 3 层拾取：先触发半径 60 的 150% 斩击（39），再 +1 层；并重置普攻冷却
     state4, caster4, targets4 = duel(
         [97741, 97742, 97743], [(400, 300), (460, 300)]
     )
@@ -4143,7 +4147,7 @@ def check_shadow_dancer_rework():
     hp_before = [target.hp for target in targets4]
     assert caster4.cast_shadow_e(state4)
     for index, target in enumerate(targets4):
-        assert abs((hp_before[index] - target.hp) - (21.0 + 25.2)) < 1e-6, \
+        assert abs((hp_before[index] - target.hp) - (39.0 + 46.8)) < 1e-6, \
             "满层拾匕斩击+影步落地伤害不正确"
     assert caster4.design_shadow_stacks == 1, "满 3 层斩击后拾取应重新获得 1 层影"
     assert caster4.attack_cooldown == 0.0, "拾匕没有立即重置普攻冷却"
@@ -4162,7 +4166,7 @@ def check_shadow_dancer_rework():
     dagger4b = ShadowDagger(caster4b, (400, 300), 5.0)
     state4b["design_shadow_daggers"].append(dagger4b)
     caster4b.cast_shadow_e(state4b)
-    assert abs((targets4b[0].max_hp - targets4b[0].hp) - 25.2) < 1e-6, \
+    assert abs((targets4b[0].max_hp - targets4b[0].hp) - 46.8) < 1e-6, \
         "未满 3 层前置层数提前触发了斩击"
     assert caster4b.design_shadow_stacks == 3
 
@@ -4196,7 +4200,7 @@ def check_shadow_dancer_rework():
     assert abs(caster6.design_shadow_ult_cd - 16.0) < 1e-6, \
         "拾匕斩击击杀没有额外刷新大招 20% 冷却"
 
-    # 利刃华尔兹：180MP、2.8 秒无法普攻、每 0.2 秒 40%×14=5.6；最多 3 目标；半径 120
+    # 利刃华尔兹：180MP、2.8 秒无法普攻、每 0.2 秒 40%×26=10.4；最多 3 目标；半径 120
     state7, caster7, targets7 = duel(
         [97771, 97772, 97773, 97774, 97775],
         [(350, 300), (380, 300), (400, 300), (500, 300)],
@@ -4212,22 +4216,23 @@ def check_shadow_dancer_rework():
     assert abs(hp_before[0] - targets7[0].hp) < 1e-6, "大招期间仍能普攻"
     caster7.update_shadow_status(0.2, state7)
     for index in range(3):
-        assert abs((hp_before[index] - targets7[index].hp) - 5.6) < 1e-6, \
-            "大招每 0.2 秒每目标伤害不是 5.6"
+        assert abs((hp_before[index] - targets7[index].hp) - 10.4) < 1e-6, \
+            "大招每 0.2 秒每目标伤害不是 10.4"
     assert abs(hp_before[3] - targets7[3].hp) < 1e-6, "大招命中超过 3 名或半径 120 外目标"
 
-    # 大招完整 2.8 秒：14 段 ×5.6=78.4；结束后恢复普攻
+    # 大招完整 2.8 秒：14 段 ×10.4=145.6；结束后恢复普攻
     state8, caster8, targets8 = duel([97781, 97782], [(350, 300)])
     target8 = targets8[0]
     hp_before = target8.hp
     caster8.mp = caster8.max_mp
     caster8.cast_skill(state8)
     caster8.update_shadow_status(2.8, state8)
-    assert abs((hp_before - target8.hp) - 78.4) < 1e-6, "大招 2.8 秒总伤害不是 78.4"
+    assert abs((hp_before - target8.hp) - 145.6) < 1e-6, "大招 2.8 秒总伤害不是 145.6"
     assert not caster8.design_shadow_waltz_active
     hp_before = target8.hp
     caster8.fire_basic_attack(target8, state8)
-    assert abs((hp_before - target8.hp) - 14.0) < 1e-6, "大招结束后未恢复普攻"
+    assert abs((hp_before - target8.hp) - 26.0) < 1e-6, "大招结束后未恢复普攻"
+    assert abs(caster8.mp - 10.0) < 1e-6, "大招结束后普攻未恢复每次 +10 MP"
 
     # 大招期间参与击杀延长 1 秒，最高 2 次（直接击杀 + 已伤害后队友击杀）
     state9, caster9, targets9 = duel(
@@ -4256,7 +4261,7 @@ def check_shadow_dancer_rework():
     third9.take_damage(5000.0, source=caster9, damage_type="true_third_kill", game_state=state9)
     assert caster9.design_shadow_waltz_extends == 2, "大招延长超过最高 2 次"
     assert abs(caster9.design_shadow_waltz_timer - (timer_after_first + 1.0)) < 1e-6
-    print("[shadowdancer] 影舞者重做 OK（3层影 / 影匕斩击 / 贪影刷新 / 弹射影刃 / 影步 / 利刃华尔兹）")
+    print("[shadowdancer] 影舞者更新 OK（攻击26 / 普攻+10MP / 3层影 / 影匕斩击 / 贪影刷新 / 弹射影刃 / 影步 / 利刃华尔兹）")
 
 
 def check_outlaw_rework():

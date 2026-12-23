@@ -6790,6 +6790,8 @@ MP_CAP_ROLE_OVERRIDES = {
 MP_RATE_ROLE_OVERRIDES = {
     "DesignRole54_jester": JOKER_ATTACK_MP_GAIN,
     "DesignRole58_voidwalker": VOIDWALKER_BLACKHOLE_MP_PER_SECOND,
+    # 77 影舞者：每次普攻固定获得 10 MP（不受 MP 上限缩放）
+    "DesignRole77_shadow_dancer": 10.0,
 }
 
 
