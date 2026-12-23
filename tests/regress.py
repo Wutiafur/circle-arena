@@ -6,6 +6,7 @@
 可设 REGRESS_MODULE=main 走薄壳入口（默认 game 包）。
 """
 import os
+import math
 import random
 import sys
 
@@ -4210,6 +4211,126 @@ def check_shadow_dancer_rework():
     print("[shadowdancer] 影舞者重做 OK（3层影 / 影匕斩击 / 贪影刷新 / 弹射影刃 / 影步 / 利刃华尔兹）")
 
 
+def check_outlaw_rework():
+    """狂徒：20% 普攻连发 3 次与 30 发 45° 扇形枪林弹雨。"""
+    from unittest.mock import patch
+
+    import game.engine as engine_module
+    from game.character import Character
+    from game.engine import cast_design_skill
+
+    job = "DesignRole79_outlaw"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "狂徒"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远物"
+    assert abs(data["max_hp"] - 850.0) < 1e-6, "狂徒生命不是 850"
+    assert abs(data["attack_damage"] - 24.0) < 1e-6, "狂徒攻击不是 24"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "狂徒攻速不是 1s/次"
+    assert abs(data["move_speed"] - 120.0) < 1e-6, "狂徒移速不是 120"
+    assert not config.get("attack_repeat"), "狂徒仍存在旧版固定双击 attack_repeat"
+    description = data.get("display_skill_description", "")
+    for phrase in ("被动-亡命之徒", "普通攻击有 20% 概率连发 3 次",
+                   "主动-枪林弹雨", "朝最近敌人的方向", "45° 扇形范围内随机角度",
+                   "30 发子弹", "每发（50% 攻击力）点物理伤害"):
+        assert phrase in description, "狂徒技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("20%", "连发 3 次", "3 发", "100% 攻击力",
+                   "45°", "30 发", "50% 攻击力"):
+        assert phrase in rows_text, "狂徒技能伤害展示缺少: %s" % phrase
+
+    def duel(caster_id, target_id, target_pos=(400, 300), res=1.0):
+        state = game.create_game_state(2, True)
+        caster = Character(job, caster_id, (300, 300), owner_id=1)
+        target = Character("Knight", target_id, target_pos, owner_id=2)
+        for character in (caster, target):
+            character.spawn_fx_timer = 0.0
+            character.physical_resistance = res
+            character.spell_resistance = res
+        state["characters"] = [caster, target]
+        state["elapsed_time"] = 10.0
+        return state, caster, target
+
+    def advance_projectiles(state, seconds, dt=0.02):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                projectile.update(dt, state)
+            state["projectiles"] = [p for p in state["projectiles"] if p.alive]
+
+    # 亡命之徒：未触发仅 1 发（24 物理）；触发（random < 0.2）连发 3 次（共 72）
+    state0, caster0, target0 = duel(97901, 97902)
+    with patch.object(engine_module.random, "random", return_value=0.9):
+        caster0.fire_basic_attack(target0, state0)
+    assert len(state0["projectiles"]) == 1, "狂徒未触发连发时不是单发"
+    projectile = state0["projectiles"][0]
+    assert abs(projectile.damage - 24.0) < 1e-6
+    assert projectile.source_kind == "design_physical_basic"
+    hp_before = target0.hp
+    advance_projectiles(state0, 1.0)
+    assert abs((hp_before - target0.hp) - 24.0) < 1e-6, "狂徒单发普攻伤害不是 24"
+    state1, caster1, target1 = duel(97911, 97912)
+    with patch.object(engine_module.random, "random", return_value=0.2):
+        caster1.fire_basic_attack(target1, state1)
+    assert len(state1["projectiles"]) == 1, "random=0.2 恰好边界不应触发 20% 连发"
+    state2, caster2, target2 = duel(97921, 97922)
+    with patch.object(engine_module.random, "random", return_value=0.199):
+        caster2.fire_basic_attack(target2, state2)
+    assert len(state2["projectiles"]) == 3, "亡命之徒触发时不是连发 3 次"
+    assert all(abs(p.damage - 24.0) < 1e-6 for p in state2["projectiles"])
+    hp_before = target2.hp
+    advance_projectiles(state2, 1.0)
+    assert abs((hp_before - target2.hp) - 72.0) < 1e-6, "狂徒连发 3 次合计伤害不是 72"
+
+    # 枪林弹雨：朝最近敌人方向；45° 扇形（±22.5°）随机角度；30 发；每发 50%×24=12
+    state3, caster3, target3 = duel(97931, 97932, target_pos=(300, 400))
+    calls = []
+
+    def capture_uniform(low, high):
+        calls.append((low, high))
+        return 0.0
+
+    with patch.object(engine_module.random, "uniform", side_effect=capture_uniform):
+        cast_design_skill(caster3, state3, "bullet_storm")
+    storm = state3["projectiles"]
+    assert len(storm) == 30, "枪林弹雨不是 30 发子弹"
+    assert len(calls) == 30, "30 发子弹没有逐发随机角度"
+    for low, high in calls:
+        assert abs(low + 22.5) < 1e-6 and abs(high - 22.5) < 1e-6, \
+            "枪林弹雨随机角度范围不是 ±22.5°（45°扇形）"
+    assert all(abs(p.damage - 12.0) < 1e-6 for p in storm), "每发子弹伤害不是 50%×24=12"
+    assert all(p.source_kind == "design_physical_outlaw" for p in storm)
+    # 目标在正下方：默认角度 0 时所有子弹朝正下方（90°）
+    for projectile in storm:
+        assert abs(projectile.vel.x) < 1e-6 and projectile.vel.y > 0.0, \
+            "枪林弹雨没有朝最近敌人方向发射"
+    hp_before = target3.hp
+    advance_projectiles(state3, 1.0)
+    assert abs((hp_before - target3.hp) - 360.0) < 1e-6, \
+        "30 发子弹全部命中合计伤害不是 360"
+
+    # 边界角度可到 ±22.5°，全部仍在 45° 扇形内
+    state4, caster4, target4 = duel(97941, 97942)
+    edge_calls = [0]
+
+    def edge_uniform(low, high):
+        assert abs(low + 22.5) < 1e-6 and abs(high - 22.5) < 1e-6
+        index = edge_calls[0]
+        edge_calls[0] += 1
+        return -22.5 if index % 2 == 0 else 22.5
+
+    with patch.object(engine_module.random, "uniform", side_effect=edge_uniform):
+        cast_design_skill(caster4, state4, "bullet_storm")
+    angles = sorted(
+        math.degrees(math.atan2(p.vel.y, p.vel.x)) for p in state4["projectiles"]
+    )
+    assert abs(angles[0] + 22.5) < 1e-4 and abs(angles[-1] - 22.5) < 1e-4, \
+        "枪林弹雨子弹角度未覆盖 ±22.5° 扇形边界"
+    print("[outlaw] 狂徒重做 OK（HP 850 / 攻击24 / 20%连发3次 / 30发45°×50%物伤）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -4290,5 +4411,6 @@ if __name__ == "__main__":
     check_astral_being_rework()
     check_qi_cultivator_rework()
     check_shadow_dancer_rework()
+    check_outlaw_rework()
     check_boss_portraits()
     print("ALL PASS")

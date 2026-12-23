@@ -1491,6 +1491,13 @@ SHADOW_ULT_COOLDOWN = 20.0
 SHADOW_COLOR = (168, 122, 242)
 SHADOW_DAGGER_COLOR = (204, 166, 255)
 SHADOW_WALTZ_COLOR = (190, 142, 255)
+# 79 狂徒【亡命之徒 / 枪林弹雨】
+OUTLAW_JOB_NAME = "DesignRole79_outlaw"
+OUTLAW_TRIPLE_SHOT_CHANCE = 0.20
+OUTLAW_TRIPLE_SHOT_COUNT = 3
+OUTLAW_BULLET_STORM_COUNT = 30
+OUTLAW_BULLET_STORM_SPREAD_DEG = 45.0
+OUTLAW_BULLET_STORM_DAMAGE_RATIO = 0.50
 ELEMENTALIST_RESONANCE_MAX = 3
 IRONCLAD_THORN_RATIO = 0.2
 IRONCLAD_IDLE_REGEN_RATIO = 0.01
@@ -4380,6 +4387,10 @@ TOKEN_DAMAGE_ROWS = {
                     ("大招每段", "{PRELATE_ULT_DAMAGE:g}")],
     "loyal_vanguard": [("大招基础伤害", "{LOYAL_ULT_DAMAGE_BASE:g}")],
     "zashiki": [("大招基础伤害", "{ZASHIKI_ULT_DAMAGE_BASE:g}")],
+    "bullet_storm": [
+        ("亡命之徒", "普通攻击有 {OUTLAW_TRIPLE_SHOT_CHANCE:.0%} 概率连发 {OUTLAW_TRIPLE_SHOT_COUNT:g} 次（3 发，每发 100% 攻击力物理伤害）"),
+        ("枪林弹雨", "朝最近敌人方向，在 {OUTLAW_BULLET_STORM_SPREAD_DEG:g}° 扇形范围内随机角度射出 {OUTLAW_BULLET_STORM_COUNT:g} 发子弹，每发 {OUTLAW_BULLET_STORM_DAMAGE_RATIO:.0%} 攻击力物理伤害"),
+    ],
     "shadow_waltz": [
         ("影值", "普攻命中 +1 层（上限 {SHADOW_VALUE_MAX:g}）；满 3 层后下一次拾取影匕触发半径 {SHADOW_PICKUP_SLASH_RADIUS:g} 的 {SHADOW_PICKUP_SLASH_RATIO:.0%} 攻击力斩击"),
         ("拾匕", "每次成功拾取影匕重置普攻冷却并 +1 层影"),

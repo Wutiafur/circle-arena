@@ -5277,7 +5277,15 @@ def fire_design_basic_attack(attacker, target, game_state):
                     return
                 attacker.ranger_on_basic_hit(_crit, hgs)
 
-            total_shots = repeats + (2 if role_num == 79 and random.random() < 0.2 else 0)
+            if role_num == 79:
+                # 79 狂徒【亡命之徒】：普攻 20% 概率连发 3 次
+                total_shots = (
+                    OUTLAW_TRIPLE_SHOT_COUNT
+                    if random.random() < OUTLAW_TRIPLE_SHOT_CHANCE
+                    else 1
+                )
+            else:
+                total_shots = repeats
             for shot_index in range(total_shots):
                 shot_dir = direction.normalize() if direction.length_squared() > 0 else random_unit_vector()
                 if total_shots > 1:
@@ -7094,8 +7102,21 @@ def cast_design_skill(caster, game_state, token=None):
         if direction.length_squared() == 0:
             direction = random_unit_vector()
         direction = direction.normalize()
-        for _ in range(30):
-            spawn_design_projectile(caster, game_state, direction.rotate(random.uniform(-35.0, 35.0)), 5.0, "design_physical_outlaw", (236, 198, 116), max_range=260.0)
+        bullet_damage = (
+            caster.get_current_basic_damage() * OUTLAW_BULLET_STORM_DAMAGE_RATIO
+        )
+        half_spread = OUTLAW_BULLET_STORM_SPREAD_DEG * 0.5
+        for _ in range(OUTLAW_BULLET_STORM_COUNT):
+            angle = random.uniform(-half_spread, half_spread)
+            spawn_design_projectile(
+                caster,
+                game_state,
+                direction.rotate(angle),
+                bullet_damage,
+                "design_physical_outlaw",
+                (236, 198, 116),
+                max_range=260.0,
+            )
     elif token == "time_stop":
         game_state["global_time_stop_timer"] = DESIGN_TIMESTOP_DURATION
         game_state["global_time_stop_owner"] = caster.owner_id
