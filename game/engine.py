@@ -2160,16 +2160,34 @@ class DesignEffect:
                 lambda target: self._pull_and_damage(target, dt, game_state, self.data.get("dps", 20.0), "design_spell_gravity"),
             )
         elif self.effect_type == "pillar":
+            pillar_dps = self.data.get("dps", 25.0)
+            soul_eater_mult = float(self.data.get("vs_soul_eater_mult", 1.0))
+
             def pillar_hit(target):
-                dealt = target.take_damage(self.data.get("dps", 25.0) * dt, source=self.owner, damage_type="design_spell_pillar", game_state=game_state)
-                if dealt > 0 and self.owner is not None and (self.owner.pos - self.pos).length() <= self.radius + self.owner.radius:
-                    self.owner.heal(self.data.get("heal", 10.0) * dt)
+                pillar_damage = pillar_dps * dt
+                if getattr(target, "job_name", None) == SOUL_EATER_JOB_NAME:
+                    pillar_damage *= soul_eater_mult
+                target.take_damage(
+                    pillar_damage,
+                    source=self.owner,
+                    damage_type="design_spell_pillar",
+                    game_state=game_state,
+                )
 
             self.affect_targets(
                 game_state,
                 lambda target: (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0),
                 pillar_hit,
             )
+            # 光启者在光柱内：每秒回复 4% 最大生命值（不要求光柱命中敌人）
+            if (
+                self.owner is not None
+                and getattr(self.owner, "alive", False)
+                and (self.owner.pos - self.pos).length() <= self.radius + getattr(self.owner, "radius", 0.0)
+            ):
+                heal_ratio = float(self.data.get("heal_ratio", ILLUMINATOR_PILLAR_HEAL_MAXHP_RATIO))
+                if heal_ratio > 0:
+                    self.owner.heal(self.owner.max_hp * heal_ratio * dt)
         elif self.effect_type == "fire_trail":
             self.affect_targets(
                 game_state,
@@ -6608,7 +6626,22 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "holy_pillar":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
-            add_design_effect(game_state, DesignEffect("pillar", caster, target.pos, radius=40.0, lifetime=5.0, dps=25.0, heal=10.0))
+            pillar_dps = (
+                caster.get_current_basic_damage() * ILLUMINATOR_PILLAR_DAMAGE_RATIO
+            )
+            add_design_effect(
+                game_state,
+                DesignEffect(
+                    "pillar",
+                    caster,
+                    target.pos,
+                    radius=ILLUMINATOR_PILLAR_RADIUS,
+                    lifetime=ILLUMINATOR_PILLAR_DURATION,
+                    dps=pillar_dps,
+                    heal_ratio=ILLUMINATOR_PILLAR_HEAL_MAXHP_RATIO,
+                    vs_soul_eater_mult=ILLUMINATOR_PILLAR_SOUL_EATER_MULT,
+                ),
+            )
     elif token == "broadside":
         # 幽灵船长【侧舷齐射】：瞄准最近敌人，生成半透明幽灵船，5 枚炮弹从船侧射出
         aim_target = select_nearest_enemy(caster, game_state["characters"])

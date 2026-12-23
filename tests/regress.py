@@ -3437,6 +3437,129 @@ def check_spellblade_rework():
     print("[spellblade] 魔剑士重做 OK（三轮转 / 15层符文 / 追踪弹 / 宽度50剑气）")
 
 
+def check_illuminator_rework():
+    """光启者：普攻 50% 无效、80 半径 5 秒光柱、4% 最大HP/秒治疗与噬魂 1.5×。"""
+    from unittest.mock import patch
+
+    import game.engine as engine_module
+    from game.character import Character
+
+    job = "DesignRole73_illuminator"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "光启者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 750.0) < 1e-6, "光启者生命不是 750"
+    assert abs(data["attack_damage"] - 12.0) < 1e-6, "光启者攻击不是 12"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "光启者攻速不是 1s/次"
+    assert abs(data["move_speed"] - 100.0) < 1e-6, "光启者移速不是 100"
+    description = data.get("display_skill_description", "")
+    for phrase in ("攻击光启者的敌人，普攻有50%几率无效", "持续5秒的半径80光柱",
+                   "每秒（100%攻击力）法术伤害", "每秒（4%最大生命值）HP", "对噬魂者造成1.5倍伤害"):
+        assert phrase in description, "光启者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("半径 80", "持续 5 秒", "100% 攻击力", "4% 最大生命值", "1.5", "50%"):
+        assert phrase in rows_text, "光启者技能伤害展示缺少: %s" % phrase
+
+    def make_state(caster_id, target_id, caster_pos=(350, 300), target_pos=(400, 300),
+                   target_job="Knight", res=1.0):
+        state = game.create_game_state(2, True)
+        caster = Character(job, caster_id, caster_pos, owner_id=1)
+        target = Character(target_job, target_id, target_pos, owner_id=2)
+        for character in (caster, target):
+            character.spawn_fx_timer = 0.0
+            character.physical_resistance = res
+            character.spell_resistance = res
+        state["characters"] = [caster, target]
+        state["elapsed_time"] = 10.0
+        return state, caster, target
+
+    # 耀眼：敌人普攻 50% 无效；技能不受影响；友方普攻不被无效
+    state0, caster0, target0 = make_state(97301, 97302)
+    with patch.object(engine_module.random, "random", return_value=0.0):
+        dealt = caster0.take_damage(100.0, source=target0, damage_type="basic", game_state=state0)
+    assert dealt == 0.0 and abs(caster0.hp - 750.0) < 1e-6, "耀眼没有使敌方普攻无效"
+    with patch.object(engine_module.random, "random", return_value=0.9):
+        dealt = caster0.take_damage(100.0, source=target0, damage_type="basic", game_state=state0)
+    assert abs(dealt - 100.0) < 1e-6 and abs(caster0.hp - 650.0) < 1e-6, "未触发无效时普攻异常"
+    with patch.object(engine_module.random, "random", return_value=0.0):
+        dealt = caster0.take_damage(100.0, source=target0, damage_type="design_spell_frostburst", game_state=state0)
+    assert abs(dealt - 100.0) < 1e-6 and abs(caster0.hp - 550.0) < 1e-6, "耀眼错误无效了技能伤害"
+    with patch.object(engine_module.random, "random", return_value=0.0):
+        dealt = caster0.take_damage(100.0, source=target0, damage_type="design_physical_basic_melee", game_state=state0)
+    assert dealt == 0.0, "耀眼没有覆盖设计角色近战普攻类型"
+    ally = Character("Knight", 97303, (350, 300), owner_id=1)
+    ally.spawn_fx_timer = 0.0
+    state0["characters"].append(ally)
+    with patch.object(engine_module.random, "random", return_value=0.0):
+        dealt = caster0.take_damage(100.0, source=ally, damage_type="basic", game_state=state0)
+    assert abs(dealt - 100.0) < 1e-6, "友方普攻被耀眼错误无效"
+    # 旧版面向减速被动已移除
+    target0.vel = pygame.Vector2(-100.0, 0.0)
+    caster0.process_effects(0.1, state0)
+    assert target0.slow_timer == 0.0 and target0.slow_factor == 0.0, "旧版面向减速被动仍生效"
+
+    # 圣光裁决：半径 80、5 秒、每秒 12 法伤；区域内有自己每秒回复 4% 最大HP
+    state1, caster1, target1 = make_state(97311, 97312)
+    caster1.hp = 400.0
+    caster1.mp = caster1.max_mp
+    target1.hp = 1000.0
+    target1.spell_resistance = 1.0
+    caster1.cast_skill(state1)
+    pillars = [e for e in state1["design_effects"] if e.effect_type == "pillar"]
+    assert len(pillars) == 1
+    pillar = pillars[0]
+    assert abs(pillar.radius - 80.0) < 1e-6, "光柱半径不是 80"
+    assert abs(pillar.lifetime - 5.0) < 1e-6, "光柱持续不是 5 秒"
+    assert abs(pillar.data["dps"] - 12.0) < 1e-6, "光柱每秒伤害不是 100%攻击力（12）"
+    assert abs(pillar.data["heal_ratio"] - 0.04) < 1e-6
+    assert abs(pillar.data["vs_soul_eater_mult"] - 1.5) < 1e-6
+    hp_before = target1.hp
+    caster_hp_before = caster1.hp
+    pillar.update(1.0, state1)
+    assert abs((hp_before - target1.hp) - 12.0) < 1e-6, "光柱 1 秒伤害不是 12"
+    assert abs((caster1.hp - caster_hp_before) - 30.0) < 1e-6, "光柱 1 秒治疗不是 4%×750=30"
+    for _ in range(4):
+        pillar.update(1.0, state1)
+    assert abs((hp_before - target1.hp) - 60.0) < 1e-6, "光柱 5 秒总伤害不是 60"
+    assert abs((caster1.hp - caster_hp_before) - 150.0) < 1e-6, "光柱 5 秒总治疗不是 150"
+    assert not pillar.alive, "光柱 5 秒后没有结束"
+
+    # 自身不在光柱内：不受治疗；仍对敌人造成伤害
+    state2, caster2, target2 = make_state(97321, 97322, caster_pos=(300, 300), target_pos=(420, 300))
+    caster2.hp = 400.0
+    caster2.mp = caster2.max_mp
+    target2.hp = 1000.0
+    target2.spell_resistance = 1.0
+    caster2.cast_skill(state2)
+    pillar2 = [e for e in state2["design_effects"] if e.effect_type == "pillar"][0]
+    hp_before = target2.hp
+    caster_hp_before = caster2.hp
+    pillar2.update(1.0, state2)
+    assert abs((hp_before - target2.hp) - 12.0) < 1e-6
+    assert abs(caster2.hp - caster_hp_before) < 1e-6, "自身在光柱外仍获得治疗"
+
+    # 对噬魂者 1.5 倍伤害：12×1.5=18，再由噬魂者受伤被动 +10HP/+10最大HP → 实际净扣 8HP、最大HP+10
+    state3, caster3, target3 = make_state(97331, 97332, target_job="DesignRole72_soul_eater")
+    caster3.mp = caster3.max_mp
+    target3.spell_resistance = 1.0
+    caster3.cast_skill(state3)
+    pillar3 = [e for e in state3["design_effects"] if e.effect_type == "pillar"][0]
+    hp_before = target3.hp
+    max_before = target3.max_hp
+    pillar3.update(1.0, state3)
+    assert abs((target3.max_hp - max_before) - 10.0) < 1e-6, "噬魂者受伤被动未触发"
+    assert abs((hp_before - target3.hp) - (18.0 - 10.0)) < 1e-6, \
+        "光柱对噬魂者伤害不是 1.5 倍（18，随后被动回复10）"
+    # 旧版普攻对噬魂者 +20% 已移除
+    assert abs(caster3.get_target_attack_bonus(target3) - 1.0) < 1e-6, \
+        "旧版普攻对噬魂者 +20% 仍生效"
+    print("[illuminator] 光启者重做 OK（耀眼50% / 半径80光柱 / 12法伤/秒 / 4%最大HP治疗 / 噬魂1.5×）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -3512,5 +3635,6 @@ if __name__ == "__main__":
     check_raincaller_rework()
     check_soul_eater_rework()
     check_spellblade_rework()
+    check_illuminator_rework()
     check_boss_portraits()
     print("ALL PASS")

@@ -2014,8 +2014,6 @@ class Character:
             return 1.0 + VERDICT_HASTE_DAMAGE_BONUS
         if self.job_name == "Bounty Hunter" and target is not None and target.owner_id == self.bounty_target_id:
             return 1.0 + BOUNTY_TARGET_DAMAGE_BONUS
-        if self.job_name == "DesignRole73_illuminator" and getattr(target, "job_name", None) == "DesignRole72_soul_eater":
-            return 1.2
         if self.job_name == "Sniper" and target is not None:
             distance = (target.pos - self.pos).length()
             distance_bonus = min(SNIPER_DISTANCE_BONUS_CAP, max(0.0, distance / SNIPER_DISTANCE_BONUS_STEP * SNIPER_DISTANCE_BONUS_PER_STEP))
@@ -7272,6 +7270,26 @@ class Character:
         elif hasattr(source, "owner") and isinstance(source.owner, Character):
             source_character = source.owner
         damage_kind = get_damage_kind(damage_type, source_character)
+        # 73 光启者【耀眼】：攻击光启者的敌人，普攻有 50% 概率完全无效
+        if self.job_name == ILLUMINATOR_JOB_NAME and damage > 0:
+            dt_text = str(damage_type)
+            basic_attack = (
+                dt_text in {"basic", "basic_melee", "basic_ranged"}
+                or dt_text.endswith("_basic")
+                or dt_text.endswith("_basic_melee")
+                or dt_text.startswith("weapon_")
+            )
+            attacker_is_enemy = (
+                source_character is None
+                or (source_character is not self and source_character.owner_id != self.owner_id)
+            )
+            if basic_attack and attacker_is_enemy and random.random() < ILLUMINATOR_DAZZLE_CHANCE:
+                if game_state is not None:
+                    spawn_damage_text(
+                        game_state, self, 0.0, text="耀眼·无效",
+                        color=ILLUMINATOR_DAZZLE_COLOR,
+                    )
+                return 0.0
         # 63 行刑官【处刑者 / 斩杀】：由行刑官造成的全部伤害加成
         if (
             source_character is not None
@@ -10180,14 +10198,6 @@ class Character:
             if self.design_construct_timer <= 0:
                 self.design_construct_timer += DESIGN_CONSTRUCT_INTERVAL
                 add_design_effect(game_state, DesignEffect("construct", self, random_spawn_point(ARENA_RECT, 20.0), radius=DESIGN_CONSTRUCT_RADIUS, lifetime=999.0))
-        if self.job_name == "DesignRole73_illuminator":
-            for enemy in get_targetables(game_state):
-                if enemy.alive and enemy.owner_id != self.owner_id:
-                    offset = self.pos - enemy.pos
-                    if offset.length_squared() > 0 and getattr(enemy, "vel", pygame.Vector2()).length_squared() > 0:
-                        if enemy.vel.normalize().dot(offset.normalize()) > 0.35:
-                            if isinstance(enemy, Character):
-                                enemy.apply_slow(0.2, 0.2)
         if self.job_name == "Sniper":
             if (self.pos - self.position_lock).length() <= 4.0:
                 self.sniper_stationary_timer = min(SNIPER_STATIONARY_READY_TIME, self.sniper_stationary_timer + dt)

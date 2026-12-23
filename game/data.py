@@ -1692,6 +1692,15 @@ SOUL_EATER_FEAST_BASE_DRAIN = 10.0
 SOUL_EATER_FEAST_MAXHP_RATIO = 0.01
 SOUL_EATER_FEAST_HEAL_PER_TARGET = 5.0
 SOUL_EATER_COLOR = (150, 132, 210)
+# 73 光启者【耀眼 / 圣光裁决】
+ILLUMINATOR_JOB_NAME = "DesignRole73_illuminator"
+ILLUMINATOR_DAZZLE_CHANCE = 0.50
+ILLUMINATOR_DAZZLE_COLOR = (255, 242, 180)
+ILLUMINATOR_PILLAR_RADIUS = 80.0
+ILLUMINATOR_PILLAR_DURATION = 5.0
+ILLUMINATOR_PILLAR_DAMAGE_RATIO = 1.0
+ILLUMINATOR_PILLAR_HEAL_MAXHP_RATIO = 0.04
+ILLUMINATOR_PILLAR_SOUL_EATER_MULT = 1.5
 RAIN_FX_COUNT = 54
 RAIN_FX_ANGLE_SLOPE = 0.45
 RAIN_FX_SPEED = 760.0
@@ -4280,6 +4289,12 @@ TOKEN_DAMAGE_ROWS = {
         ("符文共鸣", "每次命中 +1 层【符文】（上限 {SPELLBLADE_RUNE_MAX:g} 层，持续 {SPELLBLADE_RUNE_DURATION:g} 秒并刷新）；每层伤害 +4%、攻速 +3%"),
         ("三相轮转", "法术 → 物理 → 真实循环；真实伤害无视双抗且伤害 ×1.3"),
         ("追踪魔法弹", "每刀附带 {SPELLBLADE_ORB_DAMAGE:g} 点追踪魔法弹（法术）"),
+    ],
+    "holy_pillar": [
+        ("圣光裁决", "瞄准最近敌人，光柱半径 {ILLUMINATOR_PILLAR_RADIUS:g}、持续 {ILLUMINATOR_PILLAR_DURATION:g} 秒；每秒 {ILLUMINATOR_PILLAR_DAMAGE_RATIO:.0%} 攻击力法术伤害"),
+        ("圣光庇护", "自身在光柱内时，每秒回复 {ILLUMINATOR_PILLAR_HEAL_MAXHP_RATIO:.0%} 最大生命值"),
+        ("噬魂克制", "对噬魂者造成 ×{ILLUMINATOR_PILLAR_SOUL_EATER_MULT:g} 伤害"),
+        ("耀眼", "敌人普攻有 {ILLUMINATOR_DAZZLE_CHANCE:.0%} 概率对光启者无效"),
     ],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
     "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],
