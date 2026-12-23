@@ -6827,7 +6827,7 @@ class Character:
             return
         if self.is_sentinel():
             return
-        if self.job_name == "DesignRole64_dreamweaver":
+        if self.job_name == DREAMWEAVER_JOB_NAME:
             return
         if self.design_tide_link_active:
             duration *= 1.0 - TIDE_CC_REDUCTION
@@ -6835,14 +6835,14 @@ class Character:
         self.slow_factor = max(self.slow_factor, amount)
 
     def apply_stun(self, duration):
-        if self.control_immunity_timer > 0 or self.job_name == "DesignRole64_dreamweaver":
+        if self.control_immunity_timer > 0 or self.job_name == DREAMWEAVER_JOB_NAME:
             return
         if self.design_tide_link_active:
             duration *= 1.0 - TIDE_CC_REDUCTION
         self.stun_timer = max(self.stun_timer, duration)
 
     def apply_root(self, duration):
-        if self.control_immunity_timer > 0 or self.job_name == "DesignRole64_dreamweaver":
+        if self.control_immunity_timer > 0 or self.job_name == DREAMWEAVER_JOB_NAME:
             return
         if self.design_tide_link_active:
             duration *= 1.0 - TIDE_CC_REDUCTION
@@ -11731,6 +11731,8 @@ class Character:
         # 控制类
         if getattr(self, "stun_timer", 0.0) > 0:
             entries.append(("stun", 1))
+        if getattr(self, "sleep_timer", 0.0) > 0:
+            entries.append(("sleep", 1))
         if getattr(self, "freeze_timer", 0.0) > 0:
             entries.append(("freeze", 1))
         if getattr(self, "design_lich_deep_frozen", False):

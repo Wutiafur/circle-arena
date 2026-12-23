@@ -529,6 +529,12 @@ GUILLOTINE_ATTACK_RATIO = 1.0
 GUILLOTINE_LOW_HP_THRESHOLD = 0.50
 GUILLOTINE_LOW_HP_DAMAGE_MULT = 1.5
 GUILLOTINE_BLEED_STACKS = 2
+# 64 织梦者【深度睡眠 / 梦境漫步】
+DREAMWEAVER_JOB_NAME = "DesignRole64_dreamweaver"
+DREAMWEAVER_SKILL_MP_COST = 60.0
+DREAMWEAVER_SLEEP_DURATION = 4.0
+DREAMWEAVER_SLEEP_WAKE_MULTIPLIER = 2.0
+DREAMWEAVER_SLEEP_COLOR = (156, 140, 220)
 PYRO_BREATH_DURATION = 5.0
 PYRO_BREATH_INTERVAL = 1.0
 PYRO_BREATH_DAMAGE = 20.0
@@ -4230,6 +4236,11 @@ TOKEN_DAMAGE_ROWS = {
         ("处刑者", "对所有生命低于 50% 的敌人造成的伤害 +20%"),
         ("斩杀", "普攻对生命低于 15% 的敌人直接斩杀；成功后自身伤害 +25% 持续 5 秒"),
     ],
+    "deep_sleep": [
+        ("深度睡眠", "消耗 {DREAMWEAVER_SKILL_MP_COST:g} MP；使生命最高的敌人沉睡 {DREAMWEAVER_SLEEP_DURATION:g} 秒"),
+        ("梦境漫步", "永远免疫减速、定身与眩晕"),
+        ("受击惊醒", "受到伤害立即醒来，且该次伤害 ×{DREAMWEAVER_SLEEP_WAKE_MULTIPLIER:g}"),
+    ],
     "blood_contract": [("自身代价", "最多消耗 50 点生命（不低于 1）"),
                        ("对敌伤害", "等于本次已消耗的生命值（真实伤害）")],
     "one_inch_punch": [("寸拳伤害", "自身普攻伤害 × 4")],
@@ -5118,6 +5129,7 @@ def get_pokedex_data(key):
 STATUS_ICON_DEFS = {
     # key: (形状, 颜色, 名称, 说明)
     "stun": ("circle", (200, 160, 255), "眩晕", "无法移动与攻击，持续期间完全失去行动能力"),
+    "sleep": ("dot", (156, 140, 220), "沉睡", "无法行动；受击立即醒来，且该次伤害 ×2"),
     "freeze": ("hex", (150, 220, 255), "冰冻", "无法移动；冻结期间受到的法术伤害 +50%"),
     "deep_freeze": ("snow", (178, 228, 255), "深度冰冻", "冻结直到失去深度冰冻；护盾耗尽时死亡；获得解冻时解除并回复 50% 生命"),
     "execute_buff": ("slash", (220, 72, 72), "斩杀", "造成的伤害 +25%（斩杀成功后 5 秒）"),
@@ -5364,6 +5376,7 @@ POKEDEX_CATEGORY_SUPPORT = [
     "DesignRole104_ghost_priest", "DesignRole112_bannerbearer", "DesignRole113_soul_alchemist",
     "DesignRole114_squad_commander", "DesignRole118_tide_sprite", "DesignRole122_zashiki",
     "DesignRole62_lich",
+    "DesignRole64_dreamweaver",
     "DesignRole123_envy_priest", "DesignRole126_envy_prelate", "DesignRole128_lightweaver",
     "DesignRole129_hammerman", "DesignRole134_dawn_acolyte", "DesignRole135_ripple_miko",
     "DesignRole143_undying_rites", "DesignRole147_hymnweaver", "DesignRole149_resonance_chanter",
@@ -6538,6 +6551,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole57_gambler": GAMBLER_DICE_MP_COST,
     # 58 虚空行者：技能【黑洞坍缩】固定 150 MP
     "DesignRole58_voidwalker": VOIDWALKER_BLACKHOLE_MP_COST,
+    # 64 织梦者：技能【深度睡眠】固定 60 MP
+    "DesignRole64_dreamweaver": DREAMWEAVER_SKILL_MP_COST,
 }
 MP_RATE_ROLE_OVERRIDES = {
     "DesignRole54_jester": JOKER_ATTACK_MP_GAIN,

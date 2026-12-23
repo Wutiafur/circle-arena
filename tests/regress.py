@@ -2632,6 +2632,72 @@ def check_executioner_rework():
     print("[executioner] 行刑官重做 OK（HP 1300 / 斩杀 / 处刑者 / 断头台60+100%攻击）")
 
 
+def check_dreamweaver_rework():
+    """织梦者：辅助/800 生命、60MP 深度睡眠、受击双倍醒来与三控免疫。"""
+    from game.character import Character
+
+    job = "DesignRole64_dreamweaver"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "织梦者"
+    assert data.get("category") == "辅助", "织梦者定位不是辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 800.0) < 1e-6, "织梦者生命不是 800"
+    assert abs(data["attack_damage"] - 5.0) < 1e-6, "织梦者攻击不是 5"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "织梦者攻速不是 2s/次"
+    assert abs(data["move_speed"] - 110.0) < 1e-6, "织梦者移速不是 110"
+    assert abs(config.get("max_mp", 0.0) - 60.0) < 1e-6, "织梦者最大 MP 不是 60"
+    description = data.get("display_skill_description", "")
+    for phrase in ("永远免疫减速、定身和眩晕", "深度睡眠（60mp）",
+                   "使血量最高敌人沉睡4秒", "受击即醒受双倍伤"):
+        assert phrase in description, "织梦者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("60 MP", "4 秒", "×2"):
+        assert phrase in rows_text, "织梦者技能伤害展示缺少: %s" % phrase
+    assert "sleep" in game.STATUS_ICON_DEFS
+
+    state = game.create_game_state(2, True)
+    dreamer = Character(job, 98201, (300, 300), owner_id=1)
+    high = Character("Knight", 98202, (400, 300), owner_id=2)
+    low = Character("Knight", 98203, (420, 320), owner_id=2)
+    for character in (dreamer, high, low):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+        character.spell_resistance = 1.0
+    high.hp = 1000.0
+    low.hp = 800.0
+    state["characters"] = [dreamer, high, low]
+    state["elapsed_time"] = 10.0
+
+    # 梦境漫步：永远免疫减速、定身和眩晕
+    dreamer.apply_slow(0.5, 2.0)
+    dreamer.apply_root(2.0)
+    dreamer.apply_stun(2.0)
+    assert dreamer.slow_timer == 0.0 and dreamer.root_timer == 0.0 and dreamer.stun_timer == 0.0, \
+        "织梦者没有免疫减速/定身/眩晕"
+
+    # 深度睡眠：60 MP，血量最高敌人沉睡 4 秒
+    dreamer.mp = dreamer.max_mp
+    dreamer.cast_skill(state)
+    assert abs(dreamer.mp) < 1e-6, "深度睡眠没有消耗 60 MP"
+    assert high.sleep_timer == 4.0 and high.stun_timer == 4.0, "血量最高敌人没有沉睡 4 秒"
+    assert low.sleep_timer == 0.0, "深度睡眠错误作用于非最高血量敌人"
+    assert ("sleep", 1) in high.get_status_entries()
+
+    # 受击即醒，且该次伤害 ×2；后续正常伤害
+    hp_before = high.hp
+    high.take_damage(10.0, damage_type="design_physical_test", game_state=state)
+    assert abs((hp_before - high.hp) - 20.0) < 1e-6, "沉睡受击没有受到双倍伤害"
+    assert high.sleep_timer == 0.0 and high.stun_timer == 0.0, "受击后没有立即醒来"
+    assert ("sleep", 1) not in high.get_status_entries()
+    hp_before = high.hp
+    high.take_damage(10.0, damage_type="design_physical_test", game_state=state)
+    assert abs((hp_before - high.hp) - 10.0) < 1e-6, "醒来后伤害仍是双倍"
+    print("[dreamweaver] 织梦者重做 OK（HP 800 / 辅助 / 60MP / 深度睡眠 / 受击双倍 / 三控免疫）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -2699,5 +2765,6 @@ if __name__ == "__main__":
     check_ronin_rework()
     check_frost_lich_rework()
     check_executioner_rework()
+    check_dreamweaver_rework()
     check_boss_portraits()
     print("ALL PASS")

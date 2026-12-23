@@ -6148,7 +6148,16 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "deep_sleep":
         target = select_highest_hp_enemy(caster, game_state["characters"])
         if target is not None:
-            target.apply_sleep(4.0)
+            target.apply_sleep(DREAMWEAVER_SLEEP_DURATION)
+            if game_state is not None:
+                spawn_damage_text(
+                    game_state, target, 0.0, text="深度睡眠",
+                    color=DREAMWEAVER_SLEEP_COLOR,
+                )
+                spawn_attack_impact(
+                    game_state, target.pos, DREAMWEAVER_SLEEP_COLOR,
+                    radius=20, thickness=2, burst_count=10,
+                )
     elif token == "drone":
         game_state["design_summons"].append(DesignSummon(caster, "drone", caster.pos + random_unit_vector() * 18))
     elif token == "blood_contract":
