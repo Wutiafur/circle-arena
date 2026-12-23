@@ -4436,6 +4436,17 @@ class Character:
                     hit_target.pos,
                     color=QI_SWORD_COLOR, duration=0.16, scale=0.9, impact_only=True,
                 )
+                spawn_qi_sword_return(
+                    _state,
+                    hit_target.pos,
+                    hit_target.pos,
+                    self,
+                    color=QI_SWORD_COLOR,
+                    duration=0.28,
+                    scale=0.9,
+                    return_only=True,
+                    return_offset=pygame.Vector2(-hit_dir.y, hit_dir.x) * 6.0,
+                )
             if callable(_user):
                 _user(projectile, hit_target, dealt, hgs)
 
@@ -4507,7 +4518,11 @@ class Character:
         self.update_rect()
         slash_color = QI_CHENGXIN_COLOR if self.design_qi_chengxin_active else QI_SWORD_COLOR
         game_state["beam_events"].append(BeamEvent(start, wave_end, slash_color))
-        damage = self.get_current_basic_damage() * QI_DINGFENG_DAMAGE_RATIO
+        intent_at_cast = int(self.design_qi_sword_intent)
+        damage = (
+            self.get_current_basic_damage() * QI_DINGFENG_DAMAGE_RATIO
+            + QI_DINGFENG_INTENT_DAMAGE * intent_at_cast
+        )
         hits = 0
         for enemy in enemies:
             if not getattr(enemy, "alive", False):

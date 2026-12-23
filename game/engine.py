@@ -1122,6 +1122,180 @@ def spawn_qi_sword_strike(
     return effect
 
 
+class QiSwordReturnEffect:
+    """76 练气士飞剑往返动画：飞剑飞出 → 划向目标 → 命中剑弧 → 飞回练气士身边。"""
+
+    def __init__(
+        self, start, end, owner, color=QI_SWORD_COLOR, duration=0.46, delay=0.0,
+        scale=1.0, return_offset=(0.0, 0.0), return_only=False,
+    ):
+        self.start = pygame.Vector2(start)
+        self.end = pygame.Vector2(end)
+        self.return_to = owner
+        self.color = color
+        self.duration = max(0.12, float(duration))
+        self.delay = max(0.0, float(delay))
+        self.scale = max(0.4, float(scale))
+        self.return_offset = pygame.Vector2(return_offset)
+        self.return_only = bool(return_only)
+        self.timer = 0.0
+        self.alive = True
+        self.effect_type = "qi_sword_strike"
+        self.impact_only = False
+
+    def update(self, dt, game_state=None):
+        self.timer += dt
+        if self.timer >= self.delay + self.duration:
+            self.alive = False
+
+    def _return_target_pos(self):
+        owner = self.return_to
+        if owner is None:
+            base = pygame.Vector2(self.end)
+        elif hasattr(owner, "pos"):
+            base = pygame.Vector2(owner.pos)
+        else:
+            base = pygame.Vector2(owner)
+        return base + self.return_offset
+
+    def _draw_hit_arc(self, surface, center, direction, arc_progress, alpha):
+        if alpha <= 0:
+            return
+        if direction.length_squared() > 0:
+            direction = direction.normalize()
+        else:
+            direction = pygame.Vector2(1.0, 0.0)
+        angle = math.atan2(direction.y, direction.x)
+        radius = (14.0 + 12.0 * arc_progress) * self.scale
+        pad = int(radius + 12)
+        overlay = pygame.Surface((pad * 2, pad * 2), pygame.SRCALPHA)
+        c = (pad, pad)
+        outer = []
+        inner = []
+        for step in range(9):
+            ray_angle = angle + math.radians(-70.0 + 140.0 * step / 8.0)
+            ray = pygame.Vector2(math.cos(ray_angle), math.sin(ray_angle))
+            outer.append((round(c[0] + ray.x * radius), round(c[1] + ray.y * radius)))
+            inner.append((round(c[0] + ray.x * radius * 0.56), round(c[1] + ray.y * radius * 0.56)))
+        crescent = outer + list(reversed(inner))
+        pygame.draw.polygon(overlay, (*self.color, max(18, int(alpha * 0.45))), crescent)
+        pygame.draw.lines(
+            overlay, (*mix_color(self.color, (255, 255, 255), 0.7), int(alpha)),
+            False, outer, 2,
+        )
+        pygame.draw.circle(
+            overlay, (*mix_color(self.color, (255, 255, 255), 0.85), max(24, int(alpha * 0.5))),
+            c, max(2, round(radius * 0.18)), 1,
+        )
+        surface.blit(overlay, (round(center.x) - pad, round(center.y) - pad))
+
+    def _draw_flight(self, surface, segment_start, segment_end, fraction, direction, alpha):
+        if fraction <= 0.0 or alpha <= 0:
+            return
+        fraction = clamp(fraction, 0.0, 1.0)
+
+        def ease(value):
+            return 1.0 - (1.0 - value) ** 2.4
+
+        current = segment_start.lerp(segment_end, ease(fraction))
+        if direction.length_squared() > 0:
+            direction = direction.normalize()
+        else:
+            direction = pygame.Vector2(1.0, 0.0)
+        angle = math.atan2(direction.y, direction.x)
+        blade_len = 26.0 * self.scale
+        blade_w = 7.0 * self.scale
+        min_x = int(min(segment_start.x, segment_end.x, current.x) - 40)
+        min_y = int(min(segment_start.y, segment_end.y, current.y) - 40)
+        max_x = int(max(segment_start.x, segment_end.x, current.x) + 40)
+        max_y = int(max(segment_start.y, segment_end.y, current.y) + 40)
+        overlay = pygame.Surface((max(1, max_x - min_x), max(1, max_y - min_y)), pygame.SRCALPHA)
+        for ghost_index in range(5, 0, -1):
+            ghost_fraction = max(0.0, fraction - ghost_index * 0.07)
+            ghost_pos = segment_start.lerp(segment_end, ease(ghost_fraction))
+            ghost_alpha = int(alpha * (0.30 * (6 - ghost_index) / 5.0))
+            draw_qi_sword_shape(
+                overlay,
+                (ghost_pos.x - min_x, ghost_pos.y - min_y),
+                angle,
+                blade_len * (1.0 - ghost_index * 0.06),
+                blade_w * (1.0 - ghost_index * 0.05),
+                self.color,
+                max(14, ghost_alpha),
+            )
+        # 飞行方向光轨
+        trail_start = segment_start.lerp(current, 0.62)
+        pygame.draw.line(
+            overlay, (*mix_color(self.color, (255, 255, 255), 0.55), max(18, int(alpha * 0.40))),
+            (round(trail_start.x - min_x), round(trail_start.y - min_y)),
+            (round(current.x - min_x), round(current.y - min_y)),
+            max(1, round(3.0 * self.scale)),
+        )
+        draw_qi_sword_shape(
+            overlay,
+            (current.x - min_x, current.y - min_y),
+            angle,
+            blade_len,
+            blade_w,
+            self.color,
+            alpha,
+        )
+        surface.blit(overlay, (min_x, min_y))
+
+    def draw(self, surface):
+        if not self.alive or self.timer < self.delay:
+            return
+        progress = clamp((self.timer - self.delay) / self.duration, 0.0, 1.0)
+        start = self.start
+        end = self.end
+        dest = self._return_target_pos()
+        out_direction = end - start
+        return_direction = dest - end
+        if self.return_only:
+            direction = dest - start
+            fade_in = clamp(progress / 0.14, 0.0, 1.0)
+            fade_out = clamp((1.0 - progress) / 0.24, 0.0, 1.0)
+            alpha = int(255 * fade_in * (0.25 + 0.75 * fade_out))
+            self._draw_flight(surface, start, dest, progress, direction, alpha)
+            return
+        out_end = 0.40
+        hit_end = 0.58
+        if progress < out_end:
+            out_fraction = progress / out_end
+            alpha = int(255 * clamp(out_fraction / 0.18, 0.0, 1.0))
+            self._draw_flight(surface, start, end, out_fraction, out_direction, alpha)
+        elif progress < hit_end:
+            hit_progress = (progress - out_end) / (hit_end - out_end)
+            self._draw_hit_arc(
+                surface, end, out_direction, hit_progress,
+                int(245 * (1.0 - 0.35 * hit_progress)),
+            )
+            # 命中时剑身短暂悬停
+            self._draw_flight(
+                surface, start, end, 1.0, out_direction,
+                int(200 * (0.55 + 0.45 * (1.0 - hit_progress))),
+            )
+        else:
+            return_fraction = (progress - hit_end) / (1.0 - hit_end)
+            alpha = int(255 * (0.30 + 0.70 * clamp((1.0 - return_fraction) / 0.22, 0.0, 1.0)))
+            self._draw_flight(surface, end, dest, return_fraction, return_direction, alpha)
+
+
+def spawn_qi_sword_return(
+    game_state, start, end, owner, color=QI_SWORD_COLOR, duration=0.46, delay=0.0,
+    scale=1.0, return_offset=(0.0, 0.0), return_only=False,
+):
+    """飞行→命中→飞回练气士的飞剑往返动画。"""
+    if game_state is None:
+        return None
+    effect = QiSwordReturnEffect(
+        start, end, owner, color=color, duration=duration, delay=delay,
+        scale=scale, return_offset=return_offset, return_only=return_only,
+    )
+    game_state["design_effects"].append(effect)
+    return effect
+
+
 class Projectile:
     def __init__(
         self,
@@ -4821,14 +4995,16 @@ def fire_design_basic_attack(attacker, target, game_state):
                     + side_vec * (((sword_index % 3) - 1) * 4.0)
                     - direction * (((sword_index % 2) - 0.5) * 4.0)
                 )
-                spawn_qi_sword_strike(
+                spawn_qi_sword_return(
                     game_state,
                     sword_start,
                     sword_end,
+                    attacker,
                     color=QI_CHENGXIN_COLOR,
-                    duration=0.22,
+                    duration=0.46,
                     delay=(sword_index % 3) * 0.015,
                     scale=1.12,
+                    return_offset=side_vec * (offset * 3.0),
                 )
                 if getattr(target, "alive", False):
                     target.take_damage(

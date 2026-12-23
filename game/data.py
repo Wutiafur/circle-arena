@@ -4371,7 +4371,7 @@ TOKEN_DAMAGE_ROWS = {
     "flying_swords": [
         ("快剑", "普攻造成 {QI_BASIC_DAMAGE_RATIO:.0%} 攻击力物理伤害；命中 +1 点青溟剑势"),
         ("青溟剑势", "无上限；普攻命中 +1、主动技能命中 +1；达到 {QI_CHENGXIN_THRESHOLD:g} 点后下一次万剑归宗自动强化爆发"),
-        ("定风波", "冷却 {QI_DINGFENG_COOLDOWN:g} 秒；向前突进并斩出穿透剑气，造成 {QI_DINGFENG_DAMAGE_RATIO:.0%} 攻击力物理伤害；每命中 1 名敌人 +1 点剑势"),
+        ("定风波", "冷却 {QI_DINGFENG_COOLDOWN:g} 秒；向前突进并斩出穿透剑气，造成（{QI_DINGFENG_DAMAGE_RATIO:.0%} 攻击力 + {QI_DINGFENG_INTENT_DAMAGE:g}×当前剑势）物理伤害；每命中 1 名敌人 +1 点剑势"),
         ("万剑归宗（常态）", "剑势 < {QI_CHENGXIN_THRESHOLD:g} 点；消耗 {QI_ULT_MP_COST:g} MP，射出 {QI_SWORD_MIN_COUNT:g} + 场上武器点数 把追踪飞剑，每把 {QI_SWORD_DAMAGE:g} 物理伤害；释放后 +{QI_FLYING_SWORD_GAIN_AFTER:g} 点剑势"),
         ("万剑归宗（强化）", "剑势 ≥ {QI_CHENGXIN_THRESHOLD:g} 点时消耗全部剑势，进入澄心境 {QI_CHENGXIN_DURATION:g} 秒；开启获得 {QI_CHENGXIN_BASE_SWORDS:g} 把 + 超过 {QI_CHENGXIN_THRESHOLD:g} 点的剑势部分 飞剑"),
         ("澄心境", "普攻攻速 +{QI_CHENGXIN_ATTACK_SPEED_BONUS:.0%}、普攻伤害 +{QI_CHENGXIN_BASIC_DAMAGE_BONUS:.0%}；每次普攻全部飞剑各造成 {QI_CHENGXIN_SYNC_SWORD_RATIO:.0%} 攻击力物理伤害"),
@@ -6340,6 +6340,7 @@ QI_BASIC_DAMAGE_RATIO = 0.80
 QI_ULT_MP_COST = 150.0
 QI_DINGFENG_COOLDOWN = 6.0
 QI_DINGFENG_DAMAGE_RATIO = 2.0
+QI_DINGFENG_INTENT_DAMAGE = 12.0
 QI_DINGFENG_DASH_DISTANCE = 80.0
 QI_DINGFENG_RANGE = 300.0
 QI_DINGFENG_HALF_WIDTH = 30.0
