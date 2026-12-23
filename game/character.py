@@ -4421,6 +4421,24 @@ class Character:
             direction = self.recent_move_dir.normalize()
         else:
             direction = pygame.Vector2(1.0, 0.0)
+        user_on_hit = on_hit
+
+        def qi_sword_hit_fx(projectile, hit_target, dealt, hgs, _user=user_on_hit, _state=game_state):
+            if dealt > 0 and hit_target is not None:
+                hit_dir = (
+                    projectile.vel.normalize()
+                    if getattr(projectile, "vel", pygame.Vector2()).length_squared() > 0
+                    else pygame.Vector2(1.0, 0.0)
+                )
+                spawn_qi_sword_strike(
+                    _state,
+                    hit_target.pos - hit_dir * 24.0,
+                    hit_target.pos,
+                    color=QI_SWORD_COLOR, duration=0.16, scale=0.9, impact_only=True,
+                )
+            if callable(_user):
+                _user(projectile, hit_target, dealt, hgs)
+
         spawn_design_projectile(
             self,
             game_state,
@@ -4430,9 +4448,11 @@ class Character:
             QI_SWORD_COLOR,
             speed=QI_FLYING_SWORD_SPEED,
             max_range=QI_FLYING_SWORD_RANGE,
+            visual_shape="qi_sword",
+            visual_radius=5.0,
             homing_strength=QI_FLYING_SWORD_HOMING,
             homing_target_id=id(target),
-            on_hit=on_hit,
+            on_hit=qi_sword_hit_fx,
         )
 
     def start_qi_chengxin(self, game_state=None, sword_count=None):
@@ -4534,11 +4554,42 @@ class Character:
         self.design_qi_chengxin_tick = 0.0
         if game_state is not None and self.alive:
             finish_damage = self.get_current_basic_damage() * QI_CHENGXIN_FINISH_DAMAGE_RATIO
+            center = pygame.Vector2(self.pos)
+            # 收势剑阵：8 道飞剑向四周射出
+            for ring_index in range(8):
+                ring_angle = ring_index * math.tau / 8.0 + 0.22
+                ring_dir = pygame.Vector2(math.cos(ring_angle), math.sin(ring_angle))
+                spawn_qi_sword_strike(
+                    game_state,
+                    center,
+                    center + ring_dir * QI_CHENGXIN_FINISH_RADIUS,
+                    color=QI_CHENGXIN_COLOR,
+                    duration=0.28,
+                    delay=ring_index * 0.012,
+                    scale=1.32,
+                )
             for target in get_targetables(game_state):
                 if not target.alive or target.owner_id == self.owner_id:
                     continue
                 if (target.pos - self.pos).length() > QI_CHENGXIN_FINISH_RADIUS + getattr(target, "radius", 0.0):
                     continue
+                aim = target.pos - self.pos
+                if aim.length_squared() > 0:
+                    aim_angle = math.atan2(aim.y, aim.x)
+                else:
+                    aim_angle = 0.0
+                for spread_index, spread_deg in enumerate((-26.0, 0.0, 26.0)):
+                    shot_angle = aim_angle + math.radians(spread_deg)
+                    shot_dir = pygame.Vector2(math.cos(shot_angle), math.sin(shot_angle))
+                    spawn_qi_sword_strike(
+                        game_state,
+                        center + shot_dir * (self.radius * 0.35),
+                        target.pos,
+                        color=QI_CHENGXIN_COLOR,
+                        duration=0.24,
+                        delay=spread_index * 0.018,
+                        scale=1.18,
+                    )
                 target.take_damage(
                     finish_damage * self.get_target_attack_bonus(target),
                     source=self,

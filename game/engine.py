@@ -941,6 +941,187 @@ def spawn_weapon_orb(arena_rect, characters, weapon_orbs):
     return WeaponOrb(random.choice(WEAPON_ORB_POOL), random_spawn_point(arena_rect, WEAPON_ORB_RADIUS + 12))
 
 
+def draw_qi_sword_shape(surface, center, angle, length, width, color, alpha=255):
+    """76 练气士：绘制一把带灵光与护手的飞剑，支持半透明拖尾。"""
+    if alpha <= 0:
+        return
+    center = pygame.Vector2(center)
+    forward = pygame.Vector2(math.cos(angle), math.sin(angle))
+    side = pygame.Vector2(-forward.y, forward.x)
+    half_len = length * 0.5
+    half_w = width * 0.5
+    tip = center + forward * half_len
+    back = center - forward * half_len
+    glow_color = (*mix_color(color, (255, 255, 255), 0.45), max(20, int(alpha * 0.34)))
+    blade_fill = (*mix_color(color, (255, 255, 255), 0.62), int(alpha))
+    edge_color = (*mix_color(color, (255, 255, 255), 0.25), int(alpha))
+    # 外晕
+    glow = [
+        back + side * half_w * 1.8,
+        center + forward * half_len * 0.2 + side * half_w * 2.2,
+        tip + forward * 4.0,
+        center + forward * half_len * 0.2 - side * half_w * 2.2,
+        back - side * half_w * 1.8,
+    ]
+    pygame.draw.polygon(surface, glow_color, [(round(p.x), round(p.y)) for p in glow])
+    # 剑身
+    blade = [
+        back + side * half_w * 0.7,
+        center + forward * half_len * 0.18 + side * half_w,
+        tip,
+        center + forward * half_len * 0.18 - side * half_w,
+        back - side * half_w * 0.7,
+    ]
+    pygame.draw.polygon(surface, blade_fill, [(round(p.x), round(p.y)) for p in blade])
+    pygame.draw.aalines(surface, edge_color, True, [(round(p.x), round(p.y)) for p in blade])
+    # 剑脊
+    pygame.draw.line(
+        surface, (*mix_color(color, (255, 255, 255), 0.85), max(80, int(alpha * 0.75))),
+        (round(back.x), round(back.y)), (round(tip.x), round(tip.y)), 1,
+    )
+    # 护手与剑柄
+    guard_center = center - forward * half_len * 0.72
+    guard_half = side * (half_w * 2.0 + 1.6)
+    pygame.draw.line(
+        surface, (*mix_color(color, (255, 244, 210), 0.55), int(alpha)),
+        (round((guard_center + guard_half).x), round((guard_center + guard_half).y)),
+        (round((guard_center - guard_half).x), round((guard_center - guard_half).y)), 2,
+    )
+    hilt_end = guard_center - forward * (half_len * 0.45)
+    pygame.draw.line(
+        surface, (58, 86, 80, int(alpha)),
+        (round(guard_center.x), round(guard_center.y)),
+        (round(hilt_end.x), round(hilt_end.y)), max(2, round(width * 0.5)),
+    )
+    pygame.draw.circle(
+        surface, (*mix_color(color, (255, 255, 255), 0.78), int(alpha)),
+        (round(hilt_end.x), round(hilt_end.y)), max(1, round(width * 0.38)),
+    )
+
+
+class QiSwordStrikeEffect:
+    """76 练气士飞剑攻击动画：飞剑突刺 + 残影拖尾 + 命中剑弧（可仅播放命中弧）。"""
+
+    def __init__(
+        self, start, end, color=QI_SWORD_COLOR, duration=0.22, delay=0.0,
+        scale=1.0, impact_only=False,
+    ):
+        self.start = pygame.Vector2(start)
+        self.end = pygame.Vector2(end)
+        self.color = color
+        self.duration = max(0.06, float(duration))
+        self.delay = max(0.0, float(delay))
+        self.scale = max(0.4, float(scale))
+        self.impact_only = bool(impact_only)
+        self.timer = 0.0
+        self.alive = True
+        self.effect_type = "qi_sword_strike"
+
+    def update(self, dt, game_state=None):
+        self.timer += dt
+        if self.timer >= self.delay + self.duration:
+            self.alive = False
+
+    def draw(self, surface):
+        if not self.alive or self.timer < self.delay:
+            return
+        progress = clamp((self.timer - self.delay) / self.duration, 0.0, 1.0)
+        end = pygame.Vector2(self.end)
+        direction = end - self.start
+        if direction.length_squared() > 0:
+            direction = direction.normalize()
+        else:
+            direction = pygame.Vector2(1.0, 0.0)
+        angle = math.atan2(direction.y, direction.x)
+        fade_in = clamp(progress / 0.18, 0.0, 1.0)
+        fade_out = clamp((1.0 - progress) / 0.32, 0.0, 1.0)
+        alpha = int(255 * fade_in * (0.35 + 0.65 * fade_out))
+        # 命中剑弧
+        if self.impact_only or progress >= 0.68:
+            arc_progress = 1.0 if self.impact_only else clamp((progress - 0.68) / 0.32, 0.0, 1.0)
+            arc_alpha = int(255 * (1.0 - progress) if self.impact_only else 230 * (1.0 - arc_progress))
+            if arc_alpha > 0:
+                side = pygame.Vector2(-direction.y, direction.x)
+                radius = (14.0 + 12.0 * arc_progress) * self.scale
+                pad = int(radius + 12)
+                overlay = pygame.Surface((pad * 2, pad * 2), pygame.SRCALPHA)
+                c = (pad, pad)
+                points_outer = []
+                points_inner = []
+                for step in range(9):
+                    a = angle + math.radians(-70.0 + 140.0 * step / 8.0)
+                    ray = pygame.Vector2(math.cos(a), math.sin(a))
+                    points_outer.append((round(c[0] + ray.x * radius), round(c[1] + ray.y * radius)))
+                    points_inner.append((round(c[0] + ray.x * radius * 0.56), round(c[1] + ray.y * radius * 0.56)))
+                crescent = points_outer + list(reversed(points_inner))
+                pygame.draw.polygon(overlay, (*self.color, max(20, int(arc_alpha * 0.45))), crescent)
+                pygame.draw.lines(
+                    overlay, (*mix_color(self.color, (255, 255, 255), 0.7), arc_alpha),
+                    False, points_outer, 2,
+                )
+                pygame.draw.circle(
+                    overlay, (*mix_color(self.color, (255, 255, 255), 0.85), max(30, arc_alpha // 2)),
+                    c, max(2, round(radius * 0.18)), 1,
+                )
+                surface.blit(overlay, (round(end.x) - pad, round(end.y) - pad))
+            if self.impact_only:
+                return
+        # 飞行中的飞剑与残影
+        eased = 1.0 - (1.0 - progress) ** 2.4
+        current = self.start.lerp(end, eased)
+        blade_len = 26.0 * self.scale
+        blade_w = 7.0 * self.scale
+        min_x = int(min(self.start.x, end.x) - 36)
+        min_y = int(min(self.start.y, end.y) - 36)
+        max_x = int(max(self.start.x, end.x) + 36)
+        max_y = int(max(self.start.y, end.y) + 36)
+        overlay = pygame.Surface((max(1, max_x - min_x), max(1, max_y - min_y)), pygame.SRCALPHA)
+        for ghost_index in range(5, 0, -1):
+            ghost_progress = max(0.0, eased - ghost_index * 0.048)
+            ghost_pos = self.start.lerp(end, ghost_progress)
+            ghost_alpha = int(alpha * (0.26 * (6 - ghost_index) / 5.0))
+            if ghost_index == 1:
+                ghost_pos_local = pygame.Vector2(ghost_pos.x - min_x, ghost_pos.y - min_y)
+                pygame.draw.circle(
+                    overlay, (*mix_color(self.color, (255, 255, 255), 0.5), max(25, ghost_alpha * 2)),
+                    (round(ghost_pos_local.x), round(ghost_pos_local.y)), int(7 * self.scale), 1,
+                )
+            draw_qi_sword_shape(
+                overlay,
+                (ghost_pos.x - min_x, ghost_pos.y - min_y),
+                angle,
+                blade_len * (1.0 - ghost_index * 0.07),
+                blade_w * (1.0 - ghost_index * 0.06),
+                self.color,
+                max(16, ghost_alpha),
+            )
+        draw_qi_sword_shape(
+            overlay,
+            (current.x - min_x, current.y - min_y),
+            angle,
+            blade_len,
+            blade_w,
+            self.color,
+            alpha,
+        )
+        surface.blit(overlay, (min_x, min_y))
+
+
+def spawn_qi_sword_strike(
+    game_state, start, end, color=QI_SWORD_COLOR, duration=0.22, delay=0.0,
+    scale=1.0, impact_only=False,
+):
+    """把飞剑攻击动画加入全局特效列表（随 design_effects 自动更新/清理）。"""
+    if game_state is None:
+        return None
+    effect = QiSwordStrikeEffect(
+        start, end, color=color, duration=duration, delay=delay,
+        scale=scale, impact_only=impact_only,
+    )
+    game_state["design_effects"].append(effect)
+    return effect
+
+
 class Projectile:
     def __init__(
         self,
@@ -1208,7 +1389,23 @@ class Projectile:
                     max(1, draw_radius),
                 )
             pygame.draw.circle(overlay, (*mix_color(self.color, (255, 255, 255), 0.45), max(80, trail_alpha)), center_local, draw_radius + 3)
-        if self.visual_shape == "crescent":
+        if self.visual_shape == "qi_sword":
+            angle = math.atan2(self.vel.y, self.vel.x) if self.vel.length_squared() > 0 else 0.0
+            pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() * 0.02 + self.pos.x * 0.03)
+            pygame.draw.circle(
+                overlay, (*mix_color(self.color, (255, 255, 255), 0.55), max(35, trail_alpha // 3)),
+                center_local, max(3, draw_radius + 2 + int(pulse * 2)), 1,
+            )
+            draw_qi_sword_shape(
+                overlay,
+                center_local,
+                angle,
+                max(16.0, draw_radius * 4.4),
+                max(5.0, draw_radius * 1.35),
+                self.color,
+                trail_alpha,
+            )
+        elif self.visual_shape == "crescent":
             blade_radius = max(6, draw_radius + 3)
             blade_size = blade_radius * 4
             blade_surface = pygame.Surface((blade_size, blade_size), pygame.SRCALPHA)
@@ -4611,15 +4808,35 @@ def fire_design_basic_attack(attacker, target, game_state):
             sword_damage = (
                 attacker.get_current_basic_damage() * QI_CHENGXIN_SYNC_SWORD_RATIO
             )
-            for _ in range(sword_count):
-                if not getattr(target, "alive", False):
-                    break
-                target.take_damage(
-                    sword_damage * attacker.get_target_attack_bonus(target),
-                    source=attacker,
-                    damage_type="design_physical_qi_chengxin_sync",
-                    game_state=game_state,
+            side_vec = pygame.Vector2(-direction.y, direction.x)
+            center_index = (sword_count - 1) * 0.5
+            for sword_index in range(sword_count):
+                offset = sword_index - center_index
+                sword_start = (
+                    attacker.pos - direction * (attacker.radius * 0.3)
+                    + side_vec * (offset * 3.5)
                 )
+                sword_end = (
+                    target.pos
+                    + side_vec * (((sword_index % 3) - 1) * 4.0)
+                    - direction * (((sword_index % 2) - 0.5) * 4.0)
+                )
+                spawn_qi_sword_strike(
+                    game_state,
+                    sword_start,
+                    sword_end,
+                    color=QI_CHENGXIN_COLOR,
+                    duration=0.22,
+                    delay=(sword_index % 3) * 0.015,
+                    scale=1.12,
+                )
+                if getattr(target, "alive", False):
+                    target.take_damage(
+                        sword_damage * attacker.get_target_attack_bonus(target),
+                        source=attacker,
+                        damage_type="design_physical_qi_chengxin_sync",
+                        game_state=game_state,
+                    )
             if sword_count > 0 and game_state is not None:
                 spawn_attack_impact(
                     game_state, target.pos, QI_CHENGXIN_COLOR,
