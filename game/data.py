@@ -516,6 +516,19 @@ LICH_FROST_BURST_ATTACK_RATIO = 1.0
 LICH_FROST_BURST_FREEZE = 2.0
 FREEZE_SPELL_DAMAGE_TAKEN_MULT = 1.5
 LICH_ICE_COLOR = (166, 220, 255)
+# 63 行刑官【斩杀 / 处刑者 / 断头台】
+EXECUTIONER_JOB_NAME = "DesignRole63_executioner"
+EXECUTIONER_EXECUTE_HP_THRESHOLD = 0.15
+EXECUTIONER_EXECUTE_BUFF_DURATION = 5.0
+EXECUTIONER_EXECUTE_BUFF_DAMAGE_BONUS = 0.25
+EXECUTIONER_LOW_HP_THRESHOLD = 0.50
+EXECUTIONER_LOW_HP_DAMAGE_BONUS = 0.20
+EXECUTIONER_COLOR = (220, 72, 72)
+GUILLOTINE_BASE_DAMAGE = 60.0
+GUILLOTINE_ATTACK_RATIO = 1.0
+GUILLOTINE_LOW_HP_THRESHOLD = 0.50
+GUILLOTINE_LOW_HP_DAMAGE_MULT = 1.5
+GUILLOTINE_BLEED_STACKS = 2
 PYRO_BREATH_DURATION = 5.0
 PYRO_BREATH_INTERVAL = 1.0
 PYRO_BREATH_DAMAGE = 20.0
@@ -4210,7 +4223,13 @@ TOKEN_DAMAGE_ROWS = {
         ("每发迫击炮", "{GRENADIER_SHELL_BASE_DAMAGE:g} + {GRENADIER_SHELL_ATTACK_RATIO:.0%} × 攻击力；共 {GRENADIER_BARRAGE_SHELLS:g} 枚"),
         ("榴弹普攻", "{GRENADIER_BASIC_ATTACK_RATIO:.0%} × 攻击力（半径 {GRENADIER_BLAST_RADIUS:g}）；弹匣 {GRENADIER_MAGAZINE_SIZE:g} 发，换弹 {GRENADIER_RELOAD_TIME:g} 秒"),
     ],
-    "guillotine": [("斩首伤害", "60；目标残血时提升为 120（真实伤害）")],
+    "guillotine": [
+        ("斩首伤害", "{GUILLOTINE_BASE_DAMAGE:g} + {GUILLOTINE_ATTACK_RATIO:.0%} × 攻击力（真实伤害）"),
+        ("残血增伤", "目标生命低于 50% 时伤害 +50%"),
+        ("流血", "使目标获得 2 层流血"),
+        ("处刑者", "对所有生命低于 50% 的敌人造成的伤害 +20%"),
+        ("斩杀", "普攻对生命低于 15% 的敌人直接斩杀；成功后自身伤害 +25% 持续 5 秒"),
+    ],
     "blood_contract": [("自身代价", "最多消耗 50 点生命（不低于 1）"),
                        ("对敌伤害", "等于本次已消耗的生命值（真实伤害）")],
     "one_inch_punch": [("寸拳伤害", "自身普攻伤害 × 4")],
@@ -5101,6 +5120,7 @@ STATUS_ICON_DEFS = {
     "stun": ("circle", (200, 160, 255), "眩晕", "无法移动与攻击，持续期间完全失去行动能力"),
     "freeze": ("hex", (150, 220, 255), "冰冻", "无法移动；冻结期间受到的法术伤害 +50%"),
     "deep_freeze": ("snow", (178, 228, 255), "深度冰冻", "冻结直到失去深度冰冻；护盾耗尽时死亡；获得解冻时解除并回复 50% 生命"),
+    "execute_buff": ("slash", (220, 72, 72), "斩杀", "造成的伤害 +25%（斩杀成功后 5 秒）"),
     "root": ("chain", (186, 148, 96), "定身", "无法移动，但仍可正常攻击与释放技能"),
     "silence": ("cross", (120, 150, 180), "沉默", "无法释放主动技能，普攻不受影响"),
     "disarm": ("slash", (200, 150, 160), "缴械", "无法进行普攻，技能不受影响"),

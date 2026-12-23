@@ -3999,8 +3999,6 @@ def fire_design_basic_attack(attacker, target, game_state):
     if role_num == 134 or role_num == 135 or role_num == 147:
         # 134/135/147 治疗型：没有可治疗的友方时对敌人只造成衰减普攻伤害
         damage *= RAINMENDER_ENEMY_DAMAGE_RATIO if role_num != 147 else HYMN_ENEMY_DAMAGE_RATIO
-    if role_num == 63 and target.hp > 0 and target.hp <= target.max_hp * 0.5:
-        damage *= 1.2
     if role_num == 59 and isinstance(target, Character) and attacker.design_ranger_lock_timer > 0 and attacker.design_ranger_lock_target_id == target.id:
         damage *= RANGER_LOCK_DAMAGE_MULTIPLIER
     if role_num == 57:
@@ -4641,7 +4639,27 @@ def fire_design_basic_attack(attacker, target, game_state):
                 )
             )
         for _ in hit_steps:
-            dealt = target.take_damage(damage, source=attacker, damage_type=attacker.get_design_damage_type("basic_melee"), game_state=game_state)
+            if (
+                role_num == 63
+                and target.hp > 0
+                and target.hp < target.max_hp * EXECUTIONER_EXECUTE_HP_THRESHOLD
+            ):
+                # 63 行刑官【斩杀】：对生命低于 15% 的敌人普攻直接一击必杀
+                target.take_damage(
+                    target.hp + max(0.0, target.true_shield) + 1.0,
+                    source=attacker,
+                    damage_type="true_design_execute",
+                    game_state=game_state,
+                    ignore_shields=True,
+                )
+                if not target.alive or target.hp <= 0:
+                    attacker.design_execute_buff_timer = EXECUTIONER_EXECUTE_BUFF_DURATION
+                    spawn_damage_text(
+                        game_state, attacker, 0.0, text="斩杀", color=EXECUTIONER_COLOR,
+                    )
+                dealt = 0.0
+            else:
+                dealt = target.take_damage(damage, source=attacker, damage_type=attacker.get_design_damage_type("basic_melee"), game_state=game_state)
             if dealt > 0:
                 apply_design_hit_effects(attacker, target, game_state, True)
                 # 49 狂热者【血肉】：普攻命中带标记目标时消耗 1 层，
@@ -4680,9 +4698,6 @@ def fire_design_basic_attack(attacker, target, game_state):
                 # 勇者满级：每次命中额外造成 50% 普攻伤害的真实伤害
                 if hero_twice:
                     target.take_damage(damage * HERO_LEVEL10_TRUE_DAMAGE_RATIO, source=attacker, damage_type="true_hero_level10", game_state=game_state)
-                if role_num == 63 and target.hp > 0 and target.hp <= target.max_hp * 0.15:
-                    target.take_damage(target.hp + 1.0, source=attacker, damage_type="true_design_execute", game_state=game_state)
-                    attacker.design_execute_buff_timer = 5.0
                 if role_num == 119 and attacker.design_blood_feast_timer > 0:
                     target.design_blood_curse = min(BLOODSUCKER_CURSE_MAX, getattr(target, "design_blood_curse", 0) + 1)
                     target.design_blood_curse_timer = BLOODSUCKER_CURSE_DURATION
@@ -6118,11 +6133,18 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "guillotine":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
-            guillotine_damage = 60.0
-            if target.hp > 0 and target.hp <= target.max_hp * 0.5:
-                guillotine_damage = 120.0
+            guillotine_damage = (
+                GUILLOTINE_BASE_DAMAGE
+                + caster.get_current_basic_damage() * GUILLOTINE_ATTACK_RATIO
+            )
+            if target.hp > 0 and target.hp < target.max_hp * GUILLOTINE_LOW_HP_THRESHOLD:
+                guillotine_damage *= GUILLOTINE_LOW_HP_DAMAGE_MULT
             target.take_damage(guillotine_damage, source=caster, damage_type="true_design_guillotine", game_state=game_state)
-            call_target_method(target, "apply_bleed", 2)
+            call_target_method(target, "apply_bleed", GUILLOTINE_BLEED_STACKS)
+            spawn_attack_impact(
+                game_state, target.pos, EXECUTIONER_COLOR,
+                radius=22, thickness=3, burst_count=12,
+            )
     elif token == "deep_sleep":
         target = select_highest_hp_enemy(caster, game_state["characters"])
         if target is not None:

@@ -2534,6 +2534,104 @@ def check_frost_lich_rework():
     print("[lich] 霜巫妖重做 OK（HP 700 / 辅助 / 命匣 / 深度冰冻 / 解冻 / 极寒霜冻）")
 
 
+def check_executioner_rework():
+    """行刑官：斩杀增伤、处刑者全局增伤与断头台公式。"""
+    from game.character import Character
+
+    job = "DesignRole63_executioner"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "行刑官"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1300.0) < 1e-6, "行刑官生命不是 1300"
+    assert abs(data["attack_damage"] - 20.0) < 1e-6, "行刑官攻击不是 20"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "行刑官攻速不是 1s/次"
+    assert abs(data["move_speed"] - 100.0) < 1e-6, "行刑官移速不是 100"
+    description = data.get("display_skill_description", "")
+    for phrase in ("普攻对生命低于15%的敌人直接一击必杀", "自身伤害+25%持续5秒",
+                   "对所有生命低于50%的敌人造成的伤害+20%",
+                   "（60+100%攻击力）点真实伤害", "2层流血", "伤害提升50%"):
+        assert phrase in description, "行刑官技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("60 + 100%", "50%", "2 层", "15%", "+20%", "+25%"):
+        assert phrase in rows_text, "行刑官技能伤害展示缺少: %s" % phrase
+    assert "execute_buff" in game.STATUS_ICON_DEFS
+
+    def make_duel(caster_id, target_id, target_hp=None):
+        state = game.create_game_state(2, True)
+        executioner = Character(job, caster_id, (300, 300), owner_id=1)
+        target = Character("Knight", target_id, (320, 300), owner_id=2)
+        for character in (executioner, target):
+            character.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = 1.0
+        if target_hp is not None:
+            target.hp = target_hp
+        state["characters"] = [executioner, target]
+        state["elapsed_time"] = 10.0
+        return state, executioner, target
+
+    # 处刑者：目标 <50% 时所有伤害 +20%
+    state0, exe0, target0 = make_duel(98401, 98402)
+    hp_before = target0.hp
+    exe0.fire_basic_attack(target0, state0)
+    assert abs((hp_before - target0.hp) - 20.0) < 1e-6, "行刑官满血普攻不是 20"
+    target0.hp = 600.0
+    hp_before = target0.hp
+    exe0.fire_basic_attack(target0, state0)
+    assert abs((hp_before - target0.hp) - 24.0) < 1e-6, "处刑者没有使残血普攻 +20%"
+
+    # 斩杀：目标低于 15% 直接必杀（无视护盾），成功 +25% 伤害 5 秒
+    state1, exe1, target1 = make_duel(98411, 98412, 100.0)
+    target1.true_shield = 500.0
+    exe1.fire_basic_attack(target1, state1)
+    assert not target1.alive, "低于 15% 的目标没有被普攻直接斩杀"
+    assert abs(exe1.design_execute_buff_timer - 5.0) < 1e-6, "斩杀成功后没有 5 秒增伤"
+    assert ("execute_buff", 1) in exe1.get_status_entries()
+    second = Character("Knight", 98413, (330, 300), owner_id=2)
+    second.spawn_fx_timer = 0.0
+    second.physical_resistance = 1.0
+    second.spell_resistance = 1.0
+    state1["characters"].append(second)
+    hp_before = second.hp
+    exe1.fire_basic_attack(second, state1)
+    assert abs((hp_before - second.hp) - 25.0) < 1e-6, "斩杀增伤没有使普攻 ×1.25"
+    second.hp = 600.0
+    hp_before = second.hp
+    exe1.fire_basic_attack(second, state1)
+    assert abs((hp_before - second.hp) - 30.0) < 1e-6, "斩杀增伤与处刑者没有叠加"
+    # 15% 阈值：恰好 15%（195/1300）不触发斩杀
+    state2, exe2, target2 = make_duel(98421, 98422, 195.0)
+    exe2.fire_basic_attack(target2, state2)
+    assert target2.alive, "恰好 15% 生命不应触发低于 15% 的斩杀"
+    assert exe2.design_execute_buff_timer == 0.0
+
+    # 断头台：60+100% 攻击力真伤；目标 <50% 时伤害 +50%，并附加 2 层流血
+    state3, exe3, target3 = make_duel(98431, 98432, 1000.0)
+    exe3.mp = exe3.max_mp
+    hp_before = target3.hp
+    exe3.cast_skill(state3)
+    assert abs((hp_before - target3.hp) - 80.0) < 1e-6, "断头台基础真伤不是 80"
+    assert target3.bleed_stacks == 2, "断头台没有附加 2 层流血"
+    state4, exe4, target4 = make_duel(98441, 98442, 600.0)
+    exe4.mp = exe4.max_mp
+    hp_before = target4.hp
+    exe4.cast_skill(state4)
+    assert abs((hp_before - target4.hp) - 144.0) < 1e-6, \
+        "断头台残血增伤应与处刑者叠加为 80×1.5×1.2=144"
+    state5, exe5, target5 = make_duel(98451, 98452, 600.0)
+    exe5.design_execute_buff_timer = 5.0
+    exe5.mp = exe5.max_mp
+    hp_before = target5.hp
+    exe5.cast_skill(state5)
+    assert abs((hp_before - target5.hp) - 180.0) < 1e-6, \
+        "断头台残血+斩杀增伤应叠加为 80×1.5×1.2×1.25=180"
+    print("[executioner] 行刑官重做 OK（HP 1300 / 斩杀 / 处刑者 / 断头台60+100%攻击）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -2600,5 +2698,6 @@ if __name__ == "__main__":
     check_golem_rework()
     check_ronin_rework()
     check_frost_lich_rework()
+    check_executioner_rework()
     check_boss_portraits()
     print("ALL PASS")

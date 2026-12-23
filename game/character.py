@@ -7176,6 +7176,17 @@ class Character:
         elif hasattr(source, "owner") and isinstance(source.owner, Character):
             source_character = source.owner
         damage_kind = get_damage_kind(damage_type, source_character)
+        # 63 行刑官【处刑者 / 斩杀】：由行刑官造成的全部伤害加成
+        if (
+            source_character is not None
+            and source_character is not self
+            and source_character.job_name == EXECUTIONER_JOB_NAME
+            and damage > 0
+        ):
+            if 0.0 < self.hp < self.max_hp * EXECUTIONER_LOW_HP_THRESHOLD:
+                damage *= 1.0 + EXECUTIONER_LOW_HP_DAMAGE_BONUS
+            if getattr(source_character, "design_execute_buff_timer", 0.0) > 0:
+                damage *= 1.0 + EXECUTIONER_EXECUTE_BUFF_DAMAGE_BONUS
         if self.is_sunfire_blademaster() and source_character is not self:
             if self.sunfire_invuln_timer > 0:
                 return 0.0
@@ -11778,6 +11789,8 @@ class Character:
         golem_armor = int(getattr(self, "design_golem_armor_stacks", 0))
         if self.job_name == GOLEM_JOB_NAME and golem_armor > 0:
             entries.append(("golem_armor", golem_armor))
+        if self.job_name == EXECUTIONER_JOB_NAME and self.design_execute_buff_timer > 0:
+            entries.append(("execute_buff", 1))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:
