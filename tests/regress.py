@@ -3560,6 +3560,127 @@ def check_illuminator_rework():
     print("[illuminator] 光启者重做 OK（耀眼50% / 半径80光柱 / 12法伤/秒 / 4%最大HP治疗 / 噬魂1.5×）")
 
 
+def check_ghost_captain_rework():
+    """幽灵船长：低血召唤水手与 100HP 海盗船召唤/强化/唯一性。"""
+    from game.character import Character
+
+    job = "DesignRole74_ghost_capt"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "幽灵船长"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远物"
+    assert abs(data["max_hp"] - 900.0) < 1e-6, "幽灵船长生命不是 900"
+    assert abs(data["attack_damage"] - 15.0) < 1e-6, "幽灵船长攻击不是 15"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "幽灵船长攻速不是 1s/次"
+    assert abs(data["move_speed"] - 90.0) < 1e-6, "幽灵船长移速不是 90"
+    description = data.get("display_skill_description", "")
+    for phrase in ("HP低于30%自动召唤2个50HP水手", "绿色小菱形", "水手造成10物理伤害",
+                   "召唤一个小型海盗船，拥有100血量", "攻击速度5s/次",
+                   "攻击造成（200%幽灵船长攻击力）物理伤害", "攻击范围100距离",
+                   "海盗船存活时使用该技能可以增加海盗船100生命值",
+                   "最多只能召唤1个海盗船", "只有自己召唤的海盗船死了才能召唤下一个"):
+        assert phrase in description, "幽灵船长技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("100 生命", "5 秒", "100 距离", "200%", "+100", "+100 HP", "50HP", "10 物理伤害"):
+        assert phrase in rows_text, "幽灵船长技能伤害展示缺少: %s" % phrase
+
+    def make_state(caster_id, target_id, target_pos=(350, 300)):
+        state = game.create_game_state(2, True)
+        captain = Character(job, caster_id, (300, 300), owner_id=1)
+        target = Character("Knight", target_id, target_pos, owner_id=2)
+        for character in (captain, target):
+            character.spawn_fx_timer = 0.0
+            character.physical_resistance = 1.0
+            character.spell_resistance = 1.0
+        state["characters"] = [captain, target]
+        state["elapsed_time"] = 10.0
+        return state, captain, target
+
+    # 被动：HP 低于 30%（严格小于）时召唤 2 个 50HP 绿色菱形水手，各 10 物理伤害，仅一次
+    state0, captain0, target0 = make_state(97401, 97402)
+    captain0.take_damage(630.0, source=target0, damage_type="true_ghost_test", game_state=state0)
+    assert abs(captain0.hp - 270.0) < 1e-6
+    sailors = [s for s in state0["design_summons"] if s.summon_type == "sailor"]
+    assert len(sailors) == 0, "恰好 30% HP 不应触发幽灵水手（要求低于 30%）"
+    captain0.take_damage(10.0, source=target0, damage_type="true_ghost_test", game_state=state0)
+    sailors = [s for s in state0["design_summons"] if s.summon_type == "sailor"]
+    assert len(sailors) == 2, "HP 低于 30% 没有召唤 2 个幽灵水手"
+    for sailor in sailors:
+        assert sailor.shape == "diamond" and sailor.color == (116, 218, 142), "水手不是绿色小菱形"
+        assert abs(sailor.hp - 50.0) < 1e-6 and abs(sailor.max_hp - 50.0) < 1e-6
+        assert abs(sailor.damage - 10.0) < 1e-6, "水手伤害不是 10"
+    target_hp = target0.hp
+    sailors[0].update(0.9, state0)
+    for _ in range(20):
+        for projectile in list(state0["projectiles"]):
+            projectile.update(0.05, state0)
+        state0["projectiles"] = [p for p in state0["projectiles"] if p.alive]
+    assert abs((target_hp - target0.hp) - 10.0) < 1e-6, "幽灵水手没有协助攻击造成 10 物理伤害"
+    captain0.take_damage(10.0, source=target0, damage_type="true_ghost_test", game_state=state0)
+    assert len([s for s in state0["design_summons"] if s.summon_type == "sailor"]) == 2, \
+        "幽灵水手被动应只触发一次"
+
+    # 主动：召唤 1 艘 100HP 海盗船，5 秒攻击一次 200% 攻击力（30）物理伤害
+    state1, captain1, target1 = make_state(97411, 97412)
+    captain1.mp = captain1.max_mp
+    captain1.cast_skill(state1)
+    ships = [s for s in state1["design_summons"] if s.summon_type == "ghost_ship" and s.alive]
+    assert len(ships) == 1, "没有召唤海盗船"
+    ship = ships[0]
+    assert abs(ship.hp - 100.0) < 1e-6 and abs(ship.max_hp - 100.0) < 1e-6
+    assert abs(ship.attack_interval - 5.0) < 1e-6, "海盗船攻击间隔不是 5 秒"
+    assert abs(ship.attack_range - 100.0) < 1e-6, "海盗船攻击范围不是 100"
+    assert abs(ship.damage - 30.0) < 1e-6, "海盗船伤害不是 200%×15=30"
+    assert ship.source_character is None or ship.source_character is captain1
+    target_hp = target1.hp
+    ship.update(4.9, state1)
+    assert abs(target_hp - target1.hp) < 1e-6, "海盗船攻击冷却未到 5 秒就开火"
+    ship.update(0.1, state1)
+    assert abs((target_hp - target1.hp) - 30.0) < 1e-6, "海盗船攻击没有造成 30 物理伤害"
+    target_hp = target1.hp
+    ship.update(1.0, state1)
+    assert abs(target_hp - target1.hp) < 1e-6, "海盗船不按 5 秒间隔攻击"
+
+    # 存活时再次施放：同一艘船生命上限与当前生命各 +100；不会召唤第二艘
+    captain1.mp = captain1.max_mp
+    captain1.cast_skill(state1)
+    assert len([s for s in state1["design_summons"] if s.summon_type == "ghost_ship" and s.alive]) == 1
+    assert abs(ship.max_hp - 200.0) < 1e-6 and abs(ship.hp - 200.0) < 1e-6, \
+        "海盗船存活时施放没有 +100 生命"
+    ship.take_damage(50.0, game_state=state1)
+    captain1.mp = captain1.max_mp
+    captain1.cast_skill(state1)
+    assert abs(ship.max_hp - 300.0) < 1e-6 and abs(ship.hp - 250.0) < 1e-6, \
+        "受伤后强化没有同时 +100 上限与当前生命"
+
+    # 只有自己的海盗船死亡后才能召唤下一艘；新船恢复为 100HP
+    ship.take_damage(999.0, game_state=state1)
+    assert not ship.alive, "海盗船没有被击沉"
+    captain1.mp = captain1.max_mp
+    captain1.cast_skill(state1)
+    alive_ships = [s for s in state1["design_summons"] if s.summon_type == "ghost_ship" and s.alive]
+    assert len(alive_ships) == 1 and alive_ships[0] is not ship, "旧船沉没后没有召唤新海盗船"
+    new_ship = alive_ships[0]
+    assert abs(new_ship.hp - 100.0) < 1e-6 and abs(new_ship.max_hp - 100.0) < 1e-6, \
+        "新海盗船没有恢复 100 生命"
+
+    # 攻击范围 100：距离外不攻击，进入范围后开火
+    state2, captain2, target2 = make_state(97421, 97422, target_pos=(460, 300))
+    captain2.mp = captain2.max_mp
+    captain2.cast_skill(state2)
+    ship2 = [s for s in state2["design_summons"] if s.summon_type == "ghost_ship" and s.alive][0]
+    target_hp = target2.hp
+    ship2.update(5.0, state2)
+    assert abs(target_hp - target2.hp) < 1e-6, "海盗船攻击了 100 距离外的目标"
+    target2.pos.x = 420.0
+    ship2.update(0.1, state2)
+    assert abs((target_hp - target2.hp) - 30.0) < 1e-6, "目标进入 100 距离后海盗船没有开火"
+    print("[ghostcapt] 幽灵船长重做 OK（HP 900 / 攻击15 / 水手50HP×2 / 海盗船100HP / 5秒30物伤 / +100HP）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -3636,5 +3757,6 @@ if __name__ == "__main__":
     check_soul_eater_rework()
     check_spellblade_rework()
     check_illuminator_rework()
+    check_ghost_captain_rework()
     check_boss_portraits()
     print("ALL PASS")

@@ -1731,6 +1731,15 @@ GHOST_SHIP_OFFSET = 46.0
 GHOST_SHIP_LEN = 64.0
 GHOST_SHIP_COLOR = (150, 214, 210)
 GHOST_SHIP_ALPHA = 150
+GHOST_CAPTAIN_JOB_NAME = "DesignRole74_ghost_capt"
+GHOST_SHIP_SUMMON_HP = 100.0
+GHOST_SHIP_HP_GAIN = 100.0
+GHOST_SHIP_ATTACK_INTERVAL = 5.0
+GHOST_SHIP_ATTACK_RATIO = 2.0
+GHOST_SHIP_ATTACK_RANGE = 100.0
+GHOST_SHIP_SUMMON_OFFSET = 30.0
+GHOST_SHIP_RADIUS = 20.0
+GHOST_SHIP_SUMMON_COLOR = (160, 230, 220)
 
 WEAPON_ORB_TARGET = 2
 WEAPON_ORB_RESPAWN_DELAY = 3.0
@@ -4295,6 +4304,12 @@ TOKEN_DAMAGE_ROWS = {
         ("圣光庇护", "自身在光柱内时，每秒回复 {ILLUMINATOR_PILLAR_HEAL_MAXHP_RATIO:.0%} 最大生命值"),
         ("噬魂克制", "对噬魂者造成 ×{ILLUMINATOR_PILLAR_SOUL_EATER_MULT:g} 伤害"),
         ("耀眼", "敌人普攻有 {ILLUMINATOR_DAZZLE_CHANCE:.0%} 概率对光启者无效"),
+    ],
+    "broadside": [
+        ("侧舷齐射", "召唤 1 艘 {GHOST_SHIP_SUMMON_HP:g} 生命的海盗船；最多同时存在 1 艘，只有自己的船死亡后才能再召唤"),
+        ("海盗船攻击", "每 {GHOST_SHIP_ATTACK_INTERVAL:g} 秒对 {GHOST_SHIP_ATTACK_RANGE:g} 距离内敌人造成 {GHOST_SHIP_ATTACK_RATIO:.0%} 幽灵船长攻击力物理伤害"),
+        ("增援", "海盗船存活时再次使用技能：海盗船生命上限与当前生命各 +{GHOST_SHIP_HP_GAIN:g} HP"),
+        ("幽灵水手", "HP 低于 30% 时自动召唤 2 个 50HP 绿色菱形水手（各 10 物理伤害）"),
     ],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
     "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],

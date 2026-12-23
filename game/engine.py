@@ -3326,6 +3326,21 @@ class DesignSummon(_TargetableProps):
             self.attack_interval = MECHANIST_DRONE_INTERVAL
             self.attack_cooldown = MECHANIST_DRONE_INTERVAL
             self.summon_follow_offset = pygame.Vector2(MECHANIST_DRONE_FOLLOW_OFFSET)
+        elif summon_type == "ghost_ship":
+            self.shape = "ship"
+            self.color = GHOST_SHIP_COLOR
+            self.radius = GHOST_SHIP_RADIUS
+            self.hp = GHOST_SHIP_SUMMON_HP
+            self.max_hp = GHOST_SHIP_SUMMON_HP
+            self.damage = GHOST_SHIP_ATTACK_RATIO * owner.get_current_basic_damage()
+            self.speed = 0.0
+            self.lifetime = float("inf")
+            self.attack_type = "ranged"
+            self.projectile_speed = 0.0
+            self.attack_range = GHOST_SHIP_ATTACK_RANGE
+            self.attack_interval = GHOST_SHIP_ATTACK_INTERVAL
+            self.attack_cooldown = GHOST_SHIP_ATTACK_INTERVAL
+            self.ship_direction = pygame.Vector2(1.0, 0.0)
         elif summon_type == "sailor":
             self.shape = "diamond"
             self.color = (116, 218, 142)
@@ -3540,6 +3555,35 @@ class DesignSummon(_TargetableProps):
             )
         self.attack_cooldown = float(self.attack_interval)
 
+    def update_ghost_ship(self, dt, game_state):
+        owner = self.owner
+        if owner is None or not getattr(owner, "alive", False):
+            return
+        target = select_nearest_targetable(self, game_state)
+        if target is None:
+            return
+        offset = target.pos - self.pos
+        distance = offset.length()
+        if offset.length_squared() > 0:
+            self.ship_direction = offset.normalize()
+        if self.attack_cooldown > 1e-6 or distance > self.attack_range + getattr(target, "radius", 0):
+            return
+        ship_damage = owner.get_current_basic_damage() * GHOST_SHIP_ATTACK_RATIO
+        self.damage = ship_damage
+        target.take_damage(
+            ship_damage,
+            source=owner,
+            damage_type="design_physical_pirate_ship",
+            game_state=game_state,
+        )
+        self.attack_cooldown = float(self.attack_interval)
+        if game_state is not None:
+            game_state["beam_events"].append(BeamEvent(self.pos, target.pos, GHOST_SHIP_COLOR))
+            spawn_attack_impact(
+                game_state, target.pos, GHOST_SHIP_SUMMON_COLOR,
+                radius=14, thickness=2, burst_count=8,
+            )
+
     def update(self, dt, game_state):
         if not self.alive:
             return
@@ -3558,6 +3602,9 @@ class DesignSummon(_TargetableProps):
         self.attack_cooldown = max(0.0, self.attack_cooldown - dt)
         if self.summon_type == "drone":
             self.update_mechanist_drone(dt, game_state)
+            return
+        if self.summon_type == "ghost_ship":
+            self.update_ghost_ship(dt, game_state)
             return
         if self.summon_type in {"spirit", "puppet"}:
             target = select_nearest_targetable(self, game_state)
@@ -3679,7 +3726,121 @@ class DesignSummon(_TargetableProps):
         self.pos.y = clamp(self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
         self.update_rect()
 
+    def draw_pirate_ship(self, surface):
+        """74 幽灵船长海盗船：幽灵青船体 + 破帆/骷髅旗 + 侧舷炮门 + 幽光水纹。"""
+        forward = self.ship_direction if self.ship_direction.length_squared() > 0 else pygame.Vector2(1.0, 0.0)
+        forward = forward.normalize()
+        up = pygame.Vector2(forward.y, -forward.x)
+        center = pygame.Vector2(self.pos)
+
+        def pt(x, y):
+            v = center + forward * x + up * y
+            return (round(v.x), round(v.y))
+
+        hull_dark = (32, 64, 76)
+        hull_mid = (56, 108, 116)
+        hull_light = (86, 146, 148)
+        trim = (190, 238, 230)
+        ghost_sail = (180, 234, 224)
+        ghost_sail_dark = (124, 202, 200)
+        wood = (128, 102, 74)
+        wood_hi = (190, 162, 116)
+        flag_dark = (24, 42, 52)
+        gold = (224, 190, 108)
+        lantern = (255, 234, 150)
+
+        # 幽灵水纹
+        ripple_y = round(self.pos.y + 15)
+        for offset, alpha_color in ((0, (74, 132, 138)), (5, (54, 104, 114))):
+            rect = pygame.Rect(round(self.pos.x - 26 + offset), ripple_y - 7 + offset, round(52 - offset * 2), 14)
+            pygame.draw.ellipse(surface, alpha_color, rect, 1)
+
+        # 船体与船底
+        hull_points = [
+            pt(-27, 7), pt(-8, 6), pt(18, 6), pt(30, 2),
+            pt(26, -4), pt(18, -10), pt(-2, -12), pt(-20, -9), pt(-28, -1),
+        ]
+        pygame.draw.polygon(surface, hull_dark, hull_points)
+        deck_points = [pt(-25, 7), pt(18, 7), pt(29, 3), pt(25, -1), pt(-24, -1)]
+        pygame.draw.polygon(surface, hull_mid, deck_points)
+        # 船舷亮边与船壳板线
+        pygame.draw.lines(surface, trim, False, [pt(-27, 7), pt(18, 7), pt(30, 2)], 2)
+        pygame.draw.lines(surface, hull_light, False, [pt(-24, -3), pt(-2, -5), pt(21, -4)], 1)
+        pygame.draw.line(surface, hull_light, pt(-20, 1), pt(-22, -7), 1)
+        pygame.draw.line(surface, hull_light, pt(2, 1), pt(0, -5), 1)
+        # 船艏斜桅 + 三角前帆
+        pygame.draw.line(surface, wood_hi, pt(26, 6), pt(42, 12), 2)
+        pygame.draw.polygon(surface, ghost_sail_dark, [pt(27, 9), pt(38, 12), pt(27, 20)])
+        pygame.draw.lines(surface, trim, False, [pt(27, 10), pt(37, 12), pt(27, 19)], 1)
+        # 船艉楼
+        stern_points = [pt(-29, 9), pt(-14, 10), pt(-14, 19), pt(-26, 18)]
+        pygame.draw.polygon(surface, hull_mid, stern_points)
+        pygame.draw.lines(surface, trim, False, [pt(-29, 9), pt(-14, 10), pt(-14, 19), pt(-26, 18)], 2)
+        pygame.draw.rect(surface, hull_dark, pygame.Rect(*pt(-25, 15), 7, 4), border_radius=1)
+        # 船艉灯
+        px, py = pt(-30, 12)
+        pygame.draw.circle(surface, (176, 166, 112), (px, py), 5)
+        pygame.draw.circle(surface, (118, 110, 76), (px, py), 5, 1)
+        pygame.draw.circle(surface, lantern, (px, py), 2)
+        # 主桅与帆
+        pygame.draw.line(surface, wood, pt(-4, 7), pt(-4, 37), 3)
+        pygame.draw.line(surface, wood_hi, pt(-4, 7), pt(-4, 37), 1)
+        main_sail = [
+            pt(-17, 31), pt(-4, 35), pt(9, 31), pt(7, 21),
+            pt(10, 13), pt(1, 16), pt(-4, 11), pt(-10, 15), pt(-16, 12),
+        ]
+        pygame.draw.polygon(surface, ghost_sail, main_sail)
+        pygame.draw.lines(surface, trim, False, main_sail, 1)
+        for sail_x in (-11, -4, 3):
+            pygame.draw.line(surface, ghost_sail_dark, pt(sail_x, 13), pt(sail_x, 31), 1)
+        pygame.draw.line(surface, ghost_sail_dark, pt(-17, 22), pt(8, 22), 1)
+        # 帆上的小骷髅徽记
+        skull_c = pt(-4, 23)
+        pygame.draw.circle(surface, (40, 70, 78), skull_c, 3)
+        pygame.draw.circle(surface, (208, 242, 232), (skull_c[0] - 1, skull_c[1] - 1), 1)
+        pygame.draw.circle(surface, (208, 242, 232), (skull_c[0] + 2, skull_c[1] - 1), 1)
+        pygame.draw.line(surface, (40, 70, 78), pt(-9, 17), pt(1, 14), 2)
+        pygame.draw.line(surface, (40, 70, 78), pt(-8, 15), pt(0, 18), 2)
+        # 前桅与帆
+        pygame.draw.line(surface, wood, pt(14, 7), pt(14, 28), 2)
+        fore_sail = [pt(8, 24), pt(14, 27), pt(21, 24), pt(20, 17), pt(23, 11), pt(16, 13), pt(13, 10), pt(8, 13)]
+        pygame.draw.polygon(surface, ghost_sail_dark, fore_sail)
+        pygame.draw.lines(surface, trim, False, fore_sail, 1)
+        # 主桅顶旗（海盗骷髅旗）
+        flag = [pt(-4, 37), pt(-16, 41), pt(-16, 35), pt(-4, 34)]
+        pygame.draw.polygon(surface, flag_dark, flag)
+        pygame.draw.lines(surface, trim, False, flag, 1)
+        fx, fy = pt(-12, 37)
+        pygame.draw.circle(surface, trim, (fx, fy), 2)
+        pygame.draw.line(surface, flag_dark, (fx - 2, fy + 1), (fx + 2, fy + 1), 1)
+        # 索具
+        pygame.draw.line(surface, (120, 178, 176), pt(-4, 36), pt(27, 8), 1)
+        pygame.draw.line(surface, (120, 178, 176), pt(-4, 36), pt(-27, 15), 1)
+        pygame.draw.line(surface, (120, 178, 176), pt(14, 27), pt(26, 7), 1)
+        # 侧舷炮门与炮口
+        for cannon_x in (0, 8, 16):
+            cx, cy = pt(cannon_x, 2)
+            pygame.draw.circle(surface, (24, 42, 50), (cx, cy), 2)
+            pygame.draw.circle(surface, gold, (cx, cy), 2, 1)
+        # 幽灵辉光外环
+        ring_rect = pygame.Rect(round(self.pos.x - 31), round(self.pos.y - 26), 62, 52)
+        pygame.draw.ellipse(surface, (92, 164, 162), ring_rect, 1)
+        pygame.draw.ellipse(surface, (64, 118, 124), ring_rect.inflate(8, 8), 1)
+
+        # 血条（宽 48，显示强化后的最大生命）
+        bar_width = 48
+        hp_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - 48), bar_width, 5)
+        pygame.draw.rect(surface, HEALTH_BG, hp_rect, border_radius=2)
+        if self.hp > 0:
+            fill = hp_rect.copy()
+            fill.width = max(1, int(hp_rect.width * clamp(self.hp / max(1.0, self.max_hp), 0.0, 1.0)))
+            pygame.draw.rect(surface, (132, 228, 198), fill, border_radius=2)
+        pygame.draw.rect(surface, BORDER_COLOR, hp_rect, 1, border_radius=2)
+
     def draw(self, surface):
+        if self.summon_type == "ghost_ship":
+            self.draw_pirate_ship(surface)
+            return
         center = (round(self.pos.x), round(self.pos.y))
         draw_shape_icon(surface, self.shape, self.color, center, self.radius - 1)
         hp_rect = pygame.Rect(round(self.pos.x - 12), round(self.pos.y - self.radius - 9), 24, 4)
@@ -6643,49 +6804,65 @@ def cast_design_skill(caster, game_state, token=None):
                 ),
             )
     elif token == "broadside":
-        # 幽灵船长【侧舷齐射】：瞄准最近敌人，生成半透明幽灵船，5 枚炮弹从船侧射出
-        aim_target = select_nearest_enemy(caster, game_state["characters"])
-        if aim_target is not None:
-            aim_offset = aim_target.pos - caster.pos
-            if aim_offset.length_squared() > 0.001:
-                direction = aim_offset.normalize()
-            else:
-                direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
-                direction = direction.normalize()
-        else:
-            direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
-            direction = direction.normalize()
-        ship_pos = pygame.Vector2(caster.pos) + direction * GHOST_SHIP_OFFSET
-        add_design_effect(
-            game_state,
-            DesignEffect(
-                "ghost_ship",
-                caster,
-                ship_pos,
-                radius=GHOST_SHIP_LEN / 2.0,
-                lifetime=GHOST_SHIP_LIFETIME,
-                direction=pygame.Vector2(direction),
-            ),
-        )
-        # 炮弹从船的位置射出（扇形 5 发）
-        for offset_angle in (-18, -9, 0, 9, 18):
-            shot_dir = direction.rotate(offset_angle)
-            velocity = shot_dir * 320.0
-            start = ship_pos + shot_dir * (GHOST_SHIP_LEN * 0.28)
-            game_state["projectiles"].append(
-                Projectile(
-                    start,
-                    velocity,
-                    caster,
-                    12.0,
-                    (196, 196, 196),
-                    source_kind="design_physical_broadside",
-                    max_range=240.0,
-                )
+        # 幽灵船长【侧舷齐射】：召唤 1 艘海盗船；存活时再次施放为其 +100 生命
+        existing_ship = None
+        for summon in game_state.get("design_summons", []):
+            if (
+                getattr(summon, "alive", False)
+                and getattr(summon, "summon_type", None) == "ghost_ship"
+                and getattr(summon, "owner", None) is caster
+            ):
+                existing_ship = summon
+                break
+        if existing_ship is not None:
+            existing_ship.max_hp += GHOST_SHIP_HP_GAIN
+            existing_ship.hp = min(
+                existing_ship.max_hp,
+                existing_ship.hp + GHOST_SHIP_HP_GAIN,
             )
-        # 炮口闪光 + 硝烟
-        spawn_attack_impact(game_state, ship_pos, (220, 224, 228), radius=16, thickness=3, burst_count=10)
-        spawn_attack_impact(game_state, ship_pos + direction * 30, (190, 198, 204), radius=10, thickness=2, burst_count=6)
+            spawn_damage_text(
+                game_state, caster, 0.0,
+                text="海盗船 +%d HP" % int(GHOST_SHIP_HP_GAIN),
+                color=GHOST_SHIP_SUMMON_COLOR,
+            )
+            spawn_attack_impact(
+                game_state, existing_ship.pos, GHOST_SHIP_SUMMON_COLOR,
+                radius=26, thickness=3, burst_count=14,
+            )
+        else:
+            aim_target = select_nearest_enemy(caster, game_state["characters"])
+            if aim_target is not None:
+                aim_offset = aim_target.pos - caster.pos
+                if aim_offset.length_squared() > 0.001:
+                    direction = aim_offset.normalize()
+                else:
+                    direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else pygame.Vector2(1.0, 0.0)
+                    direction = pygame.Vector2(direction).normalize() if direction.length_squared() > 0 else pygame.Vector2(1.0, 0.0)
+            else:
+                direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else pygame.Vector2(1.0, 0.0)
+                direction = pygame.Vector2(direction).normalize() if direction.length_squared() > 0 else pygame.Vector2(1.0, 0.0)
+            ship_pos = pygame.Vector2(caster.pos) + direction * GHOST_SHIP_SUMMON_OFFSET
+            ship_pos.x = clamp(
+                ship_pos.x,
+                ARENA_RECT.left + GHOST_SHIP_RADIUS,
+                ARENA_RECT.right - GHOST_SHIP_RADIUS,
+            )
+            ship_pos.y = clamp(
+                ship_pos.y,
+                ARENA_RECT.top + GHOST_SHIP_RADIUS,
+                ARENA_RECT.bottom - GHOST_SHIP_RADIUS,
+            )
+            ship = DesignSummon(caster, "ghost_ship", ship_pos)
+            ship.ship_direction = pygame.Vector2(direction)
+            game_state["design_summons"].append(ship)
+            spawn_damage_text(
+                game_state, caster, 0.0, text="海盗船",
+                color=GHOST_SHIP_SUMMON_COLOR,
+            )
+            spawn_attack_impact(
+                game_state, ship_pos, GHOST_SHIP_SUMMON_COLOR,
+                radius=30, thickness=3, burst_count=16,
+            )
     elif token == "gravity_field":
         target = select_nearest_enemy(caster, game_state["characters"])
         pos = target.pos if target is not None else caster.pos + caster.recent_move_dir * 80
