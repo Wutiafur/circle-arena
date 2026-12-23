@@ -1582,6 +1582,20 @@ GAMBLER_DICE_HEAL_MAXHP_RATIO = 0.20
 GAMBLER_LUCKY_BONUS = 2
 GAMBLER_LUCKY_CHARGES = 3
 GAMBLER_LUCKY_COLOR = (244, 198, 96)
+# 58 虚空行者【黑洞坍缩】
+VOIDWALKER_JOB_NAME = "DesignRole58_voidwalker"
+VOIDWALKER_BLACKHOLE_MP_COST = 150.0
+VOIDWALKER_BLACKHOLE_MP_PER_SECOND = 8.0
+VOIDWALKER_BLACKHOLE_DURATION = 8.0
+VOIDWALKER_BLACKHOLE_RADIUS = 280.0
+VOIDWALKER_BLACKHOLE_PULL_SPEED = 50.0
+VOIDWALKER_BLACKHOLE_DAMAGE_RADIUS = 100.0
+VOIDWALKER_BLACKHOLE_TICK_INTERVAL = 0.5
+VOIDWALKER_BLACKHOLE_DAMAGE_BASE = 10.0
+VOIDWALKER_BLACKHOLE_ATTACK_RATIO = 1.0
+VOIDWALKER_BLACKHOLE_SELF_DAMAGE_TAKEN_MULT = 0.5
+VOIDWALKER_BLACKHOLE_COLOR = (82, 68, 136)
+VOIDWALKER_BLACKHOLE_CORE_COLOR = (182, 156, 246)
 DESIGN_RAIN_INTERVAL = 0.2
 DESIGN_RAIN_DAMAGE = 11.0
 DESIGN_RAIN_DURATION = 4.0
@@ -4189,7 +4203,11 @@ TOKEN_DAMAGE_ROWS = {
         ("高点数 4-6", "对当前生命最高敌人造成其最大生命值 20% 的法术伤害；自身回复 20% 最大生命值"),
         ("幸运护体", "摇到 1-3 后，下 3 次掷骰点数 +2（不超过 6）"),
     ],
-    "black_hole": [("黑洞持续伤害", "每跳 15")],
+    "black_hole": [
+        ("黑洞坍缩", "150 MP；自身脚下持续8秒；吸附半径280内所有角色"),
+        ("黑洞伤害", "对距离自身100内所有角色每0.5秒造成 10 + 100% 攻击力 真实伤害"),
+        ("自身减伤", "技能期间所有减伤 +50%（受到伤害 ×0.5）"),
+    ],
     "aurora_wall": [("极光墙伤害", "60")],
     # ---- 第九批（apply_aoe_damage 范围伤害）----
     "matrix_collapse": [("矩阵坍缩伤害", "20（半径 32）")],
@@ -6434,9 +6452,12 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole55_role": GRENADIER_BARRAGE_MP_COST,
     # 57 赌徒：技能【生死掷骰】固定 200 MP
     "DesignRole57_gambler": GAMBLER_DICE_MP_COST,
+    # 58 虚空行者：技能【黑洞坍缩】固定 150 MP
+    "DesignRole58_voidwalker": VOIDWALKER_BLACKHOLE_MP_COST,
 }
 MP_RATE_ROLE_OVERRIDES = {
     "DesignRole54_jester": JOKER_ATTACK_MP_GAIN,
+    "DesignRole58_voidwalker": VOIDWALKER_BLACKHOLE_MP_PER_SECOND,
 }
 
 

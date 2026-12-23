@@ -223,7 +223,7 @@ ROLE_CONFIG_OVERRIDES = {
    55: {"skill_token": "mortar_barrage", "attack_aoe_radius": 60.0, "attack_range": 275.0, "mp_mode": "damage_dealt_scaled", "mp_rate": 0.5},
     56: {"skill_token": "fate_link", "mp_mode": "passive", "mp_rate": 8.0},
     57: {"skill_token": "dice_roll", "attack_random_values": [5, 20, 50, 100], "mp_mode": "attack_count", "mp_rate": 20.0},
-    58: {"skill_token": "black_hole", "basic_damage_kind": "true", "mp_mode": "passive", "mp_rate": 12.0},
+   58: {"skill_token": "black_hole", "basic_damage_kind": "true", "mp_mode": "passive", "mp_rate": 8.0},
     59: {"skill_token": "arrow_rain", "mp_mode": "distance_scaled", "mp_rate": 0.75},
     60: {"skill_token": "stone_skin", "attack_stun_duration": 0.35, "radius_scale": 1.24},
     61: {"skill_token": "swallow_return", "mp_mode": "attack_count", "mp_rate": 25.0},

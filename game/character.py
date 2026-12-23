@@ -554,6 +554,7 @@ class Character:
         self.design_weaver_chant_pending = False
         self.design_weaver_chant_effect = None
         self.design_gambler_lucky_charges = 0
+        self.design_voidwalker_blackhole_timer = 0.0
         self.design_can_gain_mp = True
         self.design_recent_attack_target = None
         self.design_recent_damage_taken = 0.0
@@ -3096,6 +3097,43 @@ class Character:
             )
         self.heal(self.max_hp * GAMBLER_DICE_HEAL_MAXHP_RATIO)
         return "high"
+
+    def begin_voidwalker_black_hole(self, game_state):
+        """58 虚空行者【黑洞坍缩】：脚下生成 8 秒黑洞，吸附并周期真伤。"""
+        if self.job_name != VOIDWALKER_JOB_NAME or not self.alive or game_state is None:
+            return False
+        self.design_voidwalker_blackhole_timer = float(VOIDWALKER_BLACKHOLE_DURATION)
+        tick_damage = (
+            VOIDWALKER_BLACKHOLE_DAMAGE_BASE
+            + self.get_current_basic_damage() * VOIDWALKER_BLACKHOLE_ATTACK_RATIO
+        )
+        add_design_effect(
+            game_state,
+            DesignEffect(
+                "black_hole",
+                self,
+                pygame.Vector2(self.pos),
+                radius=float(VOIDWALKER_BLACKHOLE_RADIUS),
+                lifetime=float(VOIDWALKER_BLACKHOLE_DURATION),
+                pull=float(VOIDWALKER_BLACKHOLE_PULL_SPEED),
+                damage_radius=float(VOIDWALKER_BLACKHOLE_DAMAGE_RADIUS),
+                tick_interval=float(VOIDWALKER_BLACKHOLE_TICK_INTERVAL),
+                tick_damage=tick_damage,
+                tick_timer=0.0,
+                color=VOIDWALKER_BLACKHOLE_COLOR,
+            ),
+        )
+        spawn_attack_impact(
+            game_state, self.pos, VOIDWALKER_BLACKHOLE_COLOR,
+            radius=30, thickness=3, burst_count=16,
+        )
+        return True
+
+    def update_voidwalker_status(self, dt, game_state=None):
+        if self.design_voidwalker_blackhole_timer > 0:
+            self.design_voidwalker_blackhole_timer = max(
+                0.0, self.design_voidwalker_blackhole_timer - dt
+            )
 
     def use_joker_box(self, game_state):
         """54 小丑【惊吓魔盒】：向面前 20 距离抛出白色小正方体魔盒。"""
@@ -6816,6 +6854,13 @@ class Character:
         if source is not None and getattr(source, "overtime_damage_amp", 0.0) > 0:
             damage *= 1.0 + source.overtime_damage_amp
         is_true_damage = str(damage_type).startswith("true_")
+        # 58 虚空行者【黑洞坍缩】：技能期间自身所有减伤 +50%（受到伤害 ×0.5）
+        if (
+            self.job_name == VOIDWALKER_JOB_NAME
+            and getattr(self, "design_voidwalker_blackhole_timer", 0.0) > 0
+            and damage > 0
+        ):
+            damage *= VOIDWALKER_BLACKHOLE_SELF_DAMAGE_TAKEN_MULT
         # --- 玄血机制（主人定稿）：仅当场上存在玄血武者（132）时才激活 ---
         blood_active = False
         if game_state is not None:
@@ -10214,6 +10259,7 @@ class Character:
         self.update_sentinel_status(dt, game_state)
         self.update_grenadier(dt, game_state)
         self.update_weaver_status(dt, game_state)
+        self.update_voidwalker_status(dt, game_state)
         self.update_rift_mark(dt, game_state)
         self.update_riftblade(dt, game_state)
         self.update_oath(dt, game_state)

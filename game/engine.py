@@ -2102,21 +2102,29 @@ class DesignEffect:
                 lambda target: target.apply_slow(self.data.get("slow", 0.7), 0.25) if hasattr(target, "apply_slow") else None,
             )
         elif self.effect_type == "black_hole":
-            self.affect_targets(
-                game_state,
-                lambda target: True,
-                lambda target: self._pull_target(target, dt, self.data.get("pull", 55.0)),
-            )
+            if self.owner is not None:
+                self.owner.design_voidwalker_blackhole_timer = max(0.0, self.lifetime)
+            # 缓慢吸附半径内所有角色（不吸附自身）
+            pull_strength = float(self.data.get("pull", VOIDWALKER_BLACKHOLE_PULL_SPEED))
+            for unit in game_state.get("characters", []):
+                if not getattr(unit, "alive", False) or unit is self.owner:
+                    continue
+                offset = self.pos - unit.pos
+                distance = offset.length()
+                if distance <= 0.0 or distance > self.radius + getattr(unit, "radius", 0.0):
+                    continue
+                step = min(pull_strength * dt, distance)
+                unit.pos += offset / distance * step
+                if hasattr(unit, "update_rect"):
+                    unit.update_rect()
+            # 每 0.5 秒对距离施法者 100 内的所有其他角色造成真实伤害
+            tick_timer = float(self.data.get("tick_timer", 0.0)) + dt
+            interval = max(0.05, float(self.data.get("tick_interval", VOIDWALKER_BLACKHOLE_TICK_INTERVAL)))
+            while tick_timer >= interval:
+                tick_timer -= interval
+                self.apply_black_hole_tick(game_state)
+            self.data["tick_timer"] = tick_timer
             if self.lifetime <= 0:
-                apply_aoe_damage(
-                    self.pos,
-                    self.radius,
-                    self.data.get("damage", 15.0),
-                    self.owner_id,
-                    game_state,
-                    source=self.owner,
-                    damage_type="true_design_black_hole",
-                )
                 self.alive = False
         elif self.effect_type == "mirror_void":
             self.affect_targets(
@@ -2566,6 +2574,25 @@ class DesignEffect:
                 target.update_rect()
         target.take_damage(dps * dt, source=self.owner, damage_type=damage_type, game_state=game_state)
 
+    def apply_black_hole_tick(self, game_state):
+        if game_state is None:
+            return
+        owner = self.owner
+        center = owner.pos if owner is not None and getattr(owner, "alive", False) else self.pos
+        radius = float(self.data.get("damage_radius", VOIDWALKER_BLACKHOLE_DAMAGE_RADIUS))
+        tick_damage = float(self.data.get("tick_damage", VOIDWALKER_BLACKHOLE_DAMAGE_BASE))
+        for unit in game_state.get("characters", []):
+            if unit is owner or not getattr(unit, "alive", False):
+                continue
+            if (unit.pos - center).length() > radius + getattr(unit, "radius", 0.0):
+                continue
+            unit.take_damage(
+                tick_damage,
+                source=owner,
+                damage_type="true_design_black_hole_tick",
+                game_state=game_state,
+            )
+
     def _pull_target(self, target, dt, strength):
         offset = self.pos - target.pos
         if offset.length_squared() <= 0:
@@ -2859,6 +2886,37 @@ class DesignEffect:
         elif self.effect_type == "meteor":
             pygame.draw.circle(overlay, (255, 180, 110, 70), (round(self.pos.x), round(self.pos.y)), round(self.radius))
             pygame.draw.circle(overlay, (255, 220, 160, 180), (round(self.pos.x), round(self.pos.y)), round(self.radius), 2)
+        elif self.effect_type == "black_hole":
+            cx = round(self.pos.x)
+            cy = round(self.pos.y)
+            breath = 0.5 + 0.5 * math.sin(self.timer * 4.0)
+            # 280 吸附范围
+            pygame.draw.circle(overlay, (*VOIDWALKER_BLACKHOLE_COLOR, 38), (cx, cy), round(self.radius))
+            pygame.draw.circle(overlay, (*VOIDWALKER_BLACKHOLE_COLOR, 120), (cx, cy), round(self.radius), 2)
+            # 100 真实伤害范围
+            damage_radius = float(self.data.get("damage_radius", VOIDWALKER_BLACKHOLE_DAMAGE_RADIUS))
+            pygame.draw.circle(overlay, (46, 32, 88, int(60 + 40 * breath)), (cx, cy), round(damage_radius))
+            pygame.draw.circle(
+                overlay, (*VOIDWALKER_BLACKHOLE_CORE_COLOR, int(100 + 70 * breath)),
+                (cx, cy), round(damage_radius), 2,
+            )
+            # 旋转的引力漩涡
+            for index in range(8):
+                angle = self.timer * 1.4 + index * math.tau / 8.0
+                inner_radius = 24
+                outer_radius = 72 + 45 * math.sin(self.timer * 1.8 + index * 1.3)
+                start = (
+                    round(cx + math.cos(angle) * inner_radius),
+                    round(cy + math.sin(angle) * inner_radius),
+                )
+                end = (
+                    round(cx + math.cos(angle + 0.75) * outer_radius),
+                    round(cy + math.sin(angle + 0.75) * outer_radius),
+                )
+                pygame.draw.line(overlay, (*VOIDWALKER_BLACKHOLE_CORE_COLOR, 95), start, end, 2)
+            # 奇点核心
+            pygame.draw.circle(overlay, (14, 10, 28, 235), (cx, cy), 20)
+            pygame.draw.circle(overlay, (*VOIDWALKER_BLACKHOLE_CORE_COLOR, 200), (cx, cy), 27, 2)
         elif self.effect_type in {"swamp", "gravity", "pillar", "fire_trail", "black_hole", "tiger_blood_trail", "hell_ring"}:
             color_map = {
                 "swamp": (112, 90, 64),
@@ -5883,7 +5941,7 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "dice_roll":
         caster.resolve_gambler_dice(game_state)
     elif token == "black_hole":
-        add_design_effect(game_state, DesignEffect("black_hole", caster, ARENA_RECT.center, radius=120.0, lifetime=3.0, pull=55.0, damage=15.0))
+        caster.begin_voidwalker_black_hole(game_state)
     elif token == "arrow_rain":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is None:

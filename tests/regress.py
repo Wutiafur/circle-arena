@@ -1967,6 +1967,103 @@ def check_gambler_rework():
     print("[gambler] 赌徒重做 OK（HP 1000 / 200MP 生死掷骰 / 最高血量法伤 / 幸运护体）")
 
 
+def check_voidwalker_rework():
+    """虚空行者：150 MP 黑洞坍缩、280 吸附、100 半径真伤与自身减伤。"""
+    from game.character import Character
+
+    job = "DesignRole58_voidwalker"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "虚空行者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程", "虚空行者攻击类型不是远程"
+    assert data.get("display_attack_tag") == "远真", "虚空行者伤害类型不是远真"
+    assert abs(data["max_hp"] - 900.0) < 1e-6, "虚空行者生命不是 900"
+    assert abs(data["attack_damage"] - 10.0) < 1e-6, "虚空行者攻击不是 10"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "虚空行者攻速不是 2s/次"
+    assert abs(data["move_speed"] - 120.0) < 1e-6, "虚空行者移速不是 120"
+    assert abs(config.get("max_mp", 0.0) - 150.0) < 1e-6, "黑洞坍缩 MP 消耗/上限不是 150"
+    assert abs(config.get("mp_rate", 0.0) - 8.0) < 1e-6, "虚空行者不是每秒获得 8 MP"
+    assert config.get("basic_damage_kind") == "true", "虚空行者普攻不是真实伤害"
+    description = data.get("display_skill_description", "")
+    for phrase in ("150 MP", "自身脚下", "持续8秒", "280半径", "所有角色",
+                   "100以内", "每0.5秒", "10+100%攻击力", "真实伤害",
+                   "所有减伤+50%"):
+        assert phrase in description, "虚空行者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("150 MP", "8秒", "280", "100", "0.5秒", "10 + 100%", "×0.5"):
+        assert phrase in rows_text, "虚空行者技能伤害展示缺少: %s" % phrase
+
+    state = game.create_game_state(2, True)
+    caster = Character(job, 99201, (300, 300), owner_id=1)
+    near_enemy = Character("Knight", 99202, (350, 300), owner_id=2)
+    ally = Character("Knight", 99203, (370, 300), owner_id=1)
+    far_enemy = Character("Knight", 99204, (650, 300), owner_id=2)
+    for character in (caster, near_enemy, ally, far_enemy):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+        character.spell_resistance = 1.0
+    near_enemy.hp = 1000.0
+    ally.hp = 1000.0
+    far_enemy.hp = 1000.0
+    state["characters"] = [caster, near_enemy, ally, far_enemy]
+    state["elapsed_time"] = 10.0
+    caster.mp = caster.max_mp
+    caster.cast_skill(state)
+    assert abs(caster.mp) < 1e-6, "黑洞坍缩没有消耗 150 MP"
+    assert abs(caster.design_voidwalker_blackhole_timer - 8.0) < 1e-6
+    holes = [effect for effect in state["design_effects"] if effect.effect_type == "black_hole"]
+    assert len(holes) == 1, "没有在自身脚下生成黑洞"
+    hole = holes[0]
+    assert (hole.pos - caster.pos).length() < 1e-6, "黑洞没有生成在自身脚下"
+    assert abs(hole.radius - 280.0) < 1e-6, "黑洞吸附半径不是 280"
+    assert abs(hole.lifetime - 8.0) < 1e-6, "黑洞持续时间不是 8 秒"
+    assert abs(hole.data.get("damage_radius", 0.0) - 100.0) < 1e-6, "黑洞真伤半径不是 100"
+    assert abs(hole.data.get("tick_interval", 0.0) - 0.5) < 1e-6, "黑洞不是每 0.5 秒结算"
+    assert abs(hole.data.get("tick_damage", 0.0) - 20.0) < 1e-6, \
+        "黑洞每跳伤害不是 10 + 100% 攻击力"
+
+    # 0.6 秒：260 半径内角色（含队友）被缓慢吸附；100 内角色吃 1 跳真伤
+    near_before = (near_enemy.pos - hole.pos).length()
+    ally_before = (ally.pos - hole.pos).length()
+    far_before = (far_enemy.pos - hole.pos).length()
+    hole.update(0.6, state)
+    assert (near_enemy.pos - hole.pos).length() < near_before, "280 范围敌人没有被吸附"
+    assert (ally.pos - hole.pos).length() < ally_before, "280 范围内队友没有被吸附"
+    assert abs((far_enemy.pos - hole.pos).length() - far_before) < 1e-6, \
+        "280 范围外敌人被错误吸附"
+    assert abs(near_enemy.hp - 980.0) < 1e-6, "100 范围敌人没有受到 20 真伤"
+    assert abs(ally.hp - 980.0) < 1e-6, "100 范围内其他角色（队友）没有受到真伤"
+    assert abs(far_enemy.hp - 1000.0) < 1e-6, "100 范围外敌人被错误造成真伤"
+    assert abs(caster.hp - caster.max_hp) < 1e-6, "黑洞错误伤害了施法者自身"
+
+    hole.update(0.45, state)
+    assert abs(near_enemy.hp - 960.0) < 1e-6, "每 0.5 秒真伤结算不正确"
+    assert abs(ally.hp - 960.0) < 1e-6
+
+    # 技能期间自身所有伤害 ×0.5（物理 / 真实伤害均生效）
+    caster.hp = 900.0
+    caster.true_shield = 0.0
+    caster.take_damage(100.0, damage_type="design_physical_test", game_state=state)
+    assert abs((900.0 - caster.hp) - 50.0) < 1e-6, "技能期间物理减伤没有 +50%"
+    caster.hp = 900.0
+    caster.take_damage(100.0, damage_type="true_voidwalker_test", game_state=state)
+    assert abs((900.0 - caster.hp) - 50.0) < 1e-6, "技能期间真实伤害减伤没有 +50%"
+
+    # 余下 6.95 秒共 14 跳：近处两人各再受 280；黑洞结束时自身减伤消失
+    hole.update(6.95, state)
+    assert abs(near_enemy.hp - 680.0) < 1e-6, "8 秒内黑洞总跳数不是 16 跳"
+    assert abs(ally.hp - 680.0) < 1e-6
+    assert abs(far_enemy.hp - 1000.0) < 1e-6
+    assert not hole.alive, "黑洞 8 秒后没有消失"
+    assert caster.design_voidwalker_blackhole_timer == 0.0, "技能结束后自身减伤没有消失"
+    caster.hp = 900.0
+    caster.take_damage(100.0, damage_type="design_physical_test", game_state=state)
+    assert abs((900.0 - caster.hp) - 100.0) < 1e-6, "技能结束后仍保留额外减伤"
+    print("[voidwalker] 虚空行者重做 OK（HP 900 / 150MP 黑洞 / 280吸附 / 真伤 ticks / 减伤+50%）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -2028,5 +2125,6 @@ if __name__ == "__main__":
     check_grenadier_rework()
     check_weaver_rework()
     check_gambler_rework()
+    check_voidwalker_rework()
     check_boss_portraits()
     print("ALL PASS")
