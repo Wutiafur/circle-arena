@@ -832,7 +832,7 @@ WINDSTORM_FOX_PHYS_RESIST_DURATION = 3.0
 WINDSTORM_FOX_FULL_QI_DAMAGE_REDUCTION = 0.15
 # 71 魔剑士「三相魔刃」：法术→物理→真实 三属性轮转 + 符文共鸣
 SPELLBLADE_JOB = "DesignRole71_spellblade"
-SPELLBLADE_RUNE_MAX = 5
+SPELLBLADE_RUNE_MAX = 15
 SPELLBLADE_RUNE_DURATION = 6.0
 SPELLBLADE_RUNE_DAMAGE_PER = 0.04
 SPELLBLADE_RUNE_HASTE_PER = 0.03
@@ -841,6 +841,11 @@ SPELLBLADE_RUNE_BURST_RADIUS = 46.0
 SPELLBLADE_BLADE_BASE = 20.0
 SPELLBLADE_BLADE_PER_RUNE = 6.0
 SPELLBLADE_BLADE_RANGE = 360.0
+SPELLBLADE_BLADE_WIDTH = 50.0
+SPELLBLADE_ORB_DAMAGE = 3.0
+SPELLBLADE_ORB_SPEED = 280.0
+SPELLBLADE_ORB_RANGE = 160.0
+SPELLBLADE_ORB_HOMING = 4.0
 SPELLBLADE_CYCLE_KINDS = ("spell", "physical", "true")
 SPELLBLADE_TRUE_KIND_DAMAGE_BONUS = 0.30
 SPELLBLADE_KIND_DAMAGE_TYPES = {
@@ -4269,6 +4274,12 @@ TOKEN_DAMAGE_ROWS = {
         ("吞噬成长", "每吸取 1 个角色，自身获得等量最大生命值并回复 {SOUL_EATER_FEAST_HEAL_PER_TARGET:g} 生命"),
         ("灵魂收割", "自身受伤永久 +{SOUL_EATER_DAMAGE_TAKEN_MAXHP_GAIN:g} 最大 HP 并回复 {SOUL_EATER_DAMAGE_TAKEN_HEAL:g} HP"),
         ("每次普攻", "+{SOUL_EATER_BASIC_MAXHP_GAIN:g} 最大生命值，并回复 {SOUL_EATER_BASIC_HEAL_MAXHP_RATIO:.1%} 当前最大生命值"),
+    ],
+    "arc_blade": [
+        ("三相剑气", "{SPELLBLADE_BLADE_BASE:g} + 符文层数 × {SPELLBLADE_BLADE_PER_RUNE:g}；属性跟随当前斩击；宽度 {SPELLBLADE_BLADE_WIDTH:g}、射程 {SPELLBLADE_BLADE_RANGE:g}"),
+        ("符文共鸣", "每次命中 +1 层【符文】（上限 {SPELLBLADE_RUNE_MAX:g} 层，持续 {SPELLBLADE_RUNE_DURATION:g} 秒并刷新）；每层伤害 +4%、攻速 +3%"),
+        ("三相轮转", "法术 → 物理 → 真实循环；真实伤害无视双抗且伤害 ×1.3"),
+        ("追踪魔法弹", "每刀附带 {SPELLBLADE_ORB_DAMAGE:g} 点追踪魔法弹（法术）"),
     ],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
     "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],

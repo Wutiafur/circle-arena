@@ -3727,6 +3727,9 @@ def spawn_design_projectile(
     visual_radius=None,
     start=None,
     allow_initial_outside=False,
+    radius=None,
+    homing_strength=0.0,
+    homing_target_id=None,
 ):
     if direction.length_squared() == 0:
         direction = random_unit_vector()
@@ -3745,7 +3748,10 @@ def spawn_design_projectile(
             pierce=pierce,
             slow_amount=slow_amount,
             slow_duration=slow_duration,
+            radius=radius if radius is not None else PROJECTILE_RADIUS,
             stun_duration=stun_duration,
+            homing_strength=homing_strength,
+            homing_target_id=homing_target_id,
             visual_shape=visual_shape,
             on_hit=on_hit,
             explosion_radius=explosion_radius,
@@ -3955,7 +3961,18 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
             if random.random() < ELEMENTALIST_ELECTRIC_STUN_CHANCE:
                 call_target_method(target, "apply_stun", ELEMENTALIST_ELECTRIC_STUN_DURATION)
     if role_num == 71 and is_melee:
-        spawn_design_projectile(attacker, game_state, target.pos - attacker.pos, 3.0, "design_spell_spellblade_orb", (214, 168, 255), speed=280.0, max_range=160.0)
+        spawn_design_projectile(
+            attacker,
+            game_state,
+            target.pos - attacker.pos,
+            SPELLBLADE_ORB_DAMAGE,
+            "design_spell_spellblade_orb",
+            (214, 168, 255),
+            speed=SPELLBLADE_ORB_SPEED,
+            max_range=SPELLBLADE_ORB_RANGE,
+            homing_strength=SPELLBLADE_ORB_HOMING,
+            homing_target_id=id(target),
+        )
     # 近战命中火花（克制档）：重击大粒少 / 轻灵细粒多，统一在命中入口接入
     if is_melee:
         spawn_melee_hit_spark(attacker, target, game_state)
@@ -4320,9 +4337,7 @@ def fire_design_basic_attack(attacker, target, game_state):
         dealt = target.take_damage(sb_damage, source=attacker, damage_type=sb_type, game_state=game_state)
         if dealt > 0:
             apply_design_hit_effects(attacker, target, game_state, True)
-            if isinstance(target, Character):
-                attacker.spellblade_try_rune_burst(target.pos, game_state)
-                attacker.add_spellblade_rune(1, game_state)
+            attacker.add_spellblade_rune(1, game_state)
         attacker.spellblade_advance_cycle()
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
@@ -6524,14 +6539,24 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, center, RESONANCE_COLOR, radius=RESONANCE_DRAIN_RADIUS, thickness=3, burst_count=22)
     elif token == "arc_blade":
         # 71 魔剑士【三相剑气】：穿透剑气，伤害 = 20 + 符文层数×6，属性跟随当前斩击属性
-        direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
+        # 宽度 50（命中半径 25）、射程 360
+        if caster.recent_move_dir.length_squared() > 0:
+            direction = pygame.Vector2(caster.recent_move_dir).normalize()
+        else:
+            aim_target = select_nearest_enemy(caster, game_state["characters"])
+            if aim_target is not None and (aim_target.pos - caster.pos).length_squared() > 0:
+                direction = (aim_target.pos - caster.pos).normalize()
+            else:
+                direction = random_unit_vector()
         sb_kind = caster.spellblade_current_kind()
         sb_color = SPELLBLADE_KIND_COLORS.get(sb_kind, SPELLBLADE_KIND_COLORS["spell"])
-        sb_damage = (SPELLBLADE_BLADE_BASE + caster.design_spellblade_runes * SPELLBLADE_BLADE_PER_RUNE) * caster.spellblade_kind_multiplier()
+        sb_damage = (
+            SPELLBLADE_BLADE_BASE + caster.design_spellblade_runes * SPELLBLADE_BLADE_PER_RUNE
+        ) * caster.spellblade_kind_multiplier()
         sb_type = SPELLBLADE_KIND_DAMAGE_TYPES.get(sb_kind, "design_spell_spellblade_cycle")
 
         def arc_blade_extra(projectile, target, dealt, hit_game_state):
-            if target is None or not getattr(target, "alive", False):
+            if target is None or dealt <= 0:
                 return
             caster.add_spellblade_rune(1, hit_game_state)
             spawn_attack_impact(hit_game_state, target.pos, sb_color, radius=12, thickness=2, burst_count=8)
@@ -6546,6 +6571,9 @@ def cast_design_skill(caster, game_state, token=None):
             speed=320.0,
             max_range=SPELLBLADE_BLADE_RANGE,
             pierce=True,
+            radius=SPELLBLADE_BLADE_WIDTH * 0.5,
+            visual_radius=SPELLBLADE_BLADE_WIDTH * 0.5,
+            visual_shape="crescent",
             on_hit=arc_blade_extra,
         )
     elif token == "soul_feast":

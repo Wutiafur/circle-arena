@@ -3281,6 +3281,162 @@ def check_soul_eater_rework():
     print("[souleater] 噬魂者重做 OK（HP 600 / 受伤+10 / 普攻+5 / 灵魂吞噬100半径）")
 
 
+def check_spellblade_rework():
+    """魔剑士：三相轮转、15 层符文/6 秒刷新、追踪弹与宽度 50 三相剑气。"""
+    from game.character import Character
+
+    job = "DesignRole71_spellblade"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "魔剑士"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近法"
+    assert abs(data["max_hp"] - 1200.0) < 1e-6, "魔剑士生命不是 1200"
+    assert abs(data["attack_damage"] - 26.0) < 1e-6, "魔剑士攻击不是 26"
+    assert abs(data["attack_interval"] - 0.95) < 1e-6, "魔剑士攻速不是 0.95s/次"
+    assert abs(data["move_speed"] - 130.0) < 1e-6, "魔剑士移速不是 130"
+    description = data.get("display_skill_description", "")
+    for phrase in ("法术 → 物理 → 真实", "真实伤害无视双抗且伤害 ×1.3", "每刀附带 3 点追踪魔法弹",
+                   "上限 15 层", "持续 6 秒", "获得时刷新持续时间", "每层使自身伤害 +4%、攻速 +3%",
+                   "（20 + 符文层数 × 6）伤害", "宽度 50，射程 360"):
+        assert phrase in description, "魔剑士技能描述缺少: %s" % phrase
+    assert "满 5 层" not in description and "30 点法术爆裂" not in description, \
+        "旧版 5 层符文爆裂描述仍存在"
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("20 + 符文层数 × 6", "宽度 50", "射程 360", "上限 15 层", "6 秒",
+                   "伤害 +4%", "攻速 +3%", "3 点追踪魔法弹"):
+        assert phrase in rows_text, "魔剑士技能伤害展示缺少: %s" % phrase
+
+    def make_duel(caster_id, target_id, target_pos=(320, 300), res=1.0):
+        state = game.create_game_state(2, True)
+        caster = Character(job, caster_id, (300, 300), owner_id=1)
+        target = Character("Knight", target_id, target_pos, owner_id=2)
+        for character in (caster, target):
+            character.spawn_fx_timer = 0.0
+            character.physical_resistance = res
+            character.spell_resistance = res
+        state["characters"] = [caster, target]
+        state["elapsed_time"] = 10.0
+        return state, caster, target
+
+    # 三相轮转：法术 → 物理 → 真实循环；真实 ×1.3；每刀附带 3 点追踪魔法弹
+    state0, caster0, target0 = make_duel(97501, 97502)
+    hp_before = target0.hp
+    caster0.fire_basic_attack(target0, state0)
+    assert abs((hp_before - target0.hp) - 26.0) < 1e-6, "第一刀法术伤害不是 26"
+    assert caster0.spellblade_current_kind() == "physical", "第一刀后没有切到物理"
+    assert caster0.design_spellblade_runes == 1
+    orbs = [p for p in state0["projectiles"] if p.source_kind == "design_spell_spellblade_orb"]
+    assert len(orbs) == 1 and abs(orbs[0].damage - 3.0) < 1e-6, "每刀没有附带 3 点追踪魔法弹"
+    assert orbs[0].homing_strength > 0 and orbs[0].homing_target_id == id(target0), \
+        "魔法弹没有追踪目标"
+    state0["projectiles"].clear()
+    hp_before = target0.hp
+    caster0.fire_basic_attack(target0, state0)
+    assert abs((hp_before - target0.hp) - 26.0 * 1.04) < 1e-6, \
+        "第二刀物理伤害未按 1 层符文 +4% 计算"
+    assert caster0.spellblade_current_kind() == "true"
+    state0["projectiles"].clear()
+    hp_before = target0.hp
+    caster0.fire_basic_attack(target0, state0)
+    assert abs((hp_before - target0.hp) - 26.0 * 1.08 * 1.3) < 1e-6, \
+        "第三刀真实伤害不是 26×(1+2×4%)×1.3"
+    assert caster0.spellblade_current_kind() == "spell", "三刀后没有回到法术属性"
+    assert caster0.design_spellblade_runes == 3
+
+    # 真实伤害无视双抗
+    state1, caster1, target1 = make_duel(97511, 97512, res=0.5)
+    caster1.design_spellblade_step = 2
+    hp_before = target1.hp
+    caster1.fire_basic_attack(target1, state1)
+    assert abs((hp_before - target1.hp) - 26.0 * 1.3) < 1e-6, "真实伤害没有无视双抗"
+
+    # 追踪魔法弹在目标移动后仍能命中
+    state2, caster2, target2 = make_duel(97521, 97522, target_pos=(420, 300))
+    caster2.fire_basic_attack(target2, state2)
+    orb = [p for p in state2["projectiles"] if p.source_kind == "design_spell_spellblade_orb"][0]
+    hp_after_basic = target2.hp
+    target2.pos.y += 45.0
+    for _ in range(30):
+        orb.update(0.05, state2)
+    assert not orb.alive and abs((hp_after_basic - target2.hp) - 3.0) < 1e-6, \
+        "追踪魔法弹没有追踪命中移动后的目标"
+
+    # 符文上限 15、6 秒持续时间与刷新、满层不再触发旧版 5 层爆裂
+    state3, caster3, target3 = make_duel(97531, 97532)
+    adjacent = Character("Knight", 97533, (340, 300), owner_id=2)
+    adjacent.spawn_fx_timer = 0.0
+    adjacent.physical_resistance = 1.0
+    adjacent.spell_resistance = 1.0
+    state3["characters"].append(adjacent)
+    caster3.add_spellblade_rune(20, state3)
+    assert caster3.design_spellblade_runes == 15, "符文上限不是 15 层"
+    assert abs(caster3.spellblade_damage_multiplier() - 1.6) < 1e-6, "15 层伤害加成不是 +60%"
+    assert abs(caster3.get_attack_interval_multiplier() - 0.55) < 1e-6, \
+        "15 层符文攻速加成不是 1-15×3%=0.55 冷却倍率"
+    assert abs(caster3.get_basic_attack_cooldown() - 0.95 * 0.55) < 1e-6
+    hp_before = target3.hp
+    adjacent_before = adjacent.hp
+    caster3.fire_basic_attack(target3, state3)
+    assert abs((hp_before - target3.hp) - 26.0 * 1.6) < 1e-6, "15 层符文普攻伤害不是 ×1.6"
+    assert abs(adjacent.hp - adjacent_before) < 1e-6, "满层符文仍触发了旧版爆裂"
+    assert caster3.design_spellblade_runes == 15, "满层命中不应清空符文"
+    assert abs(caster3.design_spellblade_rune_timer - 6.0) < 1e-6
+    caster3.update_spellblade(5.9, state3)
+    assert caster3.design_spellblade_runes == 15 and abs(caster3.design_spellblade_rune_timer - 0.1) < 1e-6
+    caster3.add_spellblade_rune(1, state3)
+    assert abs(caster3.design_spellblade_rune_timer - 6.0) < 1e-6, "获得符文时没有刷新持续时间"
+    caster3.update_spellblade(6.0, state3)
+    assert caster3.design_spellblade_runes == 0, "符文 6 秒后没有消失"
+
+    # 三相剑气：宽度 50 / 射程 360 / 穿透；伤害 20 + 符文×6；命中叠符文
+    state4, caster4, target4 = make_duel(97541, 97542, target_pos=(400, 300))
+    lateral = Character("Knight", 97543, (400, 315), owner_id=2)
+    outside = Character("Knight", 97544, (400, 360), owner_id=2)
+    for character in (lateral, outside):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+        character.spell_resistance = 1.0
+    state4["characters"] += [lateral, outside]
+    caster4.recent_move_dir = pygame.Vector2(0.0, 0.0)
+    caster4.mp = caster4.max_mp
+    caster4.cast_skill(state4)
+    aura = state4["projectiles"][0]
+    assert abs(aura.damage - 20.0) < 1e-6, "0 层符文剑气伤害不是 20"
+    assert abs(aura.radius - 25.0) < 1e-6, "剑气宽度不是 50（命中半径 25）"
+    assert abs(aura.max_range - 360.0) < 1e-6, "剑气射程不是 360"
+    hp_before = [target4.hp, lateral.hp, outside.hp]
+    for _ in range(60):
+        for projectile in list(state4["projectiles"]):
+            projectile.update(0.05, state4)
+        state4["projectiles"] = [p for p in state4["projectiles"] if p.alive]
+    assert abs((hp_before[0] - target4.hp) - 20.0) < 1e-6, "剑气中心目标未受伤"
+    assert abs((hp_before[1] - lateral.hp) - 20.0) < 1e-6, "宽度 50 内目标未受伤"
+    assert abs(hp_before[2] - outside.hp) < 1e-6, "宽度外目标被误伤"
+    assert caster4.design_spellblade_runes == 2, "剑气每命中 1 人没有叠 1 层符文"
+    assert caster4.design_spellblade_step == 0, "剑气不应推进三相轮转"
+
+    # 剑气属性跟随当前斩击：真实属性 ×1.3，命中后叠符文且不切换属性
+    state5, caster5, target5 = make_duel(97551, 97552, target_pos=(400, 300), res=0.5)
+    caster5.design_spellblade_step = 2
+    caster5.add_spellblade_rune(3, state5)
+    caster5.mp = caster5.max_mp
+    caster5.recent_move_dir = pygame.Vector2(1.0, 0.0)
+    hp_before = target5.hp
+    caster5.cast_skill(state5)
+    for _ in range(60):
+        for projectile in list(state5["projectiles"]):
+            projectile.update(0.05, state5)
+        state5["projectiles"] = [p for p in state5["projectiles"] if p.alive]
+    assert abs((hp_before - target5.hp) - (20.0 + 3.0 * 6.0) * 1.3) < 1e-6, \
+        "真实属性剑气伤害不是 (20+3×6)×1.3"
+    assert caster5.design_spellblade_runes == 4, "剑气命中没有继续叠符文"
+    assert caster5.design_spellblade_step == 2, "剑气不应切换三相属性"
+    print("[spellblade] 魔剑士重做 OK（三轮转 / 15层符文 / 追踪弹 / 宽度50剑气）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -3355,5 +3511,6 @@ if __name__ == "__main__":
     check_ironclad_rework()
     check_raincaller_rework()
     check_soul_eater_rework()
+    check_spellblade_rework()
     check_boss_portraits()
     print("ALL PASS")

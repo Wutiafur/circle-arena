@@ -1894,7 +1894,7 @@ class Character:
             multiplier *= 1.0 / (1.0 + TWINSHADE_BLADE_HASTE)
         # 71 魔剑士【符文共鸣】：每层符文攻速 +3%
         if self.is_spellblade() and self.design_spellblade_runes > 0:
-            multiplier *= max(0.75, 1.0 - self.design_spellblade_runes * SPELLBLADE_RUNE_HASTE_PER)
+            multiplier *= max(0.55, 1.0 - self.design_spellblade_runes * SPELLBLADE_RUNE_HASTE_PER)
         if self.job_name == "Illusionist" and self.illusion_mirror_stacks > 0:
             multiplier *= max(0.84, 1.0 - self.illusion_mirror_stacks * ILLUSION_MIRROR_STACK_INTERVAL_BONUS)
         if self.job_name == "Toxicologist" and self.toxicologist_corrosion_stacks > 0:
@@ -3943,7 +3943,7 @@ class Character:
         return 1.0
 
     def add_spellblade_rune(self, amount=1, game_state=None):
-        """71 魔剑士【符文共鸣】：命中叠符文（上限 5 层，6 秒刷新）。"""
+        """71 魔剑士【符文共鸣】：命中叠符文（上限 15 层，6 秒刷新）。"""
         before = int(getattr(self, "design_spellblade_runes", 0))
         self.design_spellblade_runes = min(SPELLBLADE_RUNE_MAX, before + max(0, int(amount)))
         self.design_spellblade_rune_timer = SPELLBLADE_RUNE_DURATION
