@@ -241,7 +241,7 @@ ROLE_CONFIG_OVERRIDES = {
     73: {"skill_token": "holy_pillar", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 10.0},
     74: {"skill_token": "broadside", "mp_mode": "damage_dealt_scaled", "mp_rate": 1.2},
     75: {"skill_token": "gravity_field", "basic_damage_kind": "spell", "beam_basic": True, "attack_range": 9999.0, "mp_mode": "passive", "mp_rate": 8.0},
-   76: {"skill_token": "flying_swords", "mp_mode": "passive", "mp_rate": 10.0, "attack_range": 70.0},
+   76: {"skill_token": "flying_swords", "mp_mode": "passive", "mp_rate": 10.0, "attack_range": 80.0},
    77: {"skill_token": "shadow_waltz", "mp_mode": "attack_count", "mp_rate": 10.0},
     78: {"skill_token": "hell_charge", "basic_damage_kind": "spell", "attack_status": ("hell_burn", 0.2), "mp_mode": "damage_taken_scaled", "mp_rate": 1.2},
    79: {"skill_token": "bullet_storm", "mp_mode": "attack_count", "mp_rate": 10.0},

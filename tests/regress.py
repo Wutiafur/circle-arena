@@ -3812,7 +3812,7 @@ def check_qi_cultivator_rework():
     assert abs(data["attack_interval"] - 1.5) < 1e-6, "练气士攻速不是 1.5s/次"
     assert abs(data["move_speed"] - 110.0) < 1e-6, "练气士移速不是 110"
     assert abs(config.get("max_mp", 0.0) - 150.0) < 1e-6, "练气士最大 MP 不是 150"
-    assert abs(config.get("attack_range", 0.0) - 70.0) < 1e-6, "练气士攻击距离不是 70"
+    assert abs(config.get("attack_range", 0.0) - 80.0) < 1e-6, "练气士攻击距离不是 80"
     description = data.get("display_skill_description", "")
     for phrase in ("3秒内未受伤害", "每秒自动恢复 8 点 HP", "（无上限）",
                    "普通攻击每命中 1 次敌人获得 1 点青溟剑势",
@@ -3867,7 +3867,7 @@ def check_qi_cultivator_rework():
 
     # 快剑 80% 攻击力（16×0.8=12.8），命中 +1 剑势；无上限
     state0, caster0, target0 = duel(97601, 97602, target_pos=(320, 300))
-    assert abs(caster0.get_current_attack_range() - 70.0) < 1e-6, "练气士实际攻击距离不是 70"
+    assert abs(caster0.get_current_attack_range() - 80.0) < 1e-6, "练气士实际攻击距离不是 80"
     hp_before = target0.hp
     caster0.fire_basic_attack(target0, state0)
     assert abs((hp_before - target0.hp) - 12.8) < 1e-6, "快剑伤害不是 80% 攻击力"
