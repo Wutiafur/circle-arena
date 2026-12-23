@@ -6311,6 +6311,9 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id
         game_state["global_rain_tick"] = 0.0
+        game_state["global_rain_damage"] = (
+            caster.get_current_basic_damage() * DESIGN_RAIN_ATTACK_RATIO
+        )
     elif token == "hex_blast":
         # 164 罪业术士【混沌轰击】：10% 概率误伤队友，误伤致死则进入癫狂
         dealt = caster.hex_blast(game_state)

@@ -114,9 +114,10 @@ def create_game_state(player_count, timed_weapon_orb_drops_enabled=True):
         "design_death_positions": [],
         "global_time_stop_timer": 0.0,
         "global_time_stop_owner": None,
-        "global_rain_timer": 0.0,
-        "global_rain_owner": None,
-        "global_rain_tick": 0.0,
+    "global_rain_timer": 0.0,
+    "global_rain_owner": None,
+    "global_rain_tick": 0.0,
+    "global_rain_damage": 0.0,
         # 144 苍穹术士【星陨天穹】全屏流星雨
         "global_starfall_timer": 0.0,
         "global_starfall_owner": None,
@@ -176,11 +177,18 @@ def update_world_lists(game_state, dt):
         game_state["global_rain_tick"] += dt
         while game_state["global_rain_tick"] >= DESIGN_RAIN_INTERVAL:
             game_state["global_rain_tick"] -= DESIGN_RAIN_INTERVAL
+            rain_damage = max(
+                0.0, float(game_state.get("global_rain_damage", DESIGN_RAIN_DAMAGE))
+            )
+            rain_owner = next(
+                (c for c in game_state["characters"] if c.owner_id == game_state["global_rain_owner"]),
+                None,
+            )
             for target in get_targetables(game_state):
                 if target.alive and target.owner_id != game_state["global_rain_owner"]:
                     if isinstance(target, Character):
-                        target.apply_slow(0.3, 0.3)
-                    target.take_damage(DESIGN_RAIN_DAMAGE, source=next((c for c in game_state["characters"] if c.owner_id == game_state["global_rain_owner"]), None), damage_type="design_spell_rain", game_state=game_state)
+                        target.apply_slow(DESIGN_RAIN_SLOW, DESIGN_RAIN_SLOW_REFRESH)
+                    target.take_damage(rain_damage, source=rain_owner, damage_type="design_spell_rain", game_state=game_state)
         # 雨特效：斜雨丝（时间相位推进）+ 随机溅水花
         rain_elapsed = DESIGN_RAIN_DURATION - game_state["global_rain_timer"]
         game_state["rain_elapsed"] = rain_elapsed

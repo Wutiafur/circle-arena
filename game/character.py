@@ -551,6 +551,7 @@ class Character:
         self.design_weaver_satin_stacks = 0
         self.design_weaver_passive_timer = 0.0
         self.design_arachnid_sting_timer = 0.0
+        self.design_raincaller_cleanse_timer = 0.0
         self.design_weaver_chant_timer = 0.0
         self.design_weaver_chant_pending = False
         self.design_weaver_chant_effect = None
@@ -993,6 +994,8 @@ class Character:
             self.design_golem_petrify_timer = GOLEM_PETRIFY_INTERVAL
         if self.job_name == ARACHNID_JOB_NAME:
             self.design_arachnid_sting_timer = ARACHNID_STING_INTERVAL
+        if self.job_name == RAINCALLER_JOB_NAME:
+            self.design_raincaller_cleanse_timer = RAINCALLER_CLEANSE_INTERVAL
         self.update_rect()
 
     def update_rect(self):
@@ -3141,6 +3144,39 @@ class Character:
         while self.design_arachnid_sting_timer <= 1e-9:
             self.design_arachnid_sting_timer += ARACHNID_STING_INTERVAL
             self.fire_arachnid_sting(game_state)
+
+    def trigger_raincaller_cleanse(self, game_state=None):
+        """70 唤雨师【滋润】：清除自身与最近友军的负面状态。"""
+        self.clear_negative_states()
+        if game_state is None:
+            return
+        spawn_attack_impact(
+            game_state, self.pos, RAINCALLER_CLEANSE_COLOR,
+            radius=16, thickness=2, burst_count=8,
+        )
+        allies = [
+            character
+            for character in game_state.get("characters", [])
+            if getattr(character, "alive", False)
+            and character is not self
+            and character.owner_id == self.owner_id
+        ]
+        if allies:
+            ally = min(allies, key=lambda candidate: (candidate.pos - self.pos).length_squared())
+            ally.clear_negative_states()
+            spawn_attack_impact(
+                game_state, ally.pos, RAINCALLER_CLEANSE_COLOR,
+                radius=16, thickness=2, burst_count=8,
+            )
+
+    def update_raincaller_status(self, dt, game_state=None):
+        """70 唤雨师【滋润】：每隔 5 秒自动净化自身与最近友军。"""
+        if self.job_name != RAINCALLER_JOB_NAME or not self.alive:
+            return
+        self.design_raincaller_cleanse_timer -= dt
+        while self.design_raincaller_cleanse_timer <= 1e-9:
+            self.design_raincaller_cleanse_timer += RAINCALLER_CLEANSE_INTERVAL
+            self.trigger_raincaller_cleanse(game_state)
 
     def resolve_gambler_dice(self, game_state):
         """57 赌徒【生死掷骰】：1-3 自损，4-6 处决式法伤并回复；被动为下 3 次点数 +2。"""
@@ -10131,8 +10167,6 @@ class Character:
             if self.cold_decay_timer <= 0:
                 self.cold_stacks = max(0, self.cold_stacks - 1)
                 self.cold_decay_timer = 10.0 if self.cold_stacks > 0 else 0.0
-        if self.job_name == "DesignRole70_raincaller" and self.design_recently_hit >= 3.0:
-            self.heal(2.0 * dt)
         if self.job_name == "DesignRole76_qi_cultivator" and self.design_recently_hit >= 3.0:
             self.heal(QI_SWORD_REGEN_PER_SEC * dt)
         if self.job_name == "DesignRole81_architect":
@@ -10140,12 +10174,6 @@ class Character:
             if self.design_construct_timer <= 0:
                 self.design_construct_timer += DESIGN_CONSTRUCT_INTERVAL
                 add_design_effect(game_state, DesignEffect("construct", self, random_spawn_point(ARENA_RECT, 20.0), radius=DESIGN_CONSTRUCT_RADIUS, lifetime=999.0))
-        if self.job_name == "DesignRole70_raincaller":
-            allies = [character for character in game_state["characters"] if character.alive and character.owner_id == self.owner_id]
-            if allies:
-                ally = min(allies, key=lambda candidate: (candidate.pos - self.pos).length_squared())
-                ally.clear_negative_states()
-                self.clear_negative_states()
         if self.job_name == "DesignRole73_illuminator":
             for enemy in get_targetables(game_state):
                 if enemy.alive and enemy.owner_id != self.owner_id:
@@ -10583,6 +10611,7 @@ class Character:
         self.update_ronin(dt, game_state)
         self.update_lich_status(dt, game_state)
         self.update_arachnid_status(dt, game_state)
+        self.update_raincaller_status(dt, game_state)
         self.update_spellblade(dt, game_state)
         self.update_resonance(dt, game_state)
         self.update_arc_current(dt, game_state)

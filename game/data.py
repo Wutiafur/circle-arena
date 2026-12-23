@@ -1669,7 +1669,13 @@ VOIDWALKER_BLACKHOLE_COLOR = (82, 68, 136)
 VOIDWALKER_BLACKHOLE_CORE_COLOR = (182, 156, 246)
 DESIGN_RAIN_INTERVAL = 0.2
 DESIGN_RAIN_DAMAGE = 11.0
+DESIGN_RAIN_ATTACK_RATIO = 1.0
+DESIGN_RAIN_SLOW = 0.30
+DESIGN_RAIN_SLOW_REFRESH = 0.30
 DESIGN_RAIN_DURATION = 4.0
+RAINCALLER_JOB_NAME = "DesignRole70_raincaller"
+RAINCALLER_CLEANSE_INTERVAL = 5.0
+RAINCALLER_CLEANSE_COLOR = (140, 190, 246)
 RAIN_FX_COUNT = 54
 RAIN_FX_ANGLE_SLOPE = 0.45
 RAIN_FX_SPEED = 760.0
@@ -4241,6 +4247,11 @@ TOKEN_DAMAGE_ROWS = {
         ("挑衅怒吼", "消耗 {IRONCLAD_TAUNT_MP_COST:g} MP；强迫周围敌人锁定自身，持续 {IRONCLAD_TAUNT_DURATION:g} 秒"),
         ("减伤", "自身获得 {IRONCLAD_TAUNT_DAMAGE_REDUCTION:.0%} 减伤，持续 {IRONCLAD_TAUNT_DURATION:g} 秒"),
         ("坚岩装甲", "单次受到的伤害不超过自身最大生命值的 {DESIGN_IRONCLAD_HIT_CAP:.0%}"),
+    ],
+    "monsoon": [
+        ("季风骤雨", "全屏大雨持续 {DESIGN_RAIN_DURATION:g} 秒；每 {DESIGN_RAIN_INTERVAL:g} 秒造成 {DESIGN_RAIN_ATTACK_RATIO:.0%} 攻击力法术伤害"),
+        ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
+        ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
     ],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
     "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],

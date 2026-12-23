@@ -3106,6 +3106,90 @@ def check_ironclad_rework():
     print("[ironclad] 铁卫重做 OK（HP 2000 / 攻击10 / 200MP / 4%伤害上限 / 80%减伤3秒）")
 
 
+def check_raincaller_rework():
+    """唤雨师：5秒滋润净化自身/最近友军与 4秒全屏季风骤雨。"""
+    from game.character import Character
+    from game.world import update_world_lists
+
+    job = "DesignRole70_raincaller"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "唤雨师"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 700.0) < 1e-6, "唤雨师生命不是 700"
+    assert abs(data["attack_damage"] - 10.0) < 1e-6, "唤雨师攻击不是 10"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "唤雨师攻速不是 1s/次"
+    assert abs(data["move_speed"] - 90.0) < 1e-6, "唤雨师移速不是 90"
+    description = data.get("display_skill_description", "")
+    for phrase in ("每隔5秒自动清除自身及最近友军负面状态", "4秒内全屏大雨",
+                   "敌人减速30%", "每0.2秒受到（100%攻击力）法术伤害"):
+        assert phrase in description, "唤雨师技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("4 秒", "0.2 秒", "100%", "30%", "5 秒"):
+        assert phrase in rows_text, "唤雨师技能伤害展示缺少: %s" % phrase
+
+    # 滋润：每隔 5 秒清除自身与最近友军负面状态
+    state0 = game.create_game_state(2, True)
+    rain0 = Character(job, 97701, (300, 300), owner_id=1)
+    near_ally = Character("Knight", 97702, (350, 300), owner_id=1)
+    far_ally = Character("Knight", 97703, (600, 300), owner_id=1)
+    for character in (rain0, near_ally, far_ally):
+        character.spawn_fx_timer = 0.0
+        character.stun_timer = 2.0
+        character.root_timer = 2.0
+        character.slow_timer = 2.0
+        character.slow_factor = 0.5
+        character.silence_timer = 2.0
+    state0["characters"] = [rain0, near_ally, far_ally]
+    state0["elapsed_time"] = 10.0
+    assert abs(rain0.design_raincaller_cleanse_timer - 5.0) < 1e-6
+    rain0.update_raincaller_status(4.9, state0)
+    assert rain0.stun_timer > 0 and near_ally.stun_timer > 0, "未满 5 秒不应净化"
+    rain0.update_raincaller_status(0.1, state0)
+    for character in (rain0, near_ally):
+        assert character.stun_timer == 0.0 and character.root_timer == 0.0
+        assert character.slow_timer == 0.0 and character.silence_timer == 0.0
+    assert far_ally.stun_timer > 0 and far_ally.silence_timer > 0, "远处友军不应被净化"
+    # 旧版脱战回血已移除
+    rain0.hp = 400.0
+    rain0.design_recently_hit = 10.0
+    rain0.process_effects(1.0, state0)
+    assert abs(rain0.hp - 400.0) < 1e-6, "旧版脱战回血仍然生效"
+
+    # 季风骤雨：4 秒全屏，每 0.2 秒 100% 攻击力法伤（10），敌人减速 30%
+    state1 = game.create_game_state(2, True)
+    rain1 = Character(job, 97711, (300, 300), owner_id=1)
+    ally1 = Character("Knight", 97712, (320, 300), owner_id=1)
+    enemy1 = Character("Knight", 97713, (700, 300), owner_id=2)
+    for character in (rain1, ally1, enemy1):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+        character.spell_resistance = 1.0
+    state1["characters"] = [rain1, ally1, enemy1]
+    state1["elapsed_time"] = 10.0
+    rain1.mp = rain1.max_mp
+    hp_before = enemy1.hp
+    rain1.cast_skill(state1)
+    assert abs(state1["global_rain_timer"] - 4.0) < 1e-6, "全屏大雨持续不是 4 秒"
+    assert state1["global_rain_owner"] == rain1.owner_id
+    assert abs(state1["global_rain_damage"] - 10.0) < 1e-6, "雨滴伤害不是 100% 攻击力（10）"
+    for _ in range(5):
+        update_world_lists(state1, 0.2)
+    assert abs((hp_before - enemy1.hp) - 50.0) < 1e-6, "1 秒内没有按每 0.2 秒结算 5 次伤害"
+    assert abs(enemy1.slow_factor - 0.30) < 1e-6, "大雨没有使敌人减速 30%"
+    assert abs(ally1.hp - ally1.max_hp) < 1e-6, "大雨错误伤害了友方"
+    for _ in range(15):
+        update_world_lists(state1, 0.2)
+    assert abs((hp_before - enemy1.hp) - 200.0) < 1e-6, "4 秒合计伤害不是 20×10=200"
+    assert state1["global_rain_timer"] == 0.0 and state1["global_rain_owner"] is None
+    update_world_lists(state1, 0.2)
+    assert abs((hp_before - enemy1.hp) - 200.0) < 1e-6, "大雨结束后仍在造成伤害"
+    print("[raincaller] 唤雨师重做 OK（HP 700 / 5秒净化 / 4秒全屏雨 / 每0.2秒10法伤 / 减速30%）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -3178,5 +3262,6 @@ if __name__ == "__main__":
     check_martial_artist_rework()
     check_arachnid_rework()
     check_ironclad_rework()
+    check_raincaller_rework()
     check_boss_portraits()
     print("ALL PASS")
