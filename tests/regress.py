@@ -3818,7 +3818,9 @@ def check_qi_cultivator_rework():
                    "普通攻击每命中 1 次敌人获得 1 点青溟剑势",
                    "主动技能每命中 1 次敌人获得 1 点青溟剑势",
                    "剑势达到 10 点后，下一次释放万剑归宗自动触发强化爆发",
-                   "冷却 6 秒", "（200% 攻击力 + 12×当前剑势）物理伤害",
+                   "冷却 5 秒", "对前方斩出一道穿透剑气",
+                   "（200% 攻击力 + 12×当前剑势）物理伤害",
+                   "获得 2 把持续 3 秒的飞剑",
                    "150mp", "常态（剑势 < 10 点）", "保底射出 4 把飞剑", "额外 +1 把",
                    "每把造成 36 物理伤害", "释放后自动获得 2 点青溟剑势",
                    "强化爆发（剑势 ≥ 10 点）", "持续 10 秒的【澄心境】",
@@ -3833,7 +3835,8 @@ def check_qi_cultivator_rework():
         assert phrase in description, "练气士技能描述缺少: %s" % phrase
     rows = game.get_skill_damage_rows(job)
     rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
-    for phrase in ("80% 攻击力", "无上限", "达到 10 点", "冷却 6 秒", "200% 攻击力", "12×当前剑势", "150 MP",
+    for phrase in ("80% 攻击力", "无上限", "达到 10 点", "冷却 5 秒", "对前方斩出穿透剑气",
+                   "200% 攻击力", "12×当前剑势", "2 把持续 3 秒", "150 MP",
                    "剑势 < 10 点", "4 + 场上武器点", "36 物理", "+2 点", "10 秒",
                    "≥ 10 点", "(6 + (青溟剑势 - 10))",
                    "+25%", "+60%", "10% 攻击力", "0.5% 最大生命值", "飞剑飞出命中后飞回",
@@ -3878,19 +3881,26 @@ def check_qi_cultivator_rework():
         caster0.fire_basic_attack(target0, state0)
     assert caster0.design_qi_sword_intent == 12, "青溟剑势无上限：超过 10 点后仍应可继续增长"
 
-    # 定风波：6 秒冷却；突进并斩出穿透剑气（200% 攻击力 + 12×当前剑势），每命中 +1 剑势
+    # 定风波：5 秒冷却；不再突进，对前方斩出穿透剑气（200% 攻击力 + 12×当前剑势）；
+    # 每命中 +1 剑势，并获得 2 把持续 3 秒的飞剑
     state1, caster1, target1 = duel(97611, 97612)
-    caster1.update_qi_status(5.9, state1)
+    caster1.update_qi_status(4.9, state1)
     assert abs(target1.hp - target1.max_hp) < 1e-6, "定风波冷却未到就触发"
     caster1.update_qi_status(0.1, state1)
-    assert abs(caster1.pos.x - 380.0) < 1e-6, "定风波没有向前突进"
+    assert abs(caster1.pos.x - 300.0) < 1e-6, "定风波不应再向前突进"
     assert abs((target1.max_hp - target1.hp) - 32.0) < 1e-6, "0 剑势定风波伤害不是 200%×16=32"
     assert caster1.design_qi_sword_intent == 1, "定风波命中没有获得 1 点剑势"
-    assert abs(caster1.design_qi_dingfeng_cd - 6.0) < 1e-6, "定风波冷却不是 6 秒"
+    assert abs(caster1.design_qi_dingfeng_cd - 5.0) < 1e-6, "定风波冷却不是 5 秒"
+    assert caster1.design_qi_temp_swords == 2, "定风波命中没有获得 2 把飞剑"
+    assert abs(caster1.design_qi_temp_sword_timer - 3.0) < 1e-6, "临时飞剑持续不是 3 秒"
+    assert ("qi_temp_swords", 2) in caster1.get_status_entries()
     state1b, caster1b, target1b = duel(97613, 97614)
     cast_design_skill(caster1b, state1b, "ding_feng_bo")
     assert abs((target1b.max_hp - target1b.hp) - 32.0) < 1e-6, "定风波主动 token 未生效"
     assert caster1b.design_qi_sword_intent == 1
+    assert abs(caster1b.pos.x - 300.0) < 1e-6, "定风波 token 不应突进"
+    assert caster1b.design_qi_temp_swords == 2
+    assert abs(caster1b.design_qi_temp_sword_timer - 3.0) < 1e-6
     # 剑势增伤：5 点剑势时 32 + 12×5 = 92；伤害按施放瞬间剑势快照，命中后剑势 +1
     state1c, caster1c, target1c = duel(97615, 97616)
     caster1c.design_qi_sword_intent = 5
@@ -3898,6 +3908,28 @@ def check_qi_cultivator_rework():
     assert abs((target1c.max_hp - target1c.hp) - (32.0 + 12.0 * 5.0)) < 1e-6, \
         "定风波没有按 12×当前剑势增伤"
     assert caster1c.design_qi_sword_intent == 6, "定风波命中后剑势没有 +1"
+    assert caster1c.design_qi_temp_swords == 2
+    # 定风波获得的 2 把临时飞剑会在普攻时随飞剑齐射：各 10% 攻击力(1.6)并回复 0.5% 最大生命(5.5)
+    state1t, caster1t, target1t = duel(97617, 97618)
+    assert cast_design_skill(caster1t, state1t, "ding_feng_bo")
+    assert caster1t.design_qi_temp_swords == 2
+    assert abs(caster1t.design_qi_temp_sword_timer - 3.0) < 1e-6
+    caster1t.hp = 500.0
+    hp_before = target1t.hp
+    caster1t.fire_basic_attack(target1t, state1t)
+    assert abs((hp_before - target1t.hp) - (12.8 + 2 * 1.6)) < 1e-6, \
+        "临时飞剑没有随普攻攻击目标或伤害不是 10% 攻击力"
+    assert abs(caster1t.hp - (500.0 + 2 * 1100.0 * 0.005)) < 1e-6, \
+        "临时飞剑命中没有每把回复 0.5% 最大生命值"
+    assert caster1t.design_qi_sword_intent == 2, "定风波+普攻命中后剑势应为 2"
+    assert caster1t.design_qi_temp_swords == 2
+    # 临时飞剑持续 3 秒
+    caster1t.update_qi_status(2.9, state1t)
+    assert caster1t.design_qi_temp_swords == 2
+    assert abs(caster1t.design_qi_temp_sword_timer - 0.1) < 1e-6
+    caster1t.update_qi_status(0.1, state1t)
+    assert caster1t.design_qi_temp_swords == 0, "临时飞剑 3 秒后没有消失"
+    assert caster1t.design_qi_temp_sword_timer == 0.0
 
     # 常态万剑归宗：4+武器点（2）=6 把追踪飞剑，每把 36；释放立刻 +2 剑势；
     # 飞剑命中每次 +1，全部命中后 2+6=8（不再封顶）
@@ -4043,6 +4075,25 @@ def check_qi_cultivator_rework():
     assert abs(caster3b.hp - (400.0 + 9 * 1100.0 * 0.005)) < 1e-6, \
         "9 把飞剑齐射应回复 9×0.5% 最大生命值"
 
+    # 澄心境 + 定风波临时飞剑：开启 6 把 + 临时 2 把 = 共 8 把随普攻齐射
+    state3t, caster3t, inside3t = duel(97638, 97639, target_pos=(350, 300))
+    state3t["weapon_orbs"] = []
+    caster3t.design_qi_sword_intent = 10
+    caster3t.mp = caster3t.max_mp
+    caster3t.cast_skill(state3t)
+    assert caster3t.design_qi_chengxin_active
+    assert caster3t.design_qi_chengxin_swords == 6
+    caster3t.design_qi_temp_swords = 2
+    caster3t.design_qi_temp_sword_timer = 3.0
+    caster3t.hp = 500.0
+    hp_before = inside3t.hp
+    caster3t.fire_basic_attack(inside3t, state3t)
+    assert abs((hp_before - inside3t.hp) - (20.48 + 8 * 1.6)) < 1e-6, \
+        "澄心境开启 6 把 + 临时 2 把飞剑齐射伤害不正确"
+    assert abs(caster3t.hp - (500.0 + 8 * 1100.0 * 0.005)) < 1e-6, \
+        "澄心境 6 把 + 临时 2 把飞剑回复不正确"
+    assert caster3t.design_qi_chengxin_swords == 6, "临时飞剑不应改写澄心境基础飞剑数"
+
     # 10 秒结束：100 半径内 300% 攻击力（48）收尾；返还 2 点剑势；恢复黑发
     state4, caster4, inside4 = duel(97641, 97642, target_pos=(380, 300))
     outside4 = Character("Knight", 97643, (450, 300), owner_id=2)
@@ -4063,14 +4114,14 @@ def check_qi_cultivator_rework():
     assert caster4.design_qi_sword_intent == 2, "澄心境结束后没有返还 2 点剑势"
     assert caster4.get_figure_variant() == "black", "澄心境结束后没有恢复黑发"
     assert caster4.design_qi_chengxin_timer == 0.0
-    assert abs(caster4.design_qi_dingfeng_cd - 6.0) < 1e-6, \
+    assert abs(caster4.design_qi_dingfeng_cd - 5.0) < 1e-6, \
         "澄心境期间/结束时不应立即触发定风波"
     finish_anims = [
         effect for effect in state4["design_effects"]
         if getattr(effect, "effect_type", None) == "qi_sword_strike"
     ]
     assert len(finish_anims) >= 11, "澄心境收势没有播放环绕飞剑动画"
-    print("[qicultivator] 练气士更新 OK（攻击16 / 快剑12.8 / 定风波32+12剑势 / 飞剑往返动画）")
+    print("[qicultivator] 练气士更新 OK（定风波5秒/不突进/32+12剑势/命中+2把3秒飞剑）")
 
 
 def check_shadow_dancer_rework():

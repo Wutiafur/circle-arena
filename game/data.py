@@ -4371,7 +4371,8 @@ TOKEN_DAMAGE_ROWS = {
     "flying_swords": [
         ("快剑", "普攻造成 {QI_BASIC_DAMAGE_RATIO:.0%} 攻击力物理伤害；命中 +1 点青溟剑势"),
         ("青溟剑势", "无上限；普攻命中 +1、主动技能命中 +1；达到 {QI_CHENGXIN_THRESHOLD:g} 点后下一次万剑归宗自动强化爆发"),
-        ("定风波", "冷却 {QI_DINGFENG_COOLDOWN:g} 秒；向前突进并斩出穿透剑气，造成（{QI_DINGFENG_DAMAGE_RATIO:.0%} 攻击力 + {QI_DINGFENG_INTENT_DAMAGE:g}×当前剑势）物理伤害；每命中 1 名敌人 +1 点剑势"),
+        ("定风波", "冷却 {QI_DINGFENG_COOLDOWN:g} 秒；对前方斩出穿透剑气，造成（{QI_DINGFENG_DAMAGE_RATIO:.0%} 攻击力 + {QI_DINGFENG_INTENT_DAMAGE:g}×当前剑势）物理伤害；每命中 1 名敌人 +1 点剑势"),
+        ("定风波·飞剑", "定风波命中敌人后获得 {QI_DINGFENG_TEMP_SWORD_COUNT:g} 把持续 {QI_DINGFENG_TEMP_SWORD_DURATION:g} 秒的飞剑；飞剑在普攻时飞出攻击并飞回，每把造成 10% 攻击力物理伤害并回复 0.5% 最大生命值"),
         ("万剑归宗（常态）", "剑势 < {QI_CHENGXIN_THRESHOLD:g} 点；消耗 {QI_ULT_MP_COST:g} MP，射出 {QI_SWORD_MIN_COUNT:g} + 场上武器点数 把追踪飞剑，每把 {QI_SWORD_DAMAGE:g} 物理伤害；释放后 +{QI_FLYING_SWORD_GAIN_AFTER:g} 点剑势"),
         ("万剑归宗（强化）", "剑势 ≥ {QI_CHENGXIN_THRESHOLD:g} 点时消耗全部剑势，进入澄心境 {QI_CHENGXIN_DURATION:g} 秒；开启获得 ({QI_CHENGXIN_BASE_SWORDS:g} + (青溟剑势 - {QI_CHENGXIN_THRESHOLD:g})) 把飞剑"),
         ("澄心境", "普攻攻速 +{QI_CHENGXIN_ATTACK_SPEED_BONUS:.0%}、普攻伤害 +{QI_CHENGXIN_BASIC_DAMAGE_BONUS:.0%}；每次普攻全部飞剑各造成 {QI_CHENGXIN_SYNC_SWORD_RATIO:.0%} 攻击力物理伤害并回复 {QI_CHENGXIN_SYNC_HEAL_RATIO:.1%} 最大生命值；飞剑飞出命中后飞回"),
@@ -5323,6 +5324,7 @@ STATUS_ICON_DEFS = {
     "martial_counter": ("slash", (244, 240, 214), "蓄力反击", "闪避成功后，下一次普攻伤害 +50%"),
     "astral_dodge": ("diamond", (178, 150, 240), "虚化体质", "每 10 秒获得 3 秒 100% 闪避伤害"),
     "qi_sword_intent": ("slash", (152, 236, 204), "青溟剑势", "无上限；普攻/主动技能命中 +1；达到 10 点时下一次万剑归宗自动进入澄心境"),
+    "qi_temp_swords": ("slash", (152, 236, 204), "飞剑", "定风波命中敌人后获得 2 把持续 3 秒的飞剑；普攻时飞出攻击并飞回，每把造成 10% 攻击力物理伤害并回复 0.5% 最大生命值"),
     "qi_chengxin": ("diamond", (238, 250, 246), "澄心境", "10 秒：普攻攻速 +25%、伤害 +60%；飞剑飞出命中后飞回，每把回复 0.5% 最大生命值；每 2 秒自动 3 剑；结束 300% 范围收尾并返还 2 点剑势；受到致命伤害时回复 20% 最大生命值并退出澄心境"),
     "shadow_value": ("diamond", (168, 122, 242), "影", "普攻命中 +1（上限 3）；满 3 层后下一次拾取影匕触发半径 60 的 150% 攻击力斩击"),
     "shadow_waltz": ("slash", (190, 142, 255), "利刃华尔兹", "无法普攻；每 0.2 秒对半径 120 内最多 3 名敌人造成 40% 攻击力物理伤害；持续 2.8 秒；击杀延长 1 秒（最多 2 次）"),
@@ -6339,9 +6341,11 @@ QI_SWORD_INTENT_MAX = None
 QI_CHENGXIN_THRESHOLD = 10
 QI_BASIC_DAMAGE_RATIO = 0.80
 QI_ULT_MP_COST = 150.0
-QI_DINGFENG_COOLDOWN = 6.0
+QI_DINGFENG_COOLDOWN = 5.0
 QI_DINGFENG_DAMAGE_RATIO = 2.0
 QI_DINGFENG_INTENT_DAMAGE = 12.0
+QI_DINGFENG_TEMP_SWORD_COUNT = 2
+QI_DINGFENG_TEMP_SWORD_DURATION = 3.0
 QI_DINGFENG_DASH_DISTANCE = 80.0
 QI_DINGFENG_RANGE = 300.0
 QI_DINGFENG_HALF_WIDTH = 30.0

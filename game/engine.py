@@ -4977,13 +4977,22 @@ def fire_design_basic_attack(attacker, target, game_state):
         if dealt > 0:
             apply_design_hit_effects(attacker, target, game_state, True)
             attacker.gain_qi_sword_intent(1, game_state)
-        if chengxin:
-            sword_count = max(0, int(getattr(attacker, "design_qi_chengxin_swords", 0)))
+        temp_swords = 0
+        if getattr(attacker, "design_qi_temp_sword_timer", 0.0) > 0.0:
+            temp_swords = max(0, int(getattr(attacker, "design_qi_temp_swords", 0)))
+        state_swords = (
+            max(0, int(getattr(attacker, "design_qi_chengxin_swords", 0)))
+            if chengxin
+            else 0
+        )
+        sword_count = state_swords + temp_swords
+        if sword_count > 0:
             sword_damage = (
                 attacker.get_current_basic_damage() * QI_CHENGXIN_SYNC_SWORD_RATIO
             )
             side_vec = pygame.Vector2(-direction.y, direction.x)
             center_index = (sword_count - 1) * 0.5
+            sword_color = QI_CHENGXIN_COLOR if chengxin else QI_SWORD_COLOR
             for sword_index in range(sword_count):
                 offset = sword_index - center_index
                 sword_start = (
@@ -5000,7 +5009,7 @@ def fire_design_basic_attack(attacker, target, game_state):
                     sword_start,
                     sword_end,
                     attacker,
-                    color=QI_CHENGXIN_COLOR,
+                    color=sword_color,
                     duration=0.46,
                     delay=(sword_index % 3) * 0.015,
                     scale=1.12,
@@ -5017,7 +5026,7 @@ def fire_design_basic_attack(attacker, target, game_state):
                         attacker.heal(attacker.max_hp * QI_CHENGXIN_SYNC_HEAL_RATIO)
             if sword_count > 0 and game_state is not None:
                 spawn_attack_impact(
-                    game_state, target.pos, QI_CHENGXIN_COLOR,
+                    game_state, target.pos, sword_color,
                     radius=18, thickness=2, burst_count=10,
                 )
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()

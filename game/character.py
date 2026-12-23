@@ -636,6 +636,8 @@ class Character:
         self.design_qi_chengxin_timer = 0.0
         self.design_qi_chengxin_swords = 0
         self.design_qi_chengxin_tick = 0.0
+        self.design_qi_temp_swords = 0
+        self.design_qi_temp_sword_timer = 0.0
         # 77 影舞者【影值 / 贪影 / 弹射影刃 / 影步 / 利刃华尔兹】
         self.design_shadow_q_cd = 0.0
         self.design_shadow_e_cd = 0.0
@@ -4486,7 +4488,7 @@ class Character:
             )
 
     def cast_qi_dingfeng(self, game_state=None):
-        """76 练气士【定风波】：向前突进并斩出穿透剑气（200%攻击力物理）。"""
+        """76 练气士【定风波】：对前方斩出穿透剑气（200%攻击力 + 12×剑势），命中后获得 2 把临时飞剑。"""
         if (
             not self.is_qi_cultivator()
             or not self.alive
@@ -4511,11 +4513,6 @@ class Character:
             direction = pygame.Vector2(math.cos(radians), math.sin(radians))
         start = pygame.Vector2(self.pos)
         wave_end = start + direction * QI_DINGFENG_RANGE
-        # 突进
-        self.pos += direction * QI_DINGFENG_DASH_DISTANCE
-        self.pos.x = clamp(self.pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
-        self.pos.y = clamp(self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
-        self.update_rect()
         slash_color = QI_CHENGXIN_COLOR if self.design_qi_chengxin_active else QI_SWORD_COLOR
         game_state["beam_events"].append(BeamEvent(start, wave_end, slash_color))
         intent_at_cast = int(self.design_qi_sword_intent)
@@ -4542,6 +4539,21 @@ class Character:
                     game_state, enemy.pos, slash_color,
                     radius=16, thickness=2, burst_count=8,
                 )
+        if hits > 0:
+            self.design_qi_temp_swords = (
+                int(getattr(self, "design_qi_temp_swords", 0))
+                + QI_DINGFENG_TEMP_SWORD_COUNT
+            )
+            self.design_qi_temp_sword_timer = QI_DINGFENG_TEMP_SWORD_DURATION
+            spawn_damage_text(
+                game_state, self, 0.0,
+                text="飞剑 ×%d" % QI_DINGFENG_TEMP_SWORD_COUNT,
+                color=QI_SWORD_COLOR,
+            )
+            spawn_attack_impact(
+                game_state, self.pos, QI_SWORD_COLOR,
+                radius=18, thickness=2, burst_count=8,
+            )
         spawn_attack_impact(
             game_state, wave_end, slash_color,
             radius=22, thickness=3, burst_count=12,
@@ -4629,6 +4641,13 @@ class Character:
         """76 练气士：定风波自动冷却施放与澄心境周期飞剑/收尾。"""
         if not self.is_qi_cultivator() or not self.alive:
             return
+        if self.design_qi_temp_sword_timer > 0.0:
+            self.design_qi_temp_sword_timer = max(
+                0.0, self.design_qi_temp_sword_timer - dt
+            )
+            if self.design_qi_temp_sword_timer <= 1e-9:
+                self.design_qi_temp_sword_timer = 0.0
+                self.design_qi_temp_swords = 0
         was_chengxin = self.design_qi_chengxin_active
         if was_chengxin:
             active_time = min(max(dt, 0.0), max(0.0, self.design_qi_chengxin_timer))
@@ -12687,6 +12706,9 @@ class Character:
                 entries.append(("qi_sword_intent", qi_intent))
             if getattr(self, "design_qi_chengxin_active", False):
                 entries.append(("qi_chengxin", 1))
+            temp_swords = int(getattr(self, "design_qi_temp_swords", 0))
+            if temp_swords > 0 and getattr(self, "design_qi_temp_sword_timer", 0.0) > 0.0:
+                entries.append(("qi_temp_swords", temp_swords))
         if self.is_shadow_dancer():
             shadow_stacks = int(getattr(self, "design_shadow_stacks", 0))
             if shadow_stacks > 0:
