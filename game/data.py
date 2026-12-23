@@ -1460,6 +1460,11 @@ SHADOW_WALTZ_INVULN = 1.0
 ELEMENTALIST_RESONANCE_MAX = 3
 IRONCLAD_THORN_RATIO = 0.2
 IRONCLAD_IDLE_REGEN_RATIO = 0.01
+IRONCLAD_JOB_NAME = "DesignRole69_ironclad"
+IRONCLAD_TAUNT_MP_COST = 200.0
+IRONCLAD_TAUNT_RADIUS = 90.0
+IRONCLAD_TAUNT_DURATION = 3.0
+IRONCLAD_TAUNT_DAMAGE_REDUCTION = 0.80
 SEA_SAGE_WAVE_STAGE1_DAMAGE = 20.0
 SEA_SAGE_WAVE_STAGE2_DAMAGE = 30.0
 SEA_SAGE_WAVE_STAGE3_DAMAGE = 60.0
@@ -1620,7 +1625,7 @@ AURORA_BURN_TICK = 0.9
 AURORA_BURN_DAMAGE = 25.0
 AURORA_BURN_DURATION = 2.0
 AURORA_BURN_STACKS = 3
-DESIGN_IRONCLAD_HIT_CAP = 0.05
+DESIGN_IRONCLAD_HIT_CAP = 0.04
 DESIGN_ORACLE_LINK_DURATION = 8.0
 DESIGN_ORACLE_LINK_SHARE = 1.0
 # 56 纺织灵【命运之线 / 丝之愈】
@@ -4232,6 +4237,11 @@ TOKEN_DAMAGE_ROWS = {
         ("蛛网范围", "以最近敌人为中心，半径 {ARACHNID_WEB_RADIUS:g}；减速 60% 且无法使用技能，持续 2 秒"),
         ("毒刺", "每 {ARACHNID_STING_INTERVAL:g} 秒对最近敌人造成 {ARACHNID_STING_BASE_DAMAGE:g} + {ARACHNID_STING_ATTACK_RATIO:.0%} × 攻击力（法术）；30% 概率附加 1 层中毒"),
     ],
+    "taunt_roar": [
+        ("挑衅怒吼", "消耗 {IRONCLAD_TAUNT_MP_COST:g} MP；强迫周围敌人锁定自身，持续 {IRONCLAD_TAUNT_DURATION:g} 秒"),
+        ("减伤", "自身获得 {IRONCLAD_TAUNT_DAMAGE_REDUCTION:.0%} 减伤，持续 {IRONCLAD_TAUNT_DURATION:g} 秒"),
+        ("坚岩装甲", "单次受到的伤害不超过自身最大生命值的 {DESIGN_IRONCLAD_HIT_CAP:.0%}"),
+    ],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
     "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],
     "frost_coffin": [("冰棺伤害", "{FROST_COFFIN_DAMAGE:g}（法术）")],
@@ -6593,6 +6603,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole58_voidwalker": VOIDWALKER_BLACKHOLE_MP_COST,
     # 64 织梦者：技能【深度睡眠】固定 60 MP
     "DesignRole64_dreamweaver": DREAMWEAVER_SKILL_MP_COST,
+    # 69 铁卫：技能【挑衅怒吼】固定 200 MP
+    "DesignRole69_ironclad": IRONCLAD_TAUNT_MP_COST,
 }
 MP_RATE_ROLE_OVERRIDES = {
     "DesignRole54_jester": JOKER_ATTACK_MP_GAIN,

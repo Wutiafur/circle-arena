@@ -6292,12 +6292,21 @@ def cast_design_skill(caster, game_state, token=None):
                     enemy.apply_silence(ARACHNID_WEB_SILENCE)
                 spawn_attack_impact(game_state, enemy.pos, (186, 148, 226), radius=14, thickness=2, burst_count=8)
     elif token == "taunt_roar":
-        caster.design_damage_reduction = 0.5
-        caster.design_taunt_timer = 3.0
+        # 69 铁卫【挑衅怒吼】：锁定自身 + 80% 减伤，持续 3 秒
+        caster.design_fortress_timer = max(caster.design_fortress_timer, IRONCLAD_TAUNT_DURATION)
+        caster.design_damage_reduction = max(
+            caster.design_damage_reduction, IRONCLAD_TAUNT_DAMAGE_REDUCTION
+        )
+        caster.design_taunt_timer = max(caster.design_taunt_timer, IRONCLAD_TAUNT_DURATION)
         for enemy in enemies:
-            if isinstance(enemy, Character) and (enemy.pos - caster.pos).length() <= 90.0 + enemy.radius:
-                enemy.design_taunt_timer = max(enemy.design_taunt_timer, 3.0)
+            if isinstance(enemy, Character) and (enemy.pos - caster.pos).length() <= IRONCLAD_TAUNT_RADIUS + enemy.radius:
+                enemy.design_taunt_timer = max(enemy.design_taunt_timer, IRONCLAD_TAUNT_DURATION)
                 enemy.design_taunt_owner_id = caster.owner_id
+                enemy.design_taunt_target_id = caster.id
+        spawn_attack_impact(
+            game_state, caster.pos, (214, 176, 96),
+            radius=30, thickness=3, burst_count=16,
+        )
     elif token == "monsoon":
         game_state["global_rain_timer"] = DESIGN_RAIN_DURATION
         game_state["global_rain_owner"] = caster.owner_id

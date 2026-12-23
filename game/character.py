@@ -855,6 +855,7 @@ class Character:
         self.design_fortress_timer = 0.0
         self.design_taunt_timer = 0.0
         self.design_taunt_owner_id = None
+        self.design_taunt_target_id = None
         self.design_hell_timer = 0.0
         self.design_hell_target = None
         self.design_hell_trail_distance = 0.0
@@ -7518,8 +7519,6 @@ class Character:
             self.stun_timer = 0.0
         if self.is_sunfire_blademaster() and self.sunfire_damage_reduction_stacks > 0:
             damage *= max(0.0, 1.0 - SUNFIRE_DAMAGE_REDUCTION_PER_STACK * self.sunfire_damage_reduction_stacks)
-        if self.job_name == "DesignRole69_ironclad":
-            damage = min(damage, self.max_hp * DESIGN_IRONCLAD_HIT_CAP)
         if damage_kind == DAMAGE_KIND_PHYSICAL:
             if not ignore_physical_resistance and not blood_shatter_bypass:
                 damage *= self.physical_resistance
@@ -7736,6 +7735,9 @@ class Character:
                 spawn_damage_text(game_state, self, 0.0, text="不倒!", color=MEDIC_COLOR)
                 spawn_attack_impact(game_state, self.pos, MEDIC_COLOR, radius=34, thickness=4, burst_count=18)
             return 0.0
+        # 69 铁卫【坚岩装甲】：最终单次实际伤害不超过自身最大生命的 4%
+        if self.job_name == IRONCLAD_JOB_NAME and damage > 0:
+            damage = min(damage, self.max_hp * DESIGN_IRONCLAD_HIT_CAP)
         pre_damage_hp = self.hp
         actual_damage_taken = damage
         self.damageTaken += damage
@@ -7998,9 +8000,6 @@ class Character:
                 elif getattr(self, "faction_tag", None) == "嫉妒" and prelate.prelate_ally_hit_timer <= 0.0:
                     prelate.prelate_ally_hit_timer = PRELATE_ALLY_HIT_CD
                     prelate.gain_prelate_resentment(1, game_state)
-        if damage > 0 and self.job_name == "DesignRole69_ironclad" and source_character is not None and source_character is not self:
-            if any(tok in str(damage_type) for tok in ("melee", "swing", "slash", "claw", "punch", "bash", "thrust")):
-                source_character.take_damage(damage * IRONCLAD_THORN_RATIO, source=self, damage_type="true_ironclad_thorn", game_state=game_state)
         self.hit_flash_timer = max(self.hit_flash_timer, HIT_FLASH_DURATION)
         if game_state is not None:
             game_state["damage_texts"].append(
@@ -8423,6 +8422,11 @@ class Character:
                     key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - self.pos).length_squared()),
                 )
         forced_owner_id = getattr(self, "design_taunt_owner_id", None)
+        forced_target_id = getattr(self, "design_taunt_target_id", None)
+        if self.design_taunt_timer > 0 and forced_target_id is not None:
+            for candidate in get_targetables(game_state):
+                if candidate.alive and candidate is not self and getattr(candidate, "id", None) == forced_target_id:
+                    return candidate
         if self.design_taunt_timer > 0 and forced_owner_id is not None:
             forced = [
                 target
@@ -9837,8 +9841,6 @@ class Character:
             self.design_soul_moth_timer = max(0.0, self.design_soul_moth_timer - dt)
             if self.design_soul_moth_timer <= 0:
                 self.exit_soul_moth_form()
-        if self.job_name == "DesignRole69_ironclad" and self.design_recently_hit >= 5.0:
-            self.heal(self.max_hp * IRONCLAD_IDLE_REGEN_RATIO * dt)
         if self.is_twin_mirror():
             self.design_misc_timer += dt
         if self.illusion_mirror_timer > 0:
@@ -9984,8 +9986,9 @@ class Character:
                 self.bomber_fuse_progress = 0.0
         if self.design_taunt_timer > 0:
             self.design_taunt_timer = max(0.0, self.design_taunt_timer - dt)
-            if self.design_taunt_timer == 0:
-                self.design_taunt_owner_id = None
+        if self.design_taunt_timer == 0:
+            self.design_taunt_owner_id = None
+            self.design_taunt_target_id = None
         if self.design_fortress_timer > 0:
             self.design_fortress_timer = max(0.0, self.design_fortress_timer - dt)
             if self.design_fortress_timer == 0:

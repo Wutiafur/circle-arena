@@ -3020,6 +3020,92 @@ def check_arachnid_rework():
     print("[arachnid] 毒蜘蛛重做 OK（HP 1050 / 每3秒毒刺38 / 30%叠毒 / 蛛网56+减速60%+禁技2秒）")
 
 
+def check_ironclad_rework():
+    """铁卫：4% 单次伤害上限、200MP 挑衅怒吼与 80% 减伤 3 秒。"""
+    from game.character import Character
+
+    job = "DesignRole69_ironclad"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "铁卫"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 2000.0) < 1e-6, "铁卫生命不是 2000"
+    assert abs(data["attack_damage"] - 10.0) < 1e-6, "铁卫攻击不是 10"
+    assert abs(data["attack_interval"] - 0.9) < 1e-6, "铁卫攻速不是 0.9s/次"
+    assert abs(data["move_speed"] - 70.0) < 1e-6, "铁卫移速不是 70"
+    assert abs(config.get("max_mp", 0.0) - 200.0) < 1e-6, "铁卫最大 MP 不是 200"
+    description = data.get("display_skill_description", "")
+    for phrase in ("单次受伤不超过自身最大HP的 4%", "挑衅怒吼", "200mp",
+                   "强迫周围敌人锁定自己", "80%减伤3秒"):
+        assert phrase in description, "铁卫技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("200 MP", "80%", "3 秒", "4%"):
+        assert phrase in rows_text, "铁卫技能伤害展示缺少: %s" % phrase
+
+    def make_state(caster_id, enemy_id, ally_id):
+        state = game.create_game_state(2, True)
+        ironclad = Character(job, caster_id, (300, 300), owner_id=1)
+        enemy = Character("Knight", enemy_id, (350, 300), owner_id=2)
+        ally = Character("Knight", ally_id, (315, 300), owner_id=1)
+        for character in (ironclad, enemy, ally):
+            character.spawn_fx_timer = 0.0
+        state["characters"] = [ironclad, enemy, ally]
+        state["elapsed_time"] = 10.0
+        return state, ironclad, enemy, ally
+
+    # 坚岩装甲：最终单次伤害不超过最大生命 4%（2000×4%=80）
+    state0, ironclad0, enemy0, _ = make_state(97801, 97802, 97803)
+    hp_before = ironclad0.hp
+    ironclad0.take_damage(1000.0, source=enemy0, damage_type="design_physical_melee", game_state=state0)
+    assert abs((hp_before - ironclad0.hp) - 80.0) < 1e-6, \
+        "物理重击最终伤害没有被压到 4% 最大生命（80）"
+    hp_before = ironclad0.hp
+    ironclad0.take_damage(1200.0, source=enemy0, damage_type="true_ironclad_test", game_state=state0)
+    assert abs((hp_before - ironclad0.hp) - 80.0) < 1e-6, "真实伤害重击没有被压到 80"
+    hp_before = ironclad0.hp
+    ironclad0.take_damage(100.0, source=enemy0, damage_type="design_physical_test", game_state=state0)
+    assert abs((hp_before - ironclad0.hp) - 30.0) < 1e-6, "低于上限的物理伤害计算异常"
+    assert abs(enemy0.hp - enemy0.max_hp) < 1e-6, "旧版近战反伤仍然生效"
+    ironclad0.hp = 1000.0
+    ironclad0.design_recently_hit = 10.0
+    ironclad0.process_effects(1.0, state0)
+    assert abs(ironclad0.hp - 1000.0) < 1e-6, "旧版闲置回血仍然生效"
+
+    # 挑衅怒吼：200 MP、范围嘲讽锁定铁卫、80% 减伤 3 秒
+    state1, ironclad1, enemy1, ally1 = make_state(97811, 97812, 97813)
+    ironclad1.physical_resistance = 1.0
+    ironclad1.spell_resistance = 1.0
+    enemy1.physical_resistance = 1.0
+    enemy1.spell_resistance = 1.0
+    far_enemy = Character("Knight", 97814, (500, 300), owner_id=2)
+    far_enemy.spawn_fx_timer = 0.0
+    state1["characters"].append(far_enemy)
+    assert enemy1.get_target(state1) is ally1, "嘲讽前最近目标测试前提不成立"
+    ironclad1.mp = ironclad1.max_mp
+    ironclad1.cast_skill(state1)
+    assert abs(ironclad1.mp) < 1e-6, "挑衅怒吼没有消耗 200 MP"
+    assert abs(ironclad1.design_damage_reduction - 0.80) < 1e-6, "挑衅怒吼减伤不是 80%"
+    assert abs(ironclad1.design_fortress_timer - 3.0) < 1e-6, "挑衅怒吼减伤持续不是 3 秒"
+    assert abs(enemy1.design_taunt_timer - 3.0) < 1e-6, "范围内敌人没有被嘲讽 3 秒"
+    assert enemy1.design_taunt_owner_id == ironclad1.owner_id
+    assert enemy1.design_taunt_target_id == ironclad1.id
+    assert enemy1.get_target(state1) is ironclad1, "被嘲讽敌人没有锁定铁卫自身"
+    assert far_enemy.design_taunt_timer == 0.0, "范围外敌人被错误嘲讽"
+    hp_before = ironclad1.hp
+    ironclad1.take_damage(100.0, source=enemy1, damage_type="design_physical_test", game_state=state1)
+    assert abs((hp_before - ironclad1.hp) - 20.0) < 1e-6, "80% 减伤没有使 100 伤害变为 20"
+    ironclad1.process_effects(3.1, state1)
+    assert ironclad1.design_damage_reduction == 0.0, "挑衅怒吼 3 秒后减伤没有结束"
+    hp_before = ironclad1.hp
+    ironclad1.take_damage(100.0, source=enemy1, damage_type="design_physical_test", game_state=state1)
+    assert abs((hp_before - ironclad1.hp) - 80.0) < 1e-6, \
+        "减伤结束后 100 伤害应被 4% 上限压到 80"
+    print("[ironclad] 铁卫重做 OK（HP 2000 / 攻击10 / 200MP / 4%伤害上限 / 80%减伤3秒）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -3091,5 +3177,6 @@ if __name__ == "__main__":
     check_mechanist_rework()
     check_martial_artist_rework()
     check_arachnid_rework()
+    check_ironclad_rework()
     check_boss_portraits()
     print("ALL PASS")
