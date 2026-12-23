@@ -1386,6 +1386,13 @@ RANGER_DASH_SPEED_BONUS = 0.2
 RANGER_LOCK_DURATION = 4.0
 RANGER_LOCK_DAMAGE_MULTIPLIER = 1.5
 RANGER_ARROW_DAMAGE = 14.0
+RANGER_JOB_NAME = "DesignRole59_ranger"
+RANGER_DASH_DISTANCE = 30.0
+RANGER_BIG_ARROW_BASE = 20.0
+RANGER_BIG_ARROW_ATTACK_RATIO = 1.5
+RANGER_CRIT_CHANCE_PER_MARK = 0.30
+RANGER_CRIT_MULTIPLIER = 1.5
+RANGER_BIG_ARROW_COLOR = (160, 255, 180)
 SHADOW_VALUE_MAX = 3
 SHADOW_WALTZ_THROW_RATIO = 1.5
 SHADOW_WALTZ_AOE_RADIUS = 60.0
@@ -4133,7 +4140,12 @@ TOKEN_DAMAGE_ROWS = {
     "tiger_roar": [("处决基础伤害", "{TIGER_EXECUTE_DAMAGE_BASE:g}"),
                    ("损失生命加成", "目标已损生命 × {TIGER_EXECUTE_DAMAGE_LOST_HP_RATIO:.0%}")],
     "charge_drain": [("汲取伤害", "{CHARGE_DRAIN_DAMAGE:g}")],
-    "arrow_rain": [("每箭伤害", "{RANGER_ARROW_DAMAGE:g}")],
+    "arrow_rain": [
+        ("大箭伤害", "{RANGER_BIG_ARROW_BASE:g} + {RANGER_BIG_ARROW_ATTACK_RATIO:.0%} × 攻击力"),
+        ("锁定", "后跳 {RANGER_DASH_DISTANCE:g} 距离；连接最近敌人 4 秒；期间对其普攻伤害 +50%"),
+        ("猎影印记", "立即叠满 3 层；目标减速 40%（2 秒）"),
+        ("猎手", "普攻命中获得 1 层印记；每层使普攻与技能暴击率 +30%；暴击后清空；暴击伤害 ×{RANGER_CRIT_MULTIPLIER:g}"),
+    ],
     "swallow_return": [("燕返伤害", "{RONIN_SWALLOW_DAMAGE:g}")],
     "web_bind": [("蛛网伤害", "{ARACHNID_WEB_DAMAGE:g}（法术）")],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
@@ -5062,6 +5074,7 @@ STATUS_ICON_DEFS = {
     "red_line": ("hex", (210, 68, 76), "红线", "每秒回复（15 + 100% 纺织灵攻击力）生命；所有队友均有红线后下次被动消耗并爆发治疗"),
     "satin": ("ring", (226, 176, 90), "红绸缎", "每层使纺织灵攻击力 +10%"),
     "gambler_lucky": ("diamond", (244, 198, 96), "幸运护体", "接下来若干次掷骰点数 +2（不超过 6）"),
+    "ranger_mark": ("diamond", (160, 255, 180), "游侠印记", "每层使普攻与技能暴击率 +30%（最多 3 层）；暴击后清空"),
     "warwound": ("bar", (206, 178, 96), "战伤", "圣拳战医的强化资源，数值为当前累积层数"),
     "shells": ("bar", (150, 166, 190), "弹匣", "破片枪手剩余霰弹数，打空后进入装填"),
     "ammo": ("bar", (214, 178, 92), "支援弹", "弹药中继师剩余支援弹数量"),

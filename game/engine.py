@@ -3828,8 +3828,6 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
             attacker.add_dragon_breath(1)
     if role_num == 103:
         target.design_susanoo_prowl = min(SUSANOO_PROWL_MAX, target.design_susanoo_prowl + SUSANOO_PROWL_APPLY_ON_HIT)
-    if role_num == 59:
-        target.design_ranger_mark = min(RANGER_MARK_MAX, target.design_ranger_mark + 2)
     if role_num == 114:
         target.design_squad_mark_timer = SQUAD_MARK_DURATION
         target.design_squad_mark_owner_id = attacker.owner_id
@@ -4826,6 +4824,19 @@ def fire_design_basic_attack(attacker, target, game_state):
                     on_hit=moth_normal_hit,
                 )
         else:
+            ranger_crit = False
+            if role_num == 59:
+                ranger_crit = random.random() < attacker.ranger_crit_chance()
+                if ranger_crit:
+                    damage *= RANGER_CRIT_MULTIPLIER
+
+            def ranger_basic_on_hit(proj, tgt, dealt, hgs, _crit=ranger_crit):
+                if dealt <= 0 or role_num != 59:
+                    return
+                if getattr(tgt, "owner_id", None) == attacker.owner_id:
+                    return
+                attacker.ranger_on_basic_hit(_crit, hgs)
+
             total_shots = repeats + (2 if role_num == 79 and random.random() < 0.2 else 0)
             for shot_index in range(total_shots):
                 shot_dir = direction.normalize() if direction.length_squared() > 0 else random_unit_vector()
@@ -4839,7 +4850,11 @@ def fire_design_basic_attack(attacker, target, game_state):
                     attacker.get_design_damage_type("basic"),
                     max_range=1200.0 if role_num == 53 and attacker.design_sentinel_lock else attacker.get_current_attack_range(),
                     pierce=role_num == 59,
-                    on_hit=(lambda proj, tgt, dealt, hgs: apply_design_hit_effects(attacker, tgt, hgs, False)) if role_num in {104, 106, 108} else None,
+                    on_hit=(
+                        ranger_basic_on_hit if role_num == 59
+                        else (lambda proj, tgt, dealt, hgs: apply_design_hit_effects(attacker, tgt, hgs, False))
+                        if role_num in {104, 106, 108} else None
+                    ),
                 )
         attacker.design_sentinel_lock = False
     if role_num == 138:
@@ -5946,16 +5961,16 @@ def cast_design_skill(caster, game_state, token=None):
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is None:
             return False
-        # 猎影锁魂：后跳拉开距离 + 锁定最近敌人(满印记+减速) + 三连穿透箭
+        # 猎影锁魂：后跳 30 + 自身叠满 3 层印记 + 锁定/减速 + 1 支大箭
         away = caster.pos - target.pos
         if away.length_squared() == 0:
             away = random_unit_vector()
         away = away.normalize()
-        caster.pos += away * 50.0
+        caster.pos += away * RANGER_DASH_DISTANCE
         caster.pos.x = clamp(caster.pos.x, ARENA_RECT.left + caster.radius, ARENA_RECT.right - caster.radius)
         caster.pos.y = clamp(caster.pos.y, ARENA_RECT.top + caster.radius, ARENA_RECT.bottom - caster.radius)
         caster.design_ranger_speed_timer = max(caster.design_ranger_speed_timer, RANGER_DASH_SPEED_DURATION)
-        target.design_ranger_mark = min(RANGER_MARK_MAX, target.design_ranger_mark + RANGER_MARK_MAX)
+        caster.design_ranger_mark = RANGER_MARK_MAX
         target.apply_slow(0.4, 2.0)
         caster.design_ranger_lock_target_id = target.id
         caster.design_ranger_lock_timer = RANGER_LOCK_DURATION
@@ -5963,17 +5978,30 @@ def cast_design_skill(caster, game_state, token=None):
         if aim.length_squared() == 0:
             aim = random_unit_vector()
         aim = aim.normalize()
-        for offset_deg in (-16.0, 0.0, 16.0):
-            spawn_design_projectile(
-                caster,
-                game_state,
-                aim.rotate(offset_deg),
-                RANGER_ARROW_DAMAGE,
-                "design_physical_ranger",
-                (160, 255, 180),
-                max_range=320.0,
-                pierce=True,
-            )
+        arrow_damage = (
+            RANGER_BIG_ARROW_BASE
+            + caster.get_current_basic_damage() * RANGER_BIG_ARROW_ATTACK_RATIO
+        )
+        crit = random.random() < caster.ranger_crit_chance()
+        if crit:
+            arrow_damage *= RANGER_CRIT_MULTIPLIER
+
+        def ranger_big_arrow_on_hit(proj, hit_target, dealt, hgs, _crit=crit):
+            if dealt > 0 and _crit:
+                caster.design_ranger_mark = 0
+
+        spawn_design_projectile(
+            caster,
+            game_state,
+            aim,
+            arrow_damage,
+            "design_physical_ranger_big_arrow",
+            RANGER_BIG_ARROW_COLOR,
+            max_range=1200.0,
+            visual_shape="crescent",
+            visual_radius=9.0,
+            on_hit=ranger_big_arrow_on_hit,
+        )
         return True
     elif token == "stone_skin":
         caster.clear_negative_states()

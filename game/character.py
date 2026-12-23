@@ -3135,6 +3135,27 @@ class Character:
                 0.0, self.design_voidwalker_blackhole_timer - dt
             )
 
+    def is_ranger(self):
+        return self.job_name == RANGER_JOB_NAME
+
+    def ranger_crit_chance(self):
+        """59 游侠：每层游侠印记 +30% 普攻/技能暴击率（最多 3 层）。"""
+        if not self.is_ranger():
+            return 0.0
+        marks = max(0, min(RANGER_MARK_MAX, int(getattr(self, "design_ranger_mark", 0))))
+        return marks * RANGER_CRIT_CHANCE_PER_MARK
+
+    def ranger_on_basic_hit(self, crit, game_state=None):
+        """猎手：普攻命中叠 1 层印记；若本次暴击则清空全部印记。"""
+        if not self.is_ranger():
+            return
+        if crit:
+            self.design_ranger_mark = 0
+        else:
+            self.design_ranger_mark = min(
+                RANGER_MARK_MAX, int(getattr(self, "design_ranger_mark", 0)) + 1
+            )
+
     def use_joker_box(self, game_state):
         """54 小丑【惊吓魔盒】：向面前 20 距离抛出白色小正方体魔盒。"""
         if self.job_name != JESTER_JOB_NAME or not self.alive or game_state is None:
@@ -7309,8 +7330,6 @@ class Character:
                 if arc_candidates:
                     arc_target = min(arc_candidates, key=lambda c: (c.pos - self.pos).length_squared())
                     arc_target.take_damage(damage * SUSANOO_ARC_RATIO, source=source_character, damage_type="design_spell_susanoo_arc", game_state=game_state)
-        if source_character is not None and source_character.design_meta.get("role_num") == 59 and self.design_ranger_mark > 0 and not is_true_damage:
-            damage *= 1.0 + RANGER_MARK_DAMAGE_BONUS * min(RANGER_MARK_MAX, self.design_ranger_mark)
         if source_character is not None and source_character.is_ghost_priest() and self.design_dread > 0 and not is_true_damage:
             damage *= 1.0 + GHOST_DREAD_DAMAGE_BONUS_PER_STACK * min(GHOST_DREAD_MAX, self.design_dread)
         if source_character is not None and source_character.is_abyssal_watcher() and self.design_gaze > 0:
@@ -11523,6 +11542,9 @@ class Character:
         lucky = int(getattr(self, "design_gambler_lucky_charges", 0))
         if lucky > 0:
             entries.append(("gambler_lucky", lucky))
+        ranger_marks = int(getattr(self, "design_ranger_mark", 0))
+        if self.job_name == RANGER_JOB_NAME and ranger_marks > 0:
+            entries.append(("ranger_mark", ranger_marks))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:

@@ -2064,6 +2064,134 @@ def check_voidwalker_rework():
     print("[voidwalker] 虚空行者重做 OK（HP 900 / 150MP 黑洞 / 280吸附 / 真伤 ticks / 减伤+50%）")
 
 
+def check_ranger_rework():
+    """游侠：普攻叠印记/暴击清空、后跳锁定与高倍率大箭。"""
+    from unittest.mock import patch
+
+    import game.engine as engine_module
+    from game.character import Character
+
+    job = "DesignRole59_ranger"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "游侠"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程", "游侠攻击类型不是远程"
+    assert data.get("display_attack_tag") == "远物", "游侠伤害类型不是远物"
+    assert abs(data["max_hp"] - 650.0) < 1e-6, "游侠生命不是 650"
+    assert abs(data["attack_damage"] - 18.0) < 1e-6, "游侠攻击不是 18"
+    assert abs(data["attack_interval"] - 0.8) < 1e-6, "游侠攻速不是 0.8s/次"
+    assert abs(data["move_speed"] - 130.0) < 1e-6, "游侠移速不是 130"
+    description = data.get("display_skill_description", "")
+    for phrase in ("普攻命中敌人", "1层游侠印记", "30%普攻和技能暴击率",
+                   "最多3层", "暴击后失去所有游侠印记层数",
+                   "小跳30距离", "叠满3层游侠印记", "减速40%", "2秒",
+                   "1支大箭", "20+150%攻击力", "锁定持续4秒", "普攻伤害+50%"):
+        assert phrase in description, "游侠技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("20 + 150%", "30", "40%", "+50%", "×1.5"):
+        assert phrase in rows_text, "游侠技能伤害展示缺少: %s" % phrase
+    assert "ranger_mark" in game.STATUS_ICON_DEFS
+
+    def advance(state, seconds, dt=0.05):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                projectile.update(dt, state)
+            state["projectiles"] = [p for p in state["projectiles"] if p.alive]
+
+    def make_duel(caster_id, target_id):
+        state = game.create_game_state(2, True)
+        ranger = Character(job, caster_id, (300, 300), owner_id=1)
+        target = Character("Knight", target_id, (400, 300), owner_id=2)
+        for character in (ranger, target):
+            character.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = 1.0
+        state["characters"] = [ranger, target]
+        state["elapsed_time"] = 10.0
+        return state, ranger, target
+
+    # 普攻命中叠 1 层印记；每层使暴击率 +30%；暴击后清空
+    state1, ranger1, target1 = make_duel(99101, 99102)
+    hp_before = target1.hp
+    ranger1.fire_basic_attack(target1, state1)
+    advance(state1, 0.8)
+    assert abs((hp_before - target1.hp) - 18.0) < 1e-6, "游侠普攻伤害不是 18"
+    assert ranger1.design_ranger_mark == 1, "普攻命中没有获得 1 层游侠印记"
+    assert abs(ranger1.ranger_crit_chance() - 0.30) < 1e-6, "1 层印记不是 +30% 暴击率"
+    assert ("ranger_mark", 1) in ranger1.get_status_entries()
+    assert target1.design_ranger_mark == 0, "游侠印记不应再挂在敌人身上"
+
+    with patch.object(engine_module.random, "random", return_value=0.0):
+        hp_before = target1.hp
+        ranger1.fire_basic_attack(target1, state1)
+    advance(state1, 0.8)
+    assert abs((hp_before - target1.hp) - 27.0) < 1e-6, "游侠暴击伤害不是 1.5 倍"
+    assert ranger1.design_ranger_mark == 0, "暴击后没有失去全部游侠印记"
+
+    with patch.object(engine_module.random, "random", return_value=0.0):
+        hp_before = target1.hp
+        ranger1.fire_basic_attack(target1, state1)
+    advance(state1, 0.8)
+    assert abs((hp_before - target1.hp) - 18.0) < 1e-6, "0 层印记不应暴击"
+    assert ranger1.design_ranger_mark == 1
+
+    # 猎影锁魂：后跳 30、叠满 3 层、减速 40%/2 秒、大箭 20+150% 攻击
+    state2, ranger2, target2 = make_duel(99111, 99112)
+    ranger2.mp = ranger2.max_mp
+    with patch.object(engine_module.random, "random", return_value=0.95):
+        ranger2.cast_skill(state2)
+    assert abs(ranger2.pos.x - 270.0) < 1e-6, "猎影锁魂没有向后小跳 30 距离"
+    assert ranger2.design_ranger_mark == 3, "猎影锁魂没有立即叠满 3 层游侠印记"
+    assert abs(ranger2.ranger_crit_chance() - 0.90) < 1e-6, "3 层印记不是 90% 暴击率"
+    assert ranger2.design_ranger_lock_target_id == target2.id
+    assert abs(ranger2.design_ranger_lock_timer - 4.0) < 1e-6, "锁定持续时间不是 4 秒"
+    assert abs(target2.slow_factor - 0.40) < 1e-6 and abs(target2.slow_timer - 2.0) < 1e-6, \
+        "猎影锁魂没有减速目标 40% 持续 2 秒"
+    big_arrows = [
+        projectile for projectile in state2["projectiles"]
+        if projectile.source_kind == "design_physical_ranger_big_arrow"
+    ]
+    assert len(state2["projectiles"]) == 1 and len(big_arrows) == 1, \
+        "猎影锁魂应只射出 1 支大箭"
+    assert abs(big_arrows[0].damage - 47.0) < 1e-6, "大箭伤害不是 20 + 150% 攻击力"
+    hp_before = target2.hp
+    advance(state2, 1.0)
+    assert abs((hp_before - target2.hp) - 47.0) < 1e-6, "大箭非暴击伤害不正确"
+    assert ranger2.design_ranger_mark == 3, "大箭未暴击不应失去印记"
+
+    # 锁定期间对其普攻伤害 +50%（18 × 1.5 = 27）；暴击再 ×1.5
+    with patch.object(engine_module.random, "random", return_value=0.95):
+        hp_before = target2.hp
+        ranger2.fire_basic_attack(target2, state2)
+    advance(state2, 0.8)
+    assert abs((hp_before - target2.hp) - 27.0) < 1e-6, "锁定期间普攻没有 +50%"
+    assert ranger2.design_ranger_mark == 3, "3 层印记已满时非暴击不应继续增加"
+
+    with patch.object(engine_module.random, "random", return_value=0.05):
+        hp_before = target2.hp
+        ranger2.fire_basic_attack(target2, state2)
+    advance(state2, 0.8)
+    assert abs((hp_before - target2.hp) - 40.5) < 1e-6, \
+        "锁定期间暴击伤害不是 18 × 1.5 × 1.5"
+    assert ranger2.design_ranger_mark == 0, "锁定普攻暴击后没有清空印记"
+
+    # 大箭暴击：伤害 ×1.5，命中后清空 3 层印记
+    state3, ranger3, target3 = make_duel(99121, 99122)
+    ranger3.mp = ranger3.max_mp
+    with patch.object(engine_module.random, "random", return_value=0.05):
+        ranger3.cast_skill(state3)
+    big_arrow = state3["projectiles"][0]
+    assert abs(big_arrow.damage - 70.5) < 1e-6, "大箭暴击伤害不是 1.5 倍"
+    assert ranger3.design_ranger_mark == 3, "大箭命中前不应提前清空印记"
+    hp_before = target3.hp
+    advance(state3, 1.0)
+    assert abs((hp_before - target3.hp) - 70.5) < 1e-6, "大箭暴击实际伤害不正确"
+    assert ranger3.design_ranger_mark == 0, "技能暴击后没有失去全部印记"
+    print("[ranger] 游侠重做 OK（HP 650 / 18攻击0.8s / 印记暴击 / 30后跳 / 大箭20+150%）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -2126,5 +2254,6 @@ if __name__ == "__main__":
     check_weaver_rework()
     check_gambler_rework()
     check_voidwalker_rework()
+    check_ranger_rework()
     check_boss_portraits()
     print("ALL PASS")
