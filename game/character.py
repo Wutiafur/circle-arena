@@ -629,6 +629,13 @@ class Character:
         self.design_astral_channel_timer = 0.0
         self.design_astral_channel_pending = False
         self.design_astral_channel_pos = pygame.Vector2()
+        # 76 练气士【青溟剑势 / 定风波 / 万剑归宗·澄心境】
+        self.design_qi_sword_intent = 0
+        self.design_qi_dingfeng_cd = 0.0
+        self.design_qi_chengxin_active = False
+        self.design_qi_chengxin_timer = 0.0
+        self.design_qi_chengxin_swords = 0
+        self.design_qi_chengxin_tick = 0.0
         # 71 魔剑士【三相轮转】/【符文共鸣】
         self.design_spellblade_step = 0
         self.design_spellblade_runes = 0
@@ -1004,6 +1011,8 @@ class Character:
             self.design_raincaller_cleanse_timer = RAINCALLER_CLEANSE_INTERVAL
         if self.job_name == ASTRAL_JOB_NAME:
             self.design_astral_dodge_cd = ASTRAL_DODGE_MIN_INTERVAL
+        if self.job_name == QI_CULTIVATOR_JOB_NAME:
+            self.design_qi_dingfeng_cd = QI_DINGFENG_COOLDOWN
         self.update_rect()
 
     def update_rect(self):
@@ -1903,6 +1912,9 @@ class Character:
         # 71 魔剑士【符文共鸣】：每层符文攻速 +3%
         if self.is_spellblade() and self.design_spellblade_runes > 0:
             multiplier *= max(0.55, 1.0 - self.design_spellblade_runes * SPELLBLADE_RUNE_HASTE_PER)
+        # 76 练气士【澄心境】：普攻攻速 +25%
+        if self.job_name == QI_CULTIVATOR_JOB_NAME and self.design_qi_chengxin_active:
+            multiplier *= 1.0 / (1.0 + QI_CHENGXIN_ATTACK_SPEED_BONUS)
         if self.job_name == "Illusionist" and self.illusion_mirror_stacks > 0:
             multiplier *= max(0.84, 1.0 - self.illusion_mirror_stacks * ILLUSION_MIRROR_STACK_INTERVAL_BONUS)
         if self.job_name == "Toxicologist" and self.toxicologist_corrosion_stacks > 0:
@@ -4024,6 +4036,210 @@ class Character:
                         game_state, field_pos, ASTRAL_COLOR,
                         radius=28, thickness=3, burst_count=14,
                     )
+
+    def is_qi_cultivator(self):
+        return self.job_name == QI_CULTIVATOR_JOB_NAME
+
+    def gain_qi_sword_intent(self, amount=1, game_state=None):
+        """76 练气士【剑心】：普攻/主动技能命中叠青溟剑势，上限 6 点。"""
+        if not self.is_qi_cultivator() or not self.alive or amount <= 0:
+            return 0
+        # 澄心境爆发期间无法继续积蓄剑势；结束后固定返还 2 点
+        if self.design_qi_chengxin_active:
+            return 0
+        before = int(self.design_qi_sword_intent)
+        self.design_qi_sword_intent = min(QI_SWORD_INTENT_MAX, before + int(amount))
+        gained = self.design_qi_sword_intent - before
+        if (
+            gained > 0
+            and self.design_qi_sword_intent >= QI_SWORD_INTENT_MAX
+            and game_state is not None
+        ):
+            spawn_damage_text(
+                game_state, self, 0.0, text="青溟剑势·满",
+                color=QI_SWORD_COLOR,
+            )
+        return gained
+
+    def qi_spawn_flying_sword(self, target, damage, source_kind, game_state, on_hit=None):
+        if (
+            not self.is_qi_cultivator()
+            or not self.alive
+            or target is None
+            or not getattr(target, "alive", False)
+            or game_state is None
+        ):
+            return
+        offset = target.pos - self.pos
+        if offset.length_squared() > 0:
+            direction = offset.normalize()
+        elif self.recent_move_dir.length_squared() > 0:
+            direction = self.recent_move_dir.normalize()
+        else:
+            direction = pygame.Vector2(1.0, 0.0)
+        spawn_design_projectile(
+            self,
+            game_state,
+            direction,
+            damage,
+            source_kind,
+            QI_SWORD_COLOR,
+            speed=QI_FLYING_SWORD_SPEED,
+            max_range=QI_FLYING_SWORD_RANGE,
+            homing_strength=QI_FLYING_SWORD_HOMING,
+            homing_target_id=id(target),
+            on_hit=on_hit,
+        )
+
+    def start_qi_chengxin(self, game_state=None):
+        """76 练气士【万剑归宗·澄心境】：消耗全部剑势进入 10 秒爆发。"""
+        self.design_qi_sword_intent = 0
+        self.design_qi_chengxin_active = True
+        self.design_qi_chengxin_timer = QI_CHENGXIN_DURATION
+        self.design_qi_chengxin_swords = QI_CHENGXIN_BASE_SWORDS
+        self.design_qi_chengxin_tick = 0.0
+        if game_state is not None:
+            spawn_damage_text(
+                game_state, self, 0.0, text="澄心境", color=QI_CHENGXIN_COLOR,
+            )
+            spawn_attack_impact(
+                game_state, self.pos, QI_CHENGXIN_COLOR,
+                radius=34, thickness=3, burst_count=18,
+            )
+
+    def cast_qi_dingfeng(self, game_state=None):
+        """76 练气士【定风波】：向前突进并斩出穿透剑气（200%攻击力物理）。"""
+        if (
+            not self.is_qi_cultivator()
+            or not self.alive
+            or game_state is None
+        ):
+            return False
+        enemies = [
+            target
+            for target in get_targetables(game_state)
+            if target.alive and target.owner_id != self.owner_id
+        ]
+        if not enemies:
+            return False
+        target = min(enemies, key=lambda unit: (unit.pos - self.pos).length_squared())
+        offset = target.pos - self.pos
+        if offset.length_squared() > 0:
+            direction = offset.normalize()
+        elif self.recent_move_dir.length_squared() > 0:
+            direction = self.recent_move_dir.normalize()
+        else:
+            radians = math.radians(getattr(self, "facing_angle", 0.0))
+            direction = pygame.Vector2(math.cos(radians), math.sin(radians))
+        start = pygame.Vector2(self.pos)
+        wave_end = start + direction * QI_DINGFENG_RANGE
+        # 突进
+        self.pos += direction * QI_DINGFENG_DASH_DISTANCE
+        self.pos.x = clamp(self.pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+        self.pos.y = clamp(self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+        self.update_rect()
+        slash_color = QI_CHENGXIN_COLOR if self.design_qi_chengxin_active else QI_SWORD_COLOR
+        game_state["beam_events"].append(BeamEvent(start, wave_end, slash_color))
+        damage = self.get_current_basic_damage() * QI_DINGFENG_DAMAGE_RATIO
+        hits = 0
+        for enemy in enemies:
+            if not getattr(enemy, "alive", False):
+                continue
+            if distance_point_to_segment(enemy.pos, start, wave_end) > enemy.radius + QI_DINGFENG_HALF_WIDTH:
+                continue
+            dealt = enemy.take_damage(
+                damage * self.get_target_attack_bonus(enemy),
+                source=self,
+                damage_type="design_physical_qi_dingfeng",
+                game_state=game_state,
+            )
+            if dealt > 0:
+                hits += 1
+                self.gain_qi_sword_intent(1, game_state)
+                spawn_attack_impact(
+                    game_state, enemy.pos, slash_color,
+                    radius=16, thickness=2, burst_count=8,
+                )
+        spawn_attack_impact(
+            game_state, wave_end, slash_color,
+            radius=22, thickness=3, burst_count=12,
+        )
+        self.design_qi_dingfeng_cd = QI_DINGFENG_COOLDOWN
+        return True
+
+    def qi_fire_chengxin_volley(self, game_state=None):
+        if not self.is_qi_cultivator() or not self.alive or game_state is None:
+            return
+        target = select_nearest_enemy(self, game_state["characters"])
+        if target is None:
+            return
+        sword_damage = self.get_current_basic_damage() * QI_CHENGXIN_PERIODIC_SWORD_RATIO
+        for _ in range(QI_CHENGXIN_PERIODIC_COUNT):
+            self.qi_spawn_flying_sword(
+                target, sword_damage, "design_physical_qi_periodic_sword", game_state,
+            )
+
+    def qi_finish_chengxin(self, game_state=None):
+        """澄心境结束：100 半径 300% 攻击力物理收尾，并返还 2 点剑势。"""
+        self.design_qi_chengxin_active = False
+        self.design_qi_chengxin_timer = 0.0
+        self.design_qi_chengxin_swords = 0
+        self.design_qi_chengxin_tick = 0.0
+        if game_state is not None and self.alive:
+            finish_damage = self.get_current_basic_damage() * QI_CHENGXIN_FINISH_DAMAGE_RATIO
+            for target in get_targetables(game_state):
+                if not target.alive or target.owner_id == self.owner_id:
+                    continue
+                if (target.pos - self.pos).length() > QI_CHENGXIN_FINISH_RADIUS + getattr(target, "radius", 0.0):
+                    continue
+                target.take_damage(
+                    finish_damage * self.get_target_attack_bonus(target),
+                    source=self,
+                    damage_type="design_physical_qi_chengxin_finish",
+                    game_state=game_state,
+                )
+                spawn_attack_impact(
+                    game_state, target.pos, QI_CHENGXIN_COLOR,
+                    radius=24, thickness=3, burst_count=12,
+                )
+            spawn_attack_impact(
+                game_state, self.pos, QI_CHENGXIN_COLOR,
+                radius=QI_CHENGXIN_FINISH_RADIUS, thickness=4, burst_count=24,
+            )
+            spawn_damage_text(
+                game_state, self, 0.0, text="澄心境·收势",
+                color=QI_CHENGXIN_COLOR,
+            )
+        self.gain_qi_sword_intent(QI_CHENGXIN_RETURN_INTENT, game_state)
+
+    def update_qi_status(self, dt, game_state=None):
+        """76 练气士：定风波自动冷却施放与澄心境周期飞剑/收尾。"""
+        if not self.is_qi_cultivator() or not self.alive:
+            return
+        was_chengxin = self.design_qi_chengxin_active
+        if was_chengxin:
+            active_time = min(max(dt, 0.0), max(0.0, self.design_qi_chengxin_timer))
+            self.design_qi_chengxin_timer = max(
+                0.0, self.design_qi_chengxin_timer - dt
+            )
+            self.design_qi_chengxin_tick += active_time
+            while (
+                self.design_qi_chengxin_tick >= QI_CHENGXIN_PERIODIC_INTERVAL - 1e-9
+                and self.design_qi_chengxin_active
+            ):
+                self.design_qi_chengxin_tick -= QI_CHENGXIN_PERIODIC_INTERVAL
+                self.qi_fire_chengxin_volley(game_state)
+            if self.design_qi_chengxin_timer <= 1e-9:
+                self.qi_finish_chengxin(game_state)
+        if not was_chengxin:
+            if self.design_qi_dingfeng_cd > 0.0:
+                self.design_qi_dingfeng_cd = max(0.0, self.design_qi_dingfeng_cd - dt)
+            if self.design_qi_dingfeng_cd <= 1e-9 and game_state is not None:
+                if any(
+                    target.alive and target.owner_id != self.owner_id
+                    for target in get_targetables(game_state)
+                ):
+                    self.cast_qi_dingfeng(game_state)
 
     def update_spellblade(self, dt, game_state):
         if not self.is_spellblade():
@@ -7033,6 +7249,8 @@ class Character:
 
     def get_figure_variant(self):
         """当前角色小人造型需要使用的特殊外观形态。"""
+        if self.job_name == QI_CULTIVATOR_JOB_NAME:
+            return "white" if getattr(self, "design_qi_chengxin_active", False) else "black"
         if self.is_twin_mirror():
             return self.twin_mirror_form
         if self.is_sparrow() and self.design_sparrow_host_id is not None:
@@ -10686,6 +10904,7 @@ class Character:
         self.update_raincaller_status(dt, game_state)
         self.update_spellblade(dt, game_state)
         self.update_astral_status(dt, game_state)
+        self.update_qi_status(dt, game_state)
         self.update_resonance(dt, game_state)
         self.update_arc_current(dt, game_state)
         self.update_arcweaver(dt, game_state)
@@ -11383,6 +11602,36 @@ class Character:
 
     def draw_skill_fx(self, surface):
         center = (round(self.pos.x), round(self.pos.y))
+        if self.is_qi_cultivator() and self.design_qi_chengxin_active:
+            pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() * 0.006)
+            pygame.draw.circle(
+                surface, QI_CHENGXIN_COLOR, center,
+                round(self.radius + 10 + pulse * 2), 2,
+            )
+            swords = max(1, int(self.design_qi_chengxin_swords))
+            center_v = pygame.Vector2(center)
+            phase = pygame.time.get_ticks() / 1000.0
+            for index in range(swords):
+                angle = phase * 2.2 + index * math.tau / swords
+                radial = pygame.Vector2(math.cos(angle), math.sin(angle))
+                tangent = pygame.Vector2(-radial.y, radial.x)
+                base = center_v + radial * (self.radius + 15)
+                tip = base + radial * 7.0
+                tail = base - radial * 4.0
+                pygame.draw.line(
+                    surface, (204, 248, 238),
+                    (round(tail.x), round(tail.y)),
+                    (round(tip.x), round(tip.y)), 2,
+                )
+                side = tangent * 2.2
+                pygame.draw.polygon(
+                    surface, QI_CHENGXIN_COLOR,
+                    [
+                        (round(tip.x + side.x), round(tip.y + side.y)),
+                        (round((tip + radial * 4.0).x), round((tip + radial * 4.0).y)),
+                        (round(tip.x - side.x), round(tip.y - side.y)),
+                    ],
+                )
         if self.is_design_role() and self.design_meta.get("role_num") == 98 and self.design_level_fx_timer > 0:
             pulse_radius = round((self.radius + 6) * self.design_level_fx_scale)
             pygame.draw.circle(surface, (242, 242, 248), center, pulse_radius, 2)
@@ -11962,6 +12211,12 @@ class Character:
             entries.append(("martial_counter", 1))
         if self.job_name == ASTRAL_JOB_NAME and self.design_astral_dodge_timer > 0:
             entries.append(("astral_dodge", 1))
+        if self.job_name == QI_CULTIVATOR_JOB_NAME:
+            qi_intent = int(getattr(self, "design_qi_sword_intent", 0))
+            if qi_intent > 0:
+                entries.append(("qi_sword_intent", qi_intent))
+            if getattr(self, "design_qi_chengxin_active", False):
+                entries.append(("qi_chengxin", 1))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:

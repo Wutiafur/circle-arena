@@ -4332,7 +4332,17 @@ TOKEN_DAMAGE_ROWS = {
     "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],
     "frost_coffin": [("冰棺伤害", "{FROST_COFFIN_DAMAGE:g}（法术）")],
     "snowball": [("雪球首段伤害", "{SNOWBALL_FIRST_DAMAGE:g}")],
-    "flying_swords": [("飞剑伤害", "{QI_SWORD_DAMAGE:g}（每把）")],
+    "flying_swords": [
+        ("快剑", "普攻造成 {QI_BASIC_DAMAGE_RATIO:.0%} 攻击力物理伤害；命中 +1 点青溟剑势"),
+        ("青溟剑势", "上限 {QI_SWORD_INTENT_MAX:g} 点；普攻命中 +1、主动技能命中 +1；满点后下一次万剑归宗自动强化爆发"),
+        ("定风波", "冷却 {QI_DINGFENG_COOLDOWN:g} 秒；向前突进并斩出穿透剑气，造成 {QI_DINGFENG_DAMAGE_RATIO:.0%} 攻击力物理伤害；每命中 1 名敌人 +1 点剑势"),
+        ("万剑归宗（常态）", "消耗 {QI_ULT_MP_COST:g} MP；射出 {QI_SWORD_MIN_COUNT:g} + 场上武器点数 把追踪飞剑，每把 {QI_SWORD_DAMAGE:g} 物理伤害；释放后 +{QI_FLYING_SWORD_GAIN_AFTER:g} 点剑势"),
+        ("万剑归宗（强化）", "剑势满 {QI_SWORD_INTENT_MAX:g} 点时消耗全部剑势，进入澄心境 {QI_CHENGXIN_DURATION:g} 秒；开启获得 {QI_CHENGXIN_BASE_SWORDS:g} 把飞剑"),
+        ("澄心境", "普攻攻速 +{QI_CHENGXIN_ATTACK_SPEED_BONUS:.0%}、普攻伤害 +{QI_CHENGXIN_BASIC_DAMAGE_BONUS:.0%}；每次普攻全部飞剑各造成 {QI_CHENGXIN_SYNC_SWORD_RATIO:.0%} 攻击力物理伤害"),
+        ("澄心境·续", "每 {QI_CHENGXIN_PERIODIC_INTERVAL:g} 秒自动向最近敌人射出 {QI_CHENGXIN_PERIODIC_COUNT:g} 把飞剑，每把 {QI_CHENGXIN_PERIODIC_SWORD_RATIO:.0%} 攻击力物理伤害"),
+        ("澄心境·收势", "结束时对半径 {QI_CHENGXIN_FINISH_RADIUS:g} 内敌人造成 {QI_CHENGXIN_FINISH_DAMAGE_RATIO:.0%} 攻击力物理伤害，并返还 {QI_CHENGXIN_RETURN_INTENT:g} 点青溟剑势"),
+        ("吐纳", "3 秒内未受伤害，每秒回复 {QI_SWORD_REGEN_PER_SEC:g} HP"),
+    ],
     "infrasound": [("音波伤害", "{ACOUSTIC_WAVE_DAMAGE:g}")],
     "thunder_breath": [("六段首段", "{THUNDER_SIX_FIRST_DAMAGE:g}"),
                        ("六段末段", "{THUNDER_SIX_FINAL_DAMAGE:g}")],
@@ -5263,6 +5273,8 @@ STATUS_ICON_DEFS = {
     "scrap_recycle": ("diamond", (190, 206, 224), "废料回收", "周围有角色阵亡时攻击力 +20%（可叠加）"),
     "martial_counter": ("slash", (244, 240, 214), "蓄力反击", "闪避成功后，下一次普攻伤害 +50%"),
     "astral_dodge": ("diamond", (178, 150, 240), "虚化体质", "每 10 秒获得 3 秒 100% 闪避伤害"),
+    "qi_sword_intent": ("slash", (152, 236, 204), "青溟剑势", "上限 6 点；普攻/主动技能命中 +1；满 6 点时下一次万剑归宗自动进入澄心境"),
+    "qi_chengxin": ("diamond", (238, 250, 246), "澄心境", "10 秒：普攻攻速 +25%、伤害 +60%；飞剑随普攻齐射；每 2 秒自动 3 剑；结束 300% 范围收尾并返还 2 点剑势"),
     "root": ("chain", (186, 148, 96), "定身", "无法移动，但仍可正常攻击与释放技能"),
     "silence": ("cross", (120, 150, 180), "沉默", "无法释放主动技能，普攻不受影响"),
     "disarm": ("slash", (200, 150, 160), "缴械", "无法进行普攻，技能不受影响"),
@@ -6269,6 +6281,33 @@ BLADE_WAVE_HALF_WIDTH = 20.0
 QI_SWORD_MIN_COUNT = 4
 QI_SWORD_DAMAGE = 36.0
 QI_SWORD_REGEN_PER_SEC = 8.0
+# 76 练气士【青溟剑势 / 定风波 / 万剑归宗·澄心境】
+QI_CULTIVATOR_JOB_NAME = "DesignRole76_qi_cultivator"
+QI_SWORD_INTENT_MAX = 6
+QI_BASIC_DAMAGE_RATIO = 0.80
+QI_ULT_MP_COST = 150.0
+QI_DINGFENG_COOLDOWN = 6.0
+QI_DINGFENG_DAMAGE_RATIO = 2.0
+QI_DINGFENG_DASH_DISTANCE = 80.0
+QI_DINGFENG_RANGE = 300.0
+QI_DINGFENG_HALF_WIDTH = 30.0
+QI_FLYING_SWORD_GAIN_AFTER = 2
+QI_FLYING_SWORD_SPEED = 340.0
+QI_FLYING_SWORD_RANGE = 600.0
+QI_FLYING_SWORD_HOMING = 6.0
+QI_CHENGXIN_DURATION = 10.0
+QI_CHENGXIN_BASE_SWORDS = 6
+QI_CHENGXIN_ATTACK_SPEED_BONUS = 0.25
+QI_CHENGXIN_BASIC_DAMAGE_BONUS = 0.60
+QI_CHENGXIN_SYNC_SWORD_RATIO = 0.10
+QI_CHENGXIN_PERIODIC_INTERVAL = 2.0
+QI_CHENGXIN_PERIODIC_COUNT = 3
+QI_CHENGXIN_PERIODIC_SWORD_RATIO = 0.20
+QI_CHENGXIN_FINISH_RADIUS = 100.0
+QI_CHENGXIN_FINISH_DAMAGE_RATIO = 3.0
+QI_CHENGXIN_RETURN_INTENT = 2
+QI_SWORD_COLOR = (152, 236, 204)
+QI_CHENGXIN_COLOR = (238, 250, 246)
 # 61 浪人加强
 RONIN_SWALLOW_DAMAGE = 95.0
 # 151 星痕突骑（星冲穿身 + 五芒穿刺 + 星势 / 星痕）
@@ -6691,6 +6730,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole64_dreamweaver": DREAMWEAVER_SKILL_MP_COST,
     # 69 铁卫：技能【挑衅怒吼】固定 200 MP
     "DesignRole69_ironclad": IRONCLAD_TAUNT_MP_COST,
+    # 76 练气士：技能【万剑归宗】固定 150 MP
+    "DesignRole76_qi_cultivator": QI_ULT_MP_COST,
 }
 MP_RATE_ROLE_OVERRIDES = {
     "DesignRole54_jester": JOKER_ATTACK_MP_GAIN,

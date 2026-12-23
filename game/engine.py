@@ -4508,6 +4508,56 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 76:
+        # 76 练气士【快剑】：80% 攻击力物理；命中 +1 青溟剑势；
+        # 澄心境期间普攻伤害 +60%，并令所有飞剑随普攻齐射（每把 10% 攻击力）
+        direction = target.pos - attacker.pos
+        if direction.length_squared() == 0:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        chengxin = bool(getattr(attacker, "design_qi_chengxin_active", False))
+        slash_color = QI_CHENGXIN_COLOR if chengxin else QI_SWORD_COLOR
+        game_state["melee_effects"].append(
+            MeleeSwingEffect(
+                attacker.pos + direction * (attacker.radius + 2),
+                attacker.pos + direction * (attacker.get_current_attack_range() + 10),
+                slash_color,
+            )
+        )
+        basic_damage = attacker.get_current_basic_damage() * QI_BASIC_DAMAGE_RATIO
+        if chengxin:
+            basic_damage *= 1.0 + QI_CHENGXIN_BASIC_DAMAGE_BONUS
+        dealt = target.take_damage(
+            basic_damage * attacker.get_target_attack_bonus(target),
+            source=attacker,
+            damage_type="design_physical_qi_sword",
+            game_state=game_state,
+        )
+        if dealt > 0:
+            apply_design_hit_effects(attacker, target, game_state, True)
+            attacker.gain_qi_sword_intent(1, game_state)
+        if chengxin:
+            sword_count = max(0, int(getattr(attacker, "design_qi_chengxin_swords", 0)))
+            sword_damage = (
+                attacker.get_current_basic_damage() * QI_CHENGXIN_SYNC_SWORD_RATIO
+            )
+            for _ in range(sword_count):
+                if not getattr(target, "alive", False):
+                    break
+                target.take_damage(
+                    sword_damage * attacker.get_target_attack_bonus(target),
+                    source=attacker,
+                    damage_type="design_physical_qi_chengxin_sync",
+                    game_state=game_state,
+                )
+            if sword_count > 0 and game_state is not None:
+                spawn_attack_impact(
+                    game_state, target.pos, QI_CHENGXIN_COLOR,
+                    radius=18, thickness=2, burst_count=10,
+                )
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if role_num == 71:
         # 71 魔剑士【三相轮转】：法术 → 物理 → 真实 三属性循环，命中叠符文；满 5 层下一次普攻炸裂
         direction = target.pos - attacker.pos
@@ -6900,11 +6950,38 @@ def cast_design_skill(caster, game_state, token=None):
             radius=18, thickness=2, burst_count=8,
         )
     elif token == "flying_swords":
-        orb_count = max(QI_SWORD_MIN_COUNT, len(game_state["weapon_orbs"]))
-        target = select_nearest_enemy(caster, game_state["characters"])
-        if target is not None:
-            for _ in range(orb_count):
-                spawn_design_projectile(caster, game_state, target.pos - caster.pos, QI_SWORD_DAMAGE, "design_physical_sword", (240, 244, 252), speed=320.0, max_range=320.0)
+        # 76 练气士【万剑归宗】：剑势未满 6 点为常态，满 6 点自动强化【澄心境】
+        if caster.design_qi_chengxin_active:
+            return False
+        if caster.design_qi_sword_intent >= QI_SWORD_INTENT_MAX:
+            caster.start_qi_chengxin(game_state)
+        else:
+            weapon_points = (
+                game_state.get("weapon_orbs", [])
+                if game_state is not None
+                else []
+            )
+            orb_count = QI_SWORD_MIN_COUNT + sum(
+                1 for orb in weapon_points if getattr(orb, "alive", True)
+            )
+            target = select_nearest_enemy(caster, game_state["characters"])
+
+            def qi_sword_on_hit(projectile, hit_target, dealt, hgs, _caster=caster):
+                if dealt > 0 and getattr(_caster, "alive", False):
+                    _caster.gain_qi_sword_intent(1, hgs)
+
+            if target is not None:
+                for _ in range(int(orb_count)):
+                    caster.qi_spawn_flying_sword(
+                        target,
+                        QI_SWORD_DAMAGE,
+                        "design_physical_qi_flying_sword",
+                        game_state,
+                        on_hit=qi_sword_on_hit,
+                    )
+            caster.gain_qi_sword_intent(QI_FLYING_SWORD_GAIN_AFTER, game_state)
+    elif token in {"ding_feng_bo", "dingfengbo"}:
+        caster.cast_qi_dingfeng(game_state)
     elif token == "shadow_waltz":
         if caster.design_shadow_blade_pos is not None:
             blade = caster.design_shadow_blade_pos

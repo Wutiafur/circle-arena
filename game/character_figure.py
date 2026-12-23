@@ -14,7 +14,7 @@ import pygame
 
 from game.data import (
     CHARACTER_RADIUS, BORDER_COLOR, TWIN_MIRROR_JOB_NAME, SPARROW_JOB_NAME,
-    SPARROW_BLOOD_COLOR, mix_color, shade_color,
+    SPARROW_BLOOD_COLOR, QI_CULTIVATOR_JOB_NAME, mix_color, shade_color,
 )
 from game.figure_styles import FIGURE_STYLES
 
@@ -98,6 +98,9 @@ _TWIN_WHITE_HALO = (255, 224, 150)
 _TWIN_BLACK_HALO = (154, 112, 238)
 _TWIN_WHITE_SHARDS = ((255, 226, 156), (178, 228, 255), (255, 248, 220))
 _TWIN_BLACK_SHARDS = ((170, 122, 255), (94, 214, 255), (222, 112, 244))
+_QI_WHITE_HAIR = (244, 246, 242)
+_QI_BLACK_HAIR = (20, 20, 28)
+_QI_WHITE_HALO = (170, 238, 220)
 _SKIN = (238, 208, 172)
 _SKIN_PALE = (224, 224, 234)
 
@@ -166,6 +169,18 @@ def _make_base(job_name, color, radius, style, walk_phase=None, variant=None):
         else:
             hair = _TWIN_BLACK_HAIR
             halo_color = _TWIN_BLACK_HALO
+    if job_name == QI_CULTIVATOR_JOB_NAME:
+        qi_variant = variant if variant in ("white", "black") else "black"
+        extras = set(extras)
+        if qi_variant == "white":
+            # 76 练气士【澄心境】：白发 + 淡青灵光
+            hair = _QI_WHITE_HAIR
+            halo_color = _QI_WHITE_HALO
+            extras.add("halo")
+            extras.add("pale")
+        else:
+            # 常态黑发
+            hair = _QI_BLACK_HAIR
 
     def poly(points, fill, width=0.9):
         pts = [pos(x, y) for x, y in points]
