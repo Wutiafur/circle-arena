@@ -553,6 +553,7 @@ class Character:
         self.design_weaver_chant_timer = 0.0
         self.design_weaver_chant_pending = False
         self.design_weaver_chant_effect = None
+        self.design_gambler_lucky_charges = 0
         self.design_can_gain_mp = True
         self.design_recent_attack_target = None
         self.design_recent_damage_taken = 0.0
@@ -3057,6 +3058,44 @@ class Character:
         while self.design_weaver_passive_timer <= 0.0:
             self.design_weaver_passive_timer += WEAVER_PASSIVE_INTERVAL
             self.trigger_weaver_passive(game_state)
+
+    def resolve_gambler_dice(self, game_state):
+        """57 赌徒【生死掷骰】：1-3 自损，4-6 处决式法伤并回复；被动为下 3 次点数 +2。"""
+        if self.job_name != GAMBLER_JOB_NAME or not self.alive:
+            return None
+        roll = random.randint(1, GAMBLER_DICE_MAX)
+        charges = int(getattr(self, "design_gambler_lucky_charges", 0))
+        if charges > 0:
+            charges -= 1
+            roll = min(GAMBLER_DICE_MAX, roll + GAMBLER_LUCKY_BONUS)
+        if roll <= GAMBLER_DICE_LOW_MAX:
+            self.design_gambler_lucky_charges = GAMBLER_LUCKY_CHARGES
+            self.take_damage(
+                self.max_hp * GAMBLER_DICE_BACKFIRE_MAXHP_RATIO,
+                source=self,
+                damage_type="true_design_dice_backfire",
+                game_state=game_state,
+            )
+            return "low"
+        self.design_gambler_lucky_charges = charges
+        targets = get_targetables(game_state) if game_state is not None else []
+        target = None
+        for unit in targets:
+            if not getattr(unit, "alive", False):
+                continue
+            if getattr(unit, "owner_id", None) == self.owner_id:
+                continue
+            if target is None or unit.hp > target.hp:
+                target = unit
+        if target is not None:
+            target.take_damage(
+                target.max_hp * GAMBLER_DICE_SPELL_TARGET_MAXHP_RATIO,
+                source=self,
+                damage_type="design_spell_gambler_dice",
+                game_state=game_state,
+            )
+        self.heal(self.max_hp * GAMBLER_DICE_HEAL_MAXHP_RATIO)
+        return "high"
 
     def use_joker_box(self, game_state):
         """54 小丑【惊吓魔盒】：向面前 20 距离抛出白色小正方体魔盒。"""
@@ -11435,6 +11474,9 @@ class Character:
         satin = int(getattr(self, "design_weaver_satin_stacks", 0))
         if self.job_name == WEAVER_JOB_NAME and satin > 0:
             entries.append(("satin", satin))
+        lucky = int(getattr(self, "design_gambler_lucky_charges", 0))
+        if lucky > 0:
+            entries.append(("gambler_lucky", lucky))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:

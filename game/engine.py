@@ -5881,11 +5881,7 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "fate_link":
         caster.begin_weaver_fate_chant(game_state)
     elif token == "dice_roll":
-        if random.randint(1, 6) <= 3:
-            caster.take_damage(15.0, source=caster, damage_type="true_design_dice_backfire", game_state=game_state)
-        else:
-            for enemy in enemies:
-                enemy.take_damage(20.0, source=caster, damage_type="design_spell_dice", game_state=game_state)
+        caster.resolve_gambler_dice(game_state)
     elif token == "black_hole":
         add_design_effect(game_state, DesignEffect("black_hole", caster, ARENA_RECT.center, radius=120.0, lifetime=3.0, pull=55.0, damage=15.0))
     elif token == "arrow_rain":

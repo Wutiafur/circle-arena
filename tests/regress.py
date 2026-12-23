@@ -1861,6 +1861,112 @@ def check_weaver_rework():
     print("[weaver] 纺织灵重做 OK（HP 1200 / 近战长针 / 命运之线 / 白线 / 红线 / 红绸缎）")
 
 
+def check_gambler_rework():
+    """赌徒：200 MP 生死掷骰、最高血量敌人法伤与幸运护体连携。"""
+    from unittest.mock import patch
+
+    import game.engine as engine_module
+    from game.character import Character
+
+    job = "DesignRole57_gambler"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "赌徒"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程", "赌徒攻击类型不是远程"
+    assert data.get("display_attack_tag") == "远物", "赌徒伤害类型不是远物"
+    assert abs(data["max_hp"] - 1000.0) < 1e-6, "赌徒生命不是 1000"
+    assert abs(data["attack_damage"] - 5.0) < 1e-6, "赌徒攻击不是 5"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "赌徒攻速不是 2s/次"
+    assert abs(data["move_speed"] - 110.0) < 1e-6, "赌徒移速不是 110"
+    assert abs(config.get("max_mp", 0.0) - 200.0) < 1e-6, "生死掷骰 MP 消耗/上限不是 200"
+    assert abs(config.get("mp_rate", 0.0) - 40.0) < 1e-6, \
+        "赌徒每次普攻应回复 200 MP 槽的 20%（40 点）"
+    description = data.get("display_skill_description", "")
+    for phrase in ("下3次掷骰", "+2", "不超过6", "200 MP", "1-3",
+                   "40%自身最大生命值", "4-6", "20%目标最大生命值",
+                   "法术伤害", "20%自身最大生命值"):
+        assert phrase in description, "赌徒技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("200 MP", "40%", "20%", "幸运护体"):
+        assert phrase in rows_text, "赌徒技能伤害展示缺少: %s" % phrase
+    assert "gambler_lucky" in game.STATUS_ICON_DEFS
+
+    state = game.create_game_state(2, True)
+    gambler = Character(job, 99301, (300, 300), owner_id=1)
+    heavy = Character("Knight", 99302, (500, 300), owner_id=2)
+    light = Character("Sniper", 99303, (500, 420), owner_id=2)
+    for character in (gambler, heavy, light):
+        character.spawn_fx_timer = 0.0
+        character.spell_resistance = 1.0
+    heavy.hp = heavy.max_hp
+    light.hp = light.max_hp
+    state["characters"] = [gambler, heavy, light]
+    state["elapsed_time"] = 10.0
+
+    def cast_roll(roll):
+        gambler.mp = gambler.max_mp
+        with patch.object(engine_module.random, "randint", return_value=roll):
+            gambler.cast_skill(state)
+
+    # 1-3：自损 40% 最大生命值；获得下 3 次掷骰 +2
+    heavy_hp = heavy.hp
+    light_hp = light.hp
+    cast_roll(2)
+    assert abs(gambler.mp) < 1e-6, "生死掷骰没有消耗 200 MP"
+    assert abs(gambler.hp - 600.0) < 1e-6, "摇到 1-3 没有扣除 40% 最大生命值"
+    assert gambler.design_gambler_lucky_charges == 3, "摇到 1-3 没有获得下 3 次点数 +2"
+    assert abs(heavy.hp - heavy_hp) < 1e-6 and abs(light.hp - light_hp) < 1e-6, \
+        "摇到 1-3 不应伤害敌人"
+    assert ("gambler_lucky", 3) in gambler.get_status_entries(), "幸运护体没有进入状态行"
+
+    # 下一次原始 2 点 +2 → 4 点：对当前生命最高敌人（Knight）造成其最大生命 20% 法伤
+    gambler.hp = 500.0
+    heavy.hp = 1300.0
+    light.hp = 400.0
+    heavy_hp = heavy.hp
+    light_hp = light.hp
+    cast_roll(2)
+    assert gambler.design_gambler_lucky_charges == 2, "幸运护体没有消耗 1 次"
+    assert abs((heavy_hp - heavy.hp) - 260.0) < 1e-6, \
+        "4 点没有对最高血量敌人造成其最大生命 20% 法术伤害"
+    assert abs(light.hp - light_hp) < 1e-6, "高点数伤害不应波及非最高血量敌人"
+    assert abs(gambler.hp - 700.0) < 1e-6, "摇到 4-6 没有回复 20% 自身最大生命值"
+
+    # 有护体时原始 1 点 +2 → 3 点仍属于 1-3：自损并刷新 3 次护体
+    heavy_hp = heavy.hp
+    cast_roll(1)
+    assert abs(gambler.hp - 300.0) < 1e-6, "护体后仍为 1-3 时没有自损"
+    assert gambler.design_gambler_lucky_charges == 3, "护体后仍摇到 1-3 没有刷新层数"
+    assert abs(heavy.hp - heavy_hp) < 1e-6
+
+    # “血量最高”按当前生命值，伤害按目标最大生命值：Sniper 当前 390 > Knight 100
+    heavy.hp = 100.0
+    light.hp = 390.0
+    gambler.hp = 700.0
+    heavy_hp = heavy.hp
+    light_hp = light.hp
+    cast_roll(4)  # 4+2=6
+    assert abs(light.hp - (light_hp - light.max_hp * 0.20)) < 1e-6, \
+        "没有按当前生命选择最高血量敌人或按目标最大生命结算"
+    assert abs(heavy.hp - heavy_hp) < 1e-6
+    assert abs(gambler.hp - 900.0) < 1e-6
+    assert gambler.design_gambler_lucky_charges == 2
+
+    # 护体加点上限为 6：原始 5 +2 仍为 6（高点数），并消耗最后一层
+    gambler.design_gambler_lucky_charges = 1
+    gambler.hp = 800.0
+    heavy.hp = 1300.0
+    light.hp = 400.0
+    heavy_hp = heavy.hp
+    cast_roll(5)
+    assert abs((heavy_hp - heavy.hp) - 260.0) < 1e-6, "5 + 2 未封顶为 6 并触发高点数"
+    assert abs(gambler.hp - 1000.0) < 1e-6
+    assert gambler.design_gambler_lucky_charges == 0, "幸运护体层数没有消耗完"
+    print("[gambler] 赌徒重做 OK（HP 1000 / 200MP 生死掷骰 / 最高血量法伤 / 幸运护体）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -1921,5 +2027,6 @@ if __name__ == "__main__":
     check_jester_rework()
     check_grenadier_rework()
     check_weaver_rework()
+    check_gambler_rework()
     check_boss_portraits()
     print("ALL PASS")

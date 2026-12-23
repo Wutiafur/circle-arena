@@ -1571,6 +1571,17 @@ WEAVER_SATIN_ATTACK_BONUS = 0.10
 WEAVER_RED_LINE_COLOR = (210, 68, 76)
 WEAVER_WHITE_LINE_COLOR = (238, 232, 214)
 WEAVER_SATIN_COLOR = (226, 176, 90)
+# 57 赌徒【生死掷骰 / 幸运护体】
+GAMBLER_JOB_NAME = "DesignRole57_gambler"
+GAMBLER_DICE_MP_COST = 200.0
+GAMBLER_DICE_MAX = 6
+GAMBLER_DICE_LOW_MAX = 3
+GAMBLER_DICE_BACKFIRE_MAXHP_RATIO = 0.40
+GAMBLER_DICE_SPELL_TARGET_MAXHP_RATIO = 0.20
+GAMBLER_DICE_HEAL_MAXHP_RATIO = 0.20
+GAMBLER_LUCKY_BONUS = 2
+GAMBLER_LUCKY_CHARGES = 3
+GAMBLER_LUCKY_COLOR = (244, 198, 96)
 DESIGN_RAIN_INTERVAL = 0.2
 DESIGN_RAIN_DAMAGE = 11.0
 DESIGN_RAIN_DURATION = 4.0
@@ -4172,6 +4183,12 @@ TOKEN_DAMAGE_ROWS = {
         ("丝之愈", "无可给予红线的队友时消耗全部红线，回复（20 + 200% 攻击力）生命，自身 +1 层红绸缎"),
         ("红绸缎", "每层使自身攻击力 +10%"),
     ],
+    "dice_roll": [
+        ("生死掷骰", "200 MP；掷 1 枚骰子"),
+        ("低点数 1-3", "自身扣除 40% 最大生命值生命"),
+        ("高点数 4-6", "对当前生命最高敌人造成其最大生命值 20% 的法术伤害；自身回复 20% 最大生命值"),
+        ("幸运护体", "摇到 1-3 后，下 3 次掷骰点数 +2（不超过 6）"),
+    ],
     "black_hole": [("黑洞持续伤害", "每跳 15")],
     "aurora_wall": [("极光墙伤害", "60")],
     # ---- 第九批（apply_aoe_damage 范围伤害）----
@@ -4185,7 +4202,6 @@ TOKEN_DAMAGE_ROWS = {
 AUTO_TOKEN_DAMAGE = {
     "blood_slash": 8,
     "chain_net": 15,
-    "dice_roll": 15,
     "frost_burst": 20,
     "glacier_shock": 25,
     "phantom_lancer_throw": 30,
@@ -5027,6 +5043,7 @@ STATUS_ICON_DEFS = {
     "white_line": ("slash", (238, 232, 214), "白线", "每层持续 20 秒；拥有白线时 MP 获得量 -50%"),
     "red_line": ("hex", (210, 68, 76), "红线", "每秒回复（15 + 100% 纺织灵攻击力）生命；所有队友均有红线后下次被动消耗并爆发治疗"),
     "satin": ("ring", (226, 176, 90), "红绸缎", "每层使纺织灵攻击力 +10%"),
+    "gambler_lucky": ("diamond", (244, 198, 96), "幸运护体", "接下来若干次掷骰点数 +2（不超过 6）"),
     "warwound": ("bar", (206, 178, 96), "战伤", "圣拳战医的强化资源，数值为当前累积层数"),
     "shells": ("bar", (150, 166, 190), "弹匣", "破片枪手剩余霰弹数，打空后进入装填"),
     "ammo": ("bar", (214, 178, 92), "支援弹", "弹药中继师剩余支援弹数量"),
@@ -6415,6 +6432,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole54_jester": JOKER_BOX_MP_COST,
     # 55 榴弹炮手：技能【饱和打击】固定 90 MP
     "DesignRole55_role": GRENADIER_BARRAGE_MP_COST,
+    # 57 赌徒：技能【生死掷骰】固定 200 MP
+    "DesignRole57_gambler": GAMBLER_DICE_MP_COST,
 }
 MP_RATE_ROLE_OVERRIDES = {
     "DesignRole54_jester": JOKER_ATTACK_MP_GAIN,
