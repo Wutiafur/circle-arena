@@ -889,6 +889,45 @@ class WeaponOrb:
         surface.blit(label, label.get_rect(center=center))
 
 
+class ShadowDagger:
+    """77 影舞者【影匕】：Q 终点留下、持续 5 秒的紫影匕首，供影步拾取。"""
+
+    def __init__(self, owner, pos, lifetime=SHADOW_DAGGER_DURATION):
+        self.owner = owner
+        self.owner_id = owner.owner_id if owner is not None else None
+        self.pos = pygame.Vector2(pos)
+        self.radius = SHADOW_DAGGER_PICKUP_RADIUS
+        self.lifetime = float(lifetime)
+        self.max_lifetime = float(lifetime)
+        self.alive = True
+        self.color = SHADOW_DAGGER_COLOR
+
+    def draw(self, surface):
+        if not self.alive:
+            return
+        center = (round(self.pos.x), round(self.pos.y))
+        phase = pygame.time.get_ticks() / 300.0
+        pulse = 0.5 + 0.5 * math.sin(phase)
+        fade = 1.0 if self.lifetime > 1.0 else max(0.35, self.lifetime / 1.0)
+        glow = mix_color(SHADOW_COLOR, (255, 255, 255), 0.25)
+        pygame.draw.circle(surface, mix_color(SHADOW_COLOR, (18, 12, 32), 0.45), center, 15 + int(pulse * 2), 1)
+        pygame.draw.circle(surface, glow, center, 10, 1)
+        # 斜插地面的紫影匕首：刀身 + 护手 + 柄
+        blade = [
+            (center[0] - 9, center[1] - 8),
+            (center[0] - 4, center[1] - 11),
+            (center[0] + 9, center[1] + 2),
+            (center[0] + 6, center[1] + 6),
+        ]
+        pygame.draw.polygon(surface, (238, 226, 255), blade)
+        pygame.draw.lines(surface, SHADOW_DAGGER_COLOR, True, blade, 1)
+        pygame.draw.line(surface, SHADOW_COLOR, (center[0] - 5, center[1] + 4), (center[0] - 11, center[1] + 10), 2)
+        pygame.draw.line(surface, (255, 238, 198), (center[0] - 4, center[1] + 5), (center[0] - 12, center[1] + 12), 2)
+        pygame.draw.circle(surface, (255, 246, 220), (center[0] - 12, center[1] + 12), 2)
+        if fade < 0.99:
+            pygame.draw.circle(surface, (255, 255, 255), (center[0] - 7, center[1] - 7), 1)
+
+
 def spawn_weapon_orb(arena_rect, characters, weapon_orbs):
     for _ in range(200):
         position = random_spawn_point(arena_rect, WEAPON_ORB_RADIUS + 12)
@@ -4139,9 +4178,6 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
             chain_target.take_damage(chain_damage, source=attacker, damage_type="design_spell_raikiri_chain", game_state=game_state)
             game_state["beam_events"].append(BeamEvent(target.pos, chain_target.pos, (180, 230, 255)))
         target.design_raikiri_mark = max(0, getattr(target, "design_raikiri_mark", 0) - 1)
-    if role_num == 77:
-        attacker.design_shadow_stacks = min(SHADOW_VALUE_MAX, attacker.design_shadow_stacks + 1)
-        call_target_method(target, "apply_slow", 0.2, 1.0)
     if role_num == 69 and random.random() < 0.2:
         call_target_method(target, "apply_stun", 0.3)
     if role_num == 50 and attacker.design_element_mode:
@@ -4505,6 +4541,40 @@ def fire_design_basic_attack(attacker, target, game_state):
         if dealt > 0:
             apply_design_hit_effects(attacker, target, game_state, True)
             attacker.twin_apply_pose_on_hit(target, game_state)
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
+    if role_num == 77:
+        # 77 影舞者【暗影双刀】：单次物理普攻，命中 +1 层【影】；大招期间无法普攻
+        if getattr(attacker, "design_shadow_waltz_active", False):
+            return
+        direction = target.pos - attacker.pos
+        if direction.length_squared() == 0:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        slash_color = SHADOW_WALTZ_COLOR if getattr(
+            attacker, "design_shadow_waltz_active", False
+        ) else SHADOW_COLOR
+        game_state["melee_effects"].append(
+            MeleeSwingEffect(
+                attacker.pos + direction * (attacker.radius + 2),
+                attacker.pos + direction * (attacker.get_current_attack_range() + 10),
+                slash_color,
+            )
+        )
+        damage = (
+            attacker.get_current_basic_damage()
+            * attacker.get_target_attack_bonus(target)
+        )
+        dealt = target.take_damage(
+            damage,
+            source=attacker,
+            damage_type="design_physical_shadow_basic",
+            game_state=game_state,
+        )
+        if dealt > 0:
+            apply_design_hit_effects(attacker, target, game_state, True)
+            attacker.add_shadow_stack(1, game_state)
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
@@ -6982,27 +7052,12 @@ def cast_design_skill(caster, game_state, token=None):
             caster.gain_qi_sword_intent(QI_FLYING_SWORD_GAIN_AFTER, game_state)
     elif token in {"ding_feng_bo", "dingfengbo"}:
         caster.cast_qi_dingfeng(game_state)
+    elif token in {"shadow_q", "shadow_blade_throw", "design_shadow_q"}:
+        return caster.cast_shadow_q(game_state)
+    elif token in {"shadow_e", "shadow_step", "design_shadow_e"}:
+        return caster.cast_shadow_e(game_state)
     elif token == "shadow_waltz":
-        if caster.design_shadow_blade_pos is not None:
-            blade = caster.design_shadow_blade_pos
-            caster.design_shadow_blade_pos = None
-            caster.pos = pygame.Vector2(blade)
-            caster.pos.x = clamp(caster.pos.x, ARENA_RECT.left + caster.radius, ARENA_RECT.right - caster.radius)
-            caster.pos.y = clamp(caster.pos.y, ARENA_RECT.top + caster.radius, ARENA_RECT.bottom - caster.radius)
-            caster.update_rect()
-            caster.design_untargetable_timer = max(caster.design_untargetable_timer, SHADOW_WALTZ_INVULN)
-            for enemy in enemies:
-                if (enemy.pos - caster.pos).length() <= SHADOW_WALTZ_AOE_RADIUS + getattr(enemy, "radius", 0):
-                    enemy.take_damage(caster.get_current_basic_damage() * SHADOW_WALTZ_AOE_DAMAGE_RATIO, source=caster, damage_type="design_physical_shadow_waltz", game_state=game_state)
-            spawn_attack_impact(game_state, caster.pos, (150, 150, 170), radius=24, thickness=3, burst_count=14)
-        else:
-            target = select_nearest_enemy(caster, game_state["characters"])
-            if target is not None:
-                blade_pos = pygame.Vector2(target.pos)
-                caster.design_shadow_blade_pos = blade_pos
-                game_state["beam_events"].append(BeamEvent(caster.pos, blade_pos, (170, 170, 190)))
-                spawn_attack_impact(game_state, blade_pos, (170, 170, 190), radius=10, thickness=2, burst_count=6)
-                target.take_damage(caster.get_current_basic_damage() * SHADOW_WALTZ_THROW_RATIO, source=caster, damage_type="design_physical_shadow_throw", game_state=game_state)
+        return caster.cast_shadow_waltz(game_state)
     elif token == "hell_charge":
         attack_range = caster.get_current_attack_range()
         burn_targets = []

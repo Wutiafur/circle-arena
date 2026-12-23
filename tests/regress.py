@@ -3967,6 +3967,249 @@ def check_qi_cultivator_rework():
     print("[qicultivator] 练气士重做 OK（6剑势 / 快剑12.8 / 定风波32 / 万剑36×6 / 澄心境10秒）")
 
 
+def check_shadow_dancer_rework():
+    """影舞者：3层影、影匕拾取斩击、贪影刷新、弹射影刃、影步与利刃华尔兹。"""
+    from game.character import Character
+    from game.engine import ShadowDagger, cast_design_skill
+
+    job = "DesignRole77_shadow_dancer"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "影舞者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 700.0) < 1e-6, "影舞者生命不是 700"
+    assert abs(data["attack_damage"] - 14.0) < 1e-6, "影舞者攻击不是 14"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "影舞者攻速不是 1s/次"
+    assert abs(data["move_speed"] - 140.0) < 1e-6, "影舞者移速不是 140"
+    assert abs(config.get("max_mp", 0.0) - 180.0) < 1e-6, "影舞者最大 MP 不是 180"
+    assert not config.get("attack_repeat"), "旧版普攻双击仍存在"
+    description = data.get("display_skill_description", "")
+    for phrase in ("叠加 1 层【影】（上限 3）", "下一次拾取影匕时自动触发范围斩击",
+                   "半径 60", "150% 攻击力物理伤害", "立即重置普攻冷却",
+                   "自动获得 1 层【影】", "参与击杀任意敌人", "40% 冷却时间",
+                   "拾匕斩击", "20% 冷却", "冷却 8 秒", "120% 攻击力物理伤害",
+                   "弹射至附近 2 个敌人", "衰减 30%", "持续 5 秒的【影匕】",
+                   "冷却 10 秒", "180% 攻击力物理伤害", "0.8 秒内免疫所有伤害",
+                   "180mp", "无法普攻状态", "2.8 秒", "半径 120", "最多 3 名敌人",
+                   "每 0.2 秒", "40% 攻击力物理伤害", "延长大招时间 1 秒", "最高叠加 2 次"):
+        assert phrase in description, "影舞者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("150% 攻击力", "半径 60", "刷新基础技能 40%", "额外刷新大招 20%",
+                   "冷却 8 秒", "120% 攻击力", "弹射 2 次", "衰减 30%", "5 秒影匕",
+                   "冷却 10 秒", "180% 攻击力", "0.8 秒免疫", "180 MP", "2.8 秒",
+                   "0.2 秒", "半径 120", "最多 3 名", "40% 攻击力", "延长 1 秒", "叠加 2 次"):
+        assert phrase in rows_text, "影舞者技能伤害展示缺少: %s" % phrase
+    assert "shadow_value" in game.STATUS_ICON_DEFS
+    assert "shadow_waltz" in game.STATUS_ICON_DEFS
+
+    def duel(ids, positions, res=1.0):
+        state = game.create_game_state(2, True)
+        caster = Character(job, ids[0], (300, 300), owner_id=1)
+        targets = []
+        for index, cid in enumerate(ids[1:]):
+            target = Character("Knight", cid, positions[index], owner_id=2)
+            targets.append(target)
+        for character in [caster] + targets:
+            character.spawn_fx_timer = 0.0
+            character.physical_resistance = res
+            character.spell_resistance = res
+        state["characters"] = [caster] + targets
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 普攻：14 物理，命中 +1 影（上限 3）；不再双击/减速，满层也不强化普攻
+    state0, caster0, targets0 = duel([97701, 97702], [(320, 300)])
+    target0 = targets0[0]
+    hp_before = target0.hp
+    caster0.fire_basic_attack(target0, state0)
+    assert abs((hp_before - target0.hp) - 14.0) < 1e-6, "影舞者普攻伤害不是 14"
+    assert caster0.design_shadow_stacks == 1 and target0.slow_timer == 0.0, \
+        "普攻命中未 +1 影或仍附带旧版减速"
+    assert abs(caster0.attack_cooldown - 1.0) < 1e-6
+    assert ("shadow_value", 1) in caster0.get_status_entries()
+    for _ in range(3):
+        caster0.fire_basic_attack(target0, state0)
+    assert caster0.design_shadow_stacks == 3, "影值上限不是 3"
+    hp_before = target0.hp
+    caster0.fire_basic_attack(target0, state0)
+    assert abs((hp_before - target0.hp) - 14.0) < 1e-6, "满 3 层后普攻仍错误触发旧版强化"
+    assert caster0.design_shadow_stacks == 3, "满 3 层普攻不应消耗影值"
+
+    # 弹射影刃：120% 起手（16.8），弹射 2 次各衰减 30%（11.76 / 8.232），终点留 5 秒影匕
+    state1, caster1, targets1 = duel(
+        [97711, 97712, 97713, 97714, 97715],
+        [(400, 300), (480, 300), (560, 300), (700, 300)],
+    )
+    hp_before = [target.hp for target in targets1]
+    assert cast_design_skill(caster1, state1, "shadow_q")
+    expected_q = [16.8, 11.76, 8.232, 0.0]
+    for index, target in enumerate(targets1):
+        assert abs((hp_before[index] - target.hp) - expected_q[index]) < 1e-6, \
+            "弹射影刃第 %d 个目标伤害不是 %.3f" % (index + 1, expected_q[index])
+    assert abs(caster1.design_shadow_q_cd - 8.0) < 1e-6
+    daggers1 = state1.get("design_shadow_daggers", [])
+    assert len(daggers1) == 1, "弹射影刃没有留下影匕"
+    dagger1 = daggers1[0]
+    assert abs(dagger1.pos.x - 560.0) < 1e-6 and abs(dagger1.lifetime - 5.0) < 1e-6, \
+        "影匕未留在最后目标脚下或持续时间不是 5 秒"
+    assert dagger1.owner is caster1 and dagger1.alive
+
+    # 自动冷却：8 秒 Q 自动弹射并留匕；10 秒 E 自动瞬移拾取 + 180% 落地伤害
+    state2, caster2, targets2 = duel([97721, 97722], [(400, 300)])
+    target2 = targets2[0]
+    caster2.update_shadow_status(7.9, state2)
+    assert len(state2.get("design_shadow_daggers", [])) == 0
+    caster2.update_shadow_status(0.1, state2)
+    assert abs((target2.max_hp - target2.hp) - 16.8) < 1e-6, "8 秒时 Q 没有自动施放"
+    assert len(state2["design_shadow_daggers"]) == 1
+    caster2.update_shadow_status(2.0, state2)
+    assert abs((target2.max_hp - target2.hp) - (16.8 + 25.2)) < 1e-6, \
+        "10 秒时 E 没有自动瞬移并造成 180% 落地伤害"
+    assert len(state2["design_shadow_daggers"]) == 0, "E 没有拾取最近的影匕"
+    assert abs(caster2.pos.x - 400.0) < 1e-6, "E 没有瞬移到影匕位置"
+    assert caster2.design_shadow_stacks == 1, "拾匕没有获得 1 层影"
+    assert abs(caster2.attack_cooldown) < 1e-6, "拾匕没有重置普攻冷却"
+    assert caster2.design_untargetable_timer >= 0.8 - 1e-6
+    assert abs(caster2.design_shadow_e_cd - 10.0) < 1e-6
+
+    # 影匕 5 秒后自动消失
+    state3, caster3, targets3 = duel([97731, 97732], [(400, 300)])
+    cast_design_skill(caster3, state3, "shadow_q")
+    caster3.update_shadow_status(4.9, state3)
+    assert len(state3.get("design_shadow_daggers", [])) == 1
+    caster3.update_shadow_status(0.1, state3)
+    assert len(state3.get("design_shadow_daggers", [])) == 0, "影匕 5 秒后没有消失"
+
+    # 满 3 层拾取：先触发半径 60 的 150% 斩击（21），再 +1 层；并重置普攻冷却
+    state4, caster4, targets4 = duel(
+        [97741, 97742, 97743], [(400, 300), (460, 300)]
+    )
+    caster4.design_shadow_stacks = 3
+    caster4.attack_cooldown = 0.7
+    dagger4 = ShadowDagger(caster4, (400, 300), 5.0)
+    state4["design_shadow_daggers"].append(dagger4)
+    hp_before = [target.hp for target in targets4]
+    assert caster4.cast_shadow_e(state4)
+    for index, target in enumerate(targets4):
+        assert abs((hp_before[index] - target.hp) - (21.0 + 25.2)) < 1e-6, \
+            "满层拾匕斩击+影步落地伤害不正确"
+    assert caster4.design_shadow_stacks == 1, "满 3 层斩击后拾取应重新获得 1 层影"
+    assert caster4.attack_cooldown == 0.0, "拾匕没有立即重置普攻冷却"
+    assert not dagger4.alive and state4["design_shadow_daggers"] == []
+    # 影步后 0.8 秒免疫
+    hp_before = caster4.hp
+    caster4.take_damage(100.0, source=targets4[0], damage_type="true_shadow_test", game_state=state4)
+    assert abs(caster4.hp - hp_before) < 1e-6, "影步后 0.8 秒没有免疫伤害"
+    caster4.update_shadow_status(0.8, state4)
+    assert caster4.design_untargetable_timer == 0.0
+    caster4.take_damage(100.0, source=targets4[0], damage_type="true_shadow_test", game_state=state4)
+    assert abs((hp_before - caster4.hp) - 100.0) < 1e-6, "免疫结束后仍不受伤"
+    # 2 层拾取只到 3 层，不提前斩击
+    state4b, caster4b, targets4b = duel([97744, 97745], [(400, 300)])
+    caster4b.design_shadow_stacks = 2
+    dagger4b = ShadowDagger(caster4b, (400, 300), 5.0)
+    state4b["design_shadow_daggers"].append(dagger4b)
+    caster4b.cast_shadow_e(state4b)
+    assert abs((targets4b[0].max_hp - targets4b[0].hp) - 25.2) < 1e-6, \
+        "未满 3 层前置层数提前触发了斩击"
+    assert caster4b.design_shadow_stacks == 3
+
+    # 贪影：Q 击杀刷新 Q/E 40%（8→4.8、10→6），非拾匕斩击不刷新大招
+    state5, caster5, targets5 = duel([97751, 97752], [(400, 300)])
+    target5 = targets5[0]
+    target5.hp = 5.0
+    caster5.design_shadow_q_cd = 8.0
+    caster5.design_shadow_e_cd = 10.0
+    caster5.design_shadow_ult_cd = 10.0
+    caster5.cast_shadow_q(state5)
+    assert not target5.alive
+    assert abs(caster5.design_shadow_q_cd - 4.8) < 1e-6, "贪影未刷新 Q 40% 冷却"
+    assert abs(caster5.design_shadow_e_cd - 6.0) < 1e-6, "贪影未刷新 E 40% 冷却"
+    assert abs(caster5.design_shadow_ult_cd - 10.0) < 1e-6, "非拾匕斩击杀敌不应刷新大招"
+
+    # 贪影：拾匕斩击击杀额外刷新大招 20%（20→16）
+    state6, caster6, targets6 = duel([97761, 97762], [(400, 300)])
+    target6 = targets6[0]
+    target6.hp = 15.0
+    caster6.design_shadow_stacks = 3
+    caster6.design_shadow_q_cd = 8.0
+    caster6.design_shadow_e_cd = 10.0
+    caster6.design_shadow_ult_cd = 20.0
+    dagger6 = ShadowDagger(caster6, (400, 300), 5.0)
+    state6["design_shadow_daggers"].append(dagger6)
+    caster6.cast_shadow_e(state6)
+    assert not target6.alive, "满层拾匕斩击没有击杀低血目标"
+    assert abs(caster6.design_shadow_q_cd - 4.8) < 1e-6
+    assert abs(caster6.design_shadow_e_cd - 6.0) < 1e-6
+    assert abs(caster6.design_shadow_ult_cd - 16.0) < 1e-6, \
+        "拾匕斩击击杀没有额外刷新大招 20% 冷却"
+
+    # 利刃华尔兹：180MP、2.8 秒无法普攻、每 0.2 秒 40%×14=5.6；最多 3 目标；半径 120
+    state7, caster7, targets7 = duel(
+        [97771, 97772, 97773, 97774, 97775],
+        [(350, 300), (380, 300), (400, 300), (500, 300)],
+    )
+    caster7.mp = caster7.max_mp
+    caster7.cast_skill(state7)
+    assert abs(caster7.mp) < 1e-6, "利刃华尔兹没有消耗 180 MP"
+    assert caster7.design_shadow_waltz_active
+    assert abs(caster7.design_shadow_waltz_timer - 2.8) < 1e-6
+    assert abs(caster7.design_shadow_ult_cd - 20.0) < 1e-6
+    hp_before = [target.hp for target in targets7]
+    caster7.fire_basic_attack(targets7[0], state7)
+    assert abs(hp_before[0] - targets7[0].hp) < 1e-6, "大招期间仍能普攻"
+    caster7.update_shadow_status(0.2, state7)
+    for index in range(3):
+        assert abs((hp_before[index] - targets7[index].hp) - 5.6) < 1e-6, \
+            "大招每 0.2 秒每目标伤害不是 5.6"
+    assert abs(hp_before[3] - targets7[3].hp) < 1e-6, "大招命中超过 3 名或半径 120 外目标"
+
+    # 大招完整 2.8 秒：14 段 ×5.6=78.4；结束后恢复普攻
+    state8, caster8, targets8 = duel([97781, 97782], [(350, 300)])
+    target8 = targets8[0]
+    hp_before = target8.hp
+    caster8.mp = caster8.max_mp
+    caster8.cast_skill(state8)
+    caster8.update_shadow_status(2.8, state8)
+    assert abs((hp_before - target8.hp) - 78.4) < 1e-6, "大招 2.8 秒总伤害不是 78.4"
+    assert not caster8.design_shadow_waltz_active
+    hp_before = target8.hp
+    caster8.fire_basic_attack(target8, state8)
+    assert abs((hp_before - target8.hp) - 14.0) < 1e-6, "大招结束后未恢复普攻"
+
+    # 大招期间参与击杀延长 1 秒，最高 2 次（直接击杀 + 已伤害后队友击杀）
+    state9, caster9, targets9 = duel(
+        [97791, 97792, 97793, 97794],
+        [(350, 300), (380, 300), (400, 300)],
+    )
+    dying9, damaged9, third9 = targets9
+    dying9.hp = 5.0
+    caster9.mp = caster9.max_mp
+    caster9.cast_skill(state9)
+    caster9.update_shadow_status(0.2, state9)
+    assert not dying9.alive
+    assert caster9.design_shadow_waltz_extends == 1, "大招击杀没有延长层数"
+    assert caster9.design_shadow_waltz_active
+    timer_after_first = caster9.design_shadow_waltz_timer
+    assert abs(timer_after_first - 3.6) < 1e-6, "击杀后大招剩余时间未 +1 秒"
+    ally = Character("Knight", 97799, (380, 300), owner_id=1)
+    ally.spawn_fx_timer = 0.0
+    state9["characters"].append(ally)
+    # damaged9 已被大招伤害命中（已记录参与）；队友击杀仍应为影舞者延长
+    damaged9.take_damage(5000.0, source=ally, damage_type="true_ally_kill", game_state=state9)
+    assert not damaged9.alive
+    assert caster9.design_shadow_waltz_extends == 2, "参与击杀未延长大招"
+    assert abs(caster9.design_shadow_waltz_timer - (timer_after_first + 1.0)) < 1e-6
+    # 第三次击杀不再延长
+    third9.take_damage(5000.0, source=caster9, damage_type="true_third_kill", game_state=state9)
+    assert caster9.design_shadow_waltz_extends == 2, "大招延长超过最高 2 次"
+    assert abs(caster9.design_shadow_waltz_timer - (timer_after_first + 1.0)) < 1e-6
+    print("[shadowdancer] 影舞者重做 OK（3层影 / 影匕斩击 / 贪影刷新 / 弹射影刃 / 影步 / 利刃华尔兹）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -4046,5 +4289,6 @@ if __name__ == "__main__":
     check_ghost_captain_rework()
     check_astral_being_rework()
     check_qi_cultivator_rework()
+    check_shadow_dancer_rework()
     check_boss_portraits()
     print("ALL PASS")

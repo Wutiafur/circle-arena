@@ -133,6 +133,7 @@ def create_game_state(player_count, timed_weapon_orb_drops_enabled=True):
         "rain_splashes": [],
         "last_design_skill_token": None,
         "weapon_orbs": weapon_orbs,
+        "design_shadow_daggers": [],
         "weapon_orb_target": WEAPON_ORB_TARGET if timed_weapon_orb_drops_enabled else 0,
         "weapon_orb_timer": WEAPON_ORB_RESPAWN_DELAY if timed_weapon_orb_drops_enabled else 0.0,
         "timed_weapon_orb_drops_enabled": timed_weapon_orb_drops_enabled,
@@ -155,6 +156,9 @@ def update_weapon_orbs(game_state, dt):
             if orb.lifetime <= 0:
                 orb.alive = False
     game_state["weapon_orbs"] = [orb for orb in game_state["weapon_orbs"] if orb.alive]
+    game_state["design_shadow_daggers"] = [
+        dagger for dagger in game_state.get("design_shadow_daggers", []) if dagger.alive
+    ]
     if not game_state.get("timed_weapon_orb_drops_enabled", True):
         return
     if len(game_state["weapon_orbs"]) >= game_state["weapon_orb_target"]:
@@ -431,6 +435,8 @@ def update_world_lists(game_state, dt):
 
 
 def draw_world(surface, game_state, label_font):
+    for dagger in game_state.get("design_shadow_daggers", []):
+        dagger.draw(surface)
     for orb in game_state["weapon_orbs"]:
         orb.draw(surface, label_font)
     for mine in game_state["mines"]:

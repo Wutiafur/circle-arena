@@ -636,6 +636,16 @@ class Character:
         self.design_qi_chengxin_timer = 0.0
         self.design_qi_chengxin_swords = 0
         self.design_qi_chengxin_tick = 0.0
+        # 77 影舞者【影值 / 贪影 / 弹射影刃 / 影步 / 利刃华尔兹】
+        self.design_shadow_q_cd = 0.0
+        self.design_shadow_e_cd = 0.0
+        self.design_shadow_ult_cd = 0.0
+        self.design_shadow_step_invuln_timer = 0.0
+        self.design_shadow_waltz_active = False
+        self.design_shadow_waltz_timer = 0.0
+        self.design_shadow_waltz_tick = 0.0
+        self.design_shadow_waltz_extends = 0
+        self.design_damage_contributors = {}
         # 71 魔剑士【三相轮转】/【符文共鸣】
         self.design_spellblade_step = 0
         self.design_spellblade_runes = 0
@@ -1013,6 +1023,9 @@ class Character:
             self.design_astral_dodge_cd = ASTRAL_DODGE_MIN_INTERVAL
         if self.job_name == QI_CULTIVATOR_JOB_NAME:
             self.design_qi_dingfeng_cd = QI_DINGFENG_COOLDOWN
+        if self.job_name == SHADOW_DANCER_JOB_NAME:
+            self.design_shadow_q_cd = SHADOW_Q_COOLDOWN
+            self.design_shadow_e_cd = SHADOW_E_COOLDOWN
         self.update_rect()
 
     def update_rect(self):
@@ -1485,9 +1498,6 @@ class Character:
             damage *= 1.0 + 1.2 * missing_ratio
         if self.job_name == MECHANIST_JOB_NAME and self.design_mechanist_attack_bonus > 0:
             damage *= 1.0 + self.design_mechanist_attack_bonus
-        if self.job_name == "DesignRole77_shadow_dancer" and self.design_shadow_stacks >= SHADOW_VALUE_MAX:
-            damage *= 1.5
-            self.design_shadow_stacks = 0
         if self.job_name == "DesignRole85_sword_spirit":
             if any(
                 other.alive and other.owner_id == self.owner_id and other is not self and other.get_current_basic_attack_type() == "melee"
@@ -4036,6 +4046,340 @@ class Character:
                         game_state, field_pos, ASTRAL_COLOR,
                         radius=28, thickness=3, burst_count=14,
                     )
+
+    def is_shadow_dancer(self):
+        return self.job_name == SHADOW_DANCER_JOB_NAME
+
+    def add_shadow_stack(self, amount=1, game_state=None):
+        """77 影舞者【影值】：普攻命中/拾匕叠层，上限 3。"""
+        if not self.is_shadow_dancer() or not self.alive or amount <= 0:
+            return 0
+        before = int(self.design_shadow_stacks)
+        self.design_shadow_stacks = min(SHADOW_VALUE_MAX, before + int(amount))
+        gained = self.design_shadow_stacks - before
+        if (
+            gained > 0
+            and self.design_shadow_stacks >= SHADOW_VALUE_MAX
+            and game_state is not None
+        ):
+            spawn_damage_text(
+                game_state, self, 0.0, text="影·满", color=SHADOW_COLOR,
+            )
+        return gained
+
+    def trigger_shadow_pickup_slash(self, game_state=None):
+        """满 3 层后拾取影匕：半径 60 内 150% 攻击力物理斩击。"""
+        if game_state is None:
+            return 0
+        slash_damage = self.get_current_basic_damage() * SHADOW_PICKUP_SLASH_RATIO
+        hits = 0
+        for target in get_targetables(game_state):
+            if not target.alive or target.owner_id == self.owner_id:
+                continue
+            if (target.pos - self.pos).length() > SHADOW_PICKUP_SLASH_RADIUS + getattr(target, "radius", 0.0):
+                continue
+            dealt = target.take_damage(
+                slash_damage * self.get_target_attack_bonus(target),
+                source=self,
+                damage_type="design_physical_shadow_dagger_slash",
+                game_state=game_state,
+            )
+            if dealt > 0:
+                hits += 1
+                spawn_attack_impact(
+                    game_state, target.pos, SHADOW_COLOR,
+                    radius=18, thickness=2, burst_count=10,
+                )
+        spawn_attack_impact(
+            game_state, self.pos, SHADOW_COLOR,
+            radius=26, thickness=3, burst_count=16,
+        )
+        return hits
+
+    def pickup_shadow_dagger(self, dagger, game_state=None):
+        """拾取影匕：立即重置普攻冷却，+1 层影；满 3 层先斩击。"""
+        if (
+            not self.is_shadow_dancer()
+            or not self.alive
+            or dagger is None
+            or not getattr(dagger, "alive", False)
+        ):
+            return False
+        dagger.alive = False
+        self.attack_cooldown = 0.0
+        if int(self.design_shadow_stacks) >= SHADOW_VALUE_MAX:
+            self.design_shadow_stacks = 0
+            self.trigger_shadow_pickup_slash(game_state)
+        self.add_shadow_stack(1, game_state)
+        if game_state is not None:
+            daggers = game_state.get("design_shadow_daggers")
+            if daggers is not None:
+                game_state["design_shadow_daggers"] = [
+                    item for item in daggers if getattr(item, "alive", False)
+                ]
+        if game_state is not None:
+            spawn_attack_impact(
+                game_state, self.pos, SHADOW_DAGGER_COLOR,
+                radius=16, thickness=2, burst_count=10,
+            )
+        return True
+
+    def cast_shadow_q(self, game_state=None):
+        """77 影舞者【弹射影刃】：120% 攻击力起手，弹射 2 次各衰减 30%，终点留影匕。"""
+        if not self.is_shadow_dancer() or not self.alive or game_state is None:
+            return False
+        enemies = [
+            target
+            for target in get_targetables(game_state)
+            if target.alive and target.owner_id != self.owner_id
+        ]
+        if not enemies:
+            return False
+        self.design_shadow_q_cd = SHADOW_Q_COOLDOWN
+        target = min(enemies, key=lambda enemy: (enemy.pos - self.pos).length_squared())
+        hit_ids = set()
+        current = target
+        current_pos = pygame.Vector2(target.pos)
+        previous_pos = pygame.Vector2(self.pos)
+        damage = self.get_current_basic_damage() * SHADOW_Q_DAMAGE_RATIO
+        for hit_index in range(1 + SHADOW_Q_BOUNCE_COUNT):
+            if current is None:
+                break
+            hit_ids.add(id(current))
+            current_pos = pygame.Vector2(current.pos)
+            game_state["beam_events"].append(
+                BeamEvent(previous_pos, current_pos, SHADOW_COLOR)
+            )
+            current.take_damage(
+                damage * self.get_target_attack_bonus(current),
+                source=self,
+                damage_type="design_physical_shadow_q",
+                game_state=game_state,
+            )
+            spawn_attack_impact(
+                game_state, current_pos, SHADOW_COLOR,
+                radius=14, thickness=2, burst_count=8,
+            )
+            previous_pos = current_pos
+            if hit_index >= SHADOW_Q_BOUNCE_COUNT:
+                break
+            next_candidates = [
+                enemy for enemy in enemies
+                if enemy.alive
+                and id(enemy) not in hit_ids
+                and (enemy.pos - current_pos).length() <= SHADOW_Q_BOUNCE_RANGE + getattr(enemy, "radius", 0.0)
+            ]
+            if not next_candidates:
+                break
+            next_target = min(
+                next_candidates,
+                key=lambda enemy: (enemy.pos - current_pos).length_squared(),
+            )
+            damage *= (1.0 - SHADOW_Q_BOUNCE_DECAY)
+            current = next_target
+        dagger = ShadowDagger(self, current_pos, SHADOW_DAGGER_DURATION)
+        game_state.setdefault("design_shadow_daggers", []).append(dagger)
+        spawn_attack_impact(
+            game_state, current_pos, SHADOW_DAGGER_COLOR,
+            radius=18, thickness=2, burst_count=10,
+        )
+        return True
+
+    def cast_shadow_e(self, game_state=None):
+        """77 影舞者【影步】：瞬移至最近影匕并拾取；落地 180% 范围伤害与 0.8 秒免伤。"""
+        if not self.is_shadow_dancer() or not self.alive or game_state is None:
+            return False
+        daggers = [
+            dagger for dagger in game_state.get("design_shadow_daggers", [])
+            if getattr(dagger, "alive", False) and getattr(dagger, "owner", None) is self
+        ]
+        if not daggers:
+            return False
+        self.design_shadow_e_cd = SHADOW_E_COOLDOWN
+        dagger = min(
+            daggers, key=lambda item: (item.pos - self.pos).length_squared()
+        )
+        old_pos = pygame.Vector2(self.pos)
+        self.pos = pygame.Vector2(dagger.pos)
+        self.pos.x = clamp(self.pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
+        self.pos.y = clamp(self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
+        self.update_rect()
+        game_state["beam_events"].append(BeamEvent(old_pos, self.pos, SHADOW_COLOR))
+        # 拾取（满 3 层斩击优先结算，便于拾匕斩击击杀正确触发贪影）
+        picked = self.pickup_shadow_dagger(dagger, game_state)
+        if not picked:
+            return False
+        landing_damage = self.get_current_basic_damage() * SHADOW_E_DAMAGE_RATIO
+        for target in get_targetables(game_state):
+            if not target.alive or target.owner_id == self.owner_id:
+                continue
+            if (target.pos - self.pos).length() > SHADOW_E_RADIUS + getattr(target, "radius", 0.0):
+                continue
+            target.take_damage(
+                landing_damage * self.get_target_attack_bonus(target),
+                source=self,
+                damage_type="design_physical_shadow_step",
+                game_state=game_state,
+            )
+            spawn_attack_impact(
+                game_state, target.pos, SHADOW_COLOR,
+                radius=18, thickness=2, burst_count=10,
+            )
+        spawn_attack_impact(
+            game_state, self.pos, SHADOW_COLOR,
+            radius=28, thickness=3, burst_count=16,
+        )
+        self.design_shadow_step_invuln_timer = SHADOW_STEP_INVULN
+        self.design_untargetable_timer = max(
+            self.design_untargetable_timer, SHADOW_STEP_INVULN
+        )
+        return True
+
+    def cast_shadow_waltz(self, game_state=None):
+        """77 影舞者【利刃华尔兹】：无法普攻，2.8 秒每 0.2 秒最多 3 目标 40% 物理。"""
+        if (
+            not self.is_shadow_dancer()
+            or not self.alive
+            or game_state is None
+            or self.design_shadow_waltz_active
+            or self.design_shadow_ult_cd > 1e-9
+        ):
+            return False
+        self.design_shadow_ult_cd = SHADOW_ULT_COOLDOWN
+        self.design_shadow_waltz_active = True
+        self.design_shadow_waltz_timer = SHADOW_ULT_DURATION
+        self.design_shadow_waltz_tick = 0.0
+        self.design_shadow_waltz_extends = 0
+        spawn_damage_text(
+            game_state, self, 0.0, text="利刃华尔兹", color=SHADOW_WALTZ_COLOR,
+        )
+        spawn_attack_impact(
+            game_state, self.pos, SHADOW_WALTZ_COLOR,
+            radius=30, thickness=3, burst_count=18,
+        )
+        return True
+
+    def shadow_ult_apply_tick(self, game_state):
+        if game_state is None or not self.design_shadow_waltz_active:
+            return
+        enemies = [
+            target
+            for target in get_targetables(game_state)
+            if target.alive and target.owner_id != self.owner_id
+            and (target.pos - self.pos).length() <= SHADOW_ULT_RADIUS + getattr(target, "radius", 0.0)
+        ]
+        enemies.sort(key=lambda target: (target.pos - self.pos).length_squared())
+        tick_damage = self.get_current_basic_damage() * SHADOW_ULT_TICK_RATIO
+        for target in enemies[:SHADOW_ULT_MAX_TARGETS]:
+            if not target.alive:
+                continue
+            game_state["beam_events"].append(
+                BeamEvent(self.pos, target.pos, SHADOW_WALTZ_COLOR)
+            )
+            target.take_damage(
+                tick_damage * self.get_target_attack_bonus(target),
+                source=self,
+                damage_type="design_physical_shadow_waltz",
+                game_state=game_state,
+            )
+            spawn_attack_impact(
+                game_state, target.pos, SHADOW_WALTZ_COLOR,
+                radius=14, thickness=2, burst_count=8,
+            )
+
+    def on_shadow_participated_kill(self, fallen, damage_type="", game_state=None):
+        """77 影舞者【贪影】：参与击杀刷新 Q/E 40% 冷却；拾匕斩击杀敌刷新大招 20%；大招期间延长 1 秒。"""
+        if not self.is_shadow_dancer() or not self.alive or fallen is self:
+            return
+        if getattr(fallen, "owner_id", None) == self.owner_id:
+            return
+        if self.design_shadow_q_cd > 0.0:
+            self.design_shadow_q_cd *= 1.0 - SHADOW_GREED_BASIC_REFRESH
+        if self.design_shadow_e_cd > 0.0:
+            self.design_shadow_e_cd *= 1.0 - SHADOW_GREED_BASIC_REFRESH
+        if str(damage_type) == "design_physical_shadow_dagger_slash":
+            if self.design_shadow_ult_cd > 0.0:
+                self.design_shadow_ult_cd *= 1.0 - SHADOW_GREED_ULT_REFRESH
+        if (
+            self.design_shadow_waltz_active
+            and self.design_shadow_waltz_extends < SHADOW_ULT_MAX_EXTENDS
+        ):
+            self.design_shadow_waltz_extends += 1
+            self.design_shadow_waltz_timer += SHADOW_ULT_EXTEND_TIME
+            if game_state is not None:
+                spawn_damage_text(
+                    game_state, self, 0.0, text="华尔兹·延长",
+                    color=SHADOW_WALTZ_COLOR,
+                )
+
+    def update_shadow_status(self, dt, game_state=None):
+        """77 影舞者：Q/E/大招冷却与自动施放、大招时间轴、影匕寿命。"""
+        if not self.is_shadow_dancer() or not self.alive:
+            return
+        if self.design_shadow_step_invuln_timer > 0.0:
+            self.design_shadow_step_invuln_timer = max(
+                0.0, self.design_shadow_step_invuln_timer - dt
+            )
+            if self.design_shadow_step_invuln_timer <= 1e-9:
+                self.design_shadow_step_invuln_timer = 0.0
+                self.design_untargetable_timer = 0.0
+        if game_state is not None:
+            daggers = game_state.get("design_shadow_daggers")
+            if daggers is not None:
+                for dagger in daggers:
+                    if getattr(dagger, "owner", None) is self and dagger.alive:
+                        dagger.lifetime -= dt
+                        if dagger.lifetime <= 1e-9:
+                            dagger.lifetime = 0.0
+                            dagger.alive = False
+                game_state["design_shadow_daggers"] = [
+                    dagger for dagger in daggers if getattr(dagger, "alive", False)
+                ]
+        if self.design_shadow_q_cd > 0.0:
+            self.design_shadow_q_cd = max(0.0, self.design_shadow_q_cd - dt)
+        if self.design_shadow_e_cd > 0.0:
+            self.design_shadow_e_cd = max(0.0, self.design_shadow_e_cd - dt)
+        if self.design_shadow_ult_cd > 0.0:
+            self.design_shadow_ult_cd = max(0.0, self.design_shadow_ult_cd - dt)
+        if self.design_shadow_waltz_active:
+            remaining = max(0.0, dt)
+            while remaining > 1e-9 and self.design_shadow_waltz_active:
+                time_to_tick = max(
+                    0.0, SHADOW_ULT_TICK_INTERVAL - self.design_shadow_waltz_tick
+                )
+                time_to_end = max(0.0, self.design_shadow_waltz_timer)
+                step = min(remaining, time_to_tick, time_to_end)
+                if step <= 1e-12:
+                    if time_to_end <= 1e-9:
+                        self.design_shadow_waltz_active = False
+                        self.design_shadow_waltz_timer = 0.0
+                        self.design_shadow_waltz_tick = 0.0
+                        self.design_shadow_waltz_extends = 0
+                        break
+                    if time_to_tick <= 1e-9:
+                        self.design_shadow_waltz_tick = 0.0
+                        self.shadow_ult_apply_tick(game_state)
+                        continue
+                    break
+                self.design_shadow_waltz_timer -= step
+                self.design_shadow_waltz_tick += step
+                remaining -= step
+                if self.design_shadow_waltz_tick >= SHADOW_ULT_TICK_INTERVAL - 1e-9:
+                    self.design_shadow_waltz_tick -= SHADOW_ULT_TICK_INTERVAL
+                    if self.design_shadow_waltz_tick < 0.0:
+                        self.design_shadow_waltz_tick = 0.0
+                    if game_state is not None:
+                        self.shadow_ult_apply_tick(game_state)
+                if self.design_shadow_waltz_timer <= 1e-9:
+                    self.design_shadow_waltz_active = False
+                    self.design_shadow_waltz_timer = 0.0
+                    self.design_shadow_waltz_tick = 0.0
+                    self.design_shadow_waltz_extends = 0
+        if game_state is not None:
+            if self.design_shadow_q_cd <= 1e-9:
+                self.cast_shadow_q(game_state)
+            if self.design_shadow_e_cd <= 1e-9:
+                self.cast_shadow_e(game_state)
 
     def is_qi_cultivator(self):
         return self.job_name == QI_CULTIVATOR_JOB_NAME
@@ -8091,7 +8435,14 @@ class Character:
                     self.design_corrupted_blood = 0.0
         else:
             self.hp -= damage
-        # 53 哨兵【巩固】：每受到一次实际伤害消耗 1 层，并获得 10 秒的 1% 最大生命值护盾
+            # 参与击杀记录：用于 77 影舞者【贪影】与其它来源的击杀刷新
+            if damage > 0 and source_character is not None and source_character is not self:
+                contributors = getattr(self, "design_damage_contributors", None)
+                if contributors is None:
+                    contributors = {}
+                    self.design_damage_contributors = contributors
+                contributors[id(source_character)] = source_character
+            # 53 哨兵【巩固】：每受到一次实际伤害消耗 1 层，并获得 10 秒的 1% 最大生命值护盾
         if damage > 0 and self.design_fortify_stack_timers:
             self.trigger_fortify_on_damage(game_state)
         # 60 巨石魔【坚硬护甲】：每受到累计 100 点实际伤害失去 1 层
@@ -8434,6 +8785,23 @@ class Character:
             self.clear_weapon()
             if game_state is not None:
                 game_state.setdefault("design_death_positions", []).append(pygame.Vector2(self.pos))
+                # 77 影舞者【贪影】/大招延长：通知所有参与击杀该敌人的角色
+                contributors = list(
+                    getattr(self, "design_damage_contributors", {}).values()
+                )
+                if (
+                    source_character is not None
+                    and source_character is not self
+                    and source_character not in contributors
+                ):
+                    contributors.append(source_character)
+                death_damage_type = str(damage_type)
+                for contributor in contributors:
+                    if contributor is self or not getattr(contributor, "alive", False):
+                        continue
+                    handler = getattr(contributor, "on_shadow_participated_kill", None)
+                    if callable(handler):
+                        handler(self, death_damage_type, game_state)
                 soul_execution = (
                     source_character is not None
                     and source_character.job_name == SOUL_ARBITER_JOB_NAME
@@ -10905,6 +11273,7 @@ class Character:
         self.update_spellblade(dt, game_state)
         self.update_astral_status(dt, game_state)
         self.update_qi_status(dt, game_state)
+        self.update_shadow_status(dt, game_state)
         self.update_resonance(dt, game_state)
         self.update_arc_current(dt, game_state)
         self.update_arcweaver(dt, game_state)
@@ -11632,6 +12001,37 @@ class Character:
                         (round(tip.x - side.x), round(tip.y - side.y)),
                     ],
                 )
+        if self.is_shadow_dancer() and self.design_shadow_waltz_active:
+            phase = pygame.time.get_ticks() / 1000.0
+            pygame.draw.circle(
+                surface, SHADOW_WALTZ_COLOR, center,
+                round(SHADOW_ULT_RADIUS), 2,
+            )
+            pygame.draw.circle(
+                surface, SHADOW_COLOR, center,
+                round(self.radius + 9), 1,
+            )
+            center_v = pygame.Vector2(center)
+            for index in range(6):
+                angle = phase * 8.0 + index * math.tau / 6.0
+                radial = pygame.Vector2(math.cos(angle), math.sin(angle))
+                orbit = center_v + radial * (self.radius + 20 + (index % 3) * 10)
+                tangent = pygame.Vector2(-radial.y, radial.x)
+                tip = orbit + tangent * 11.0
+                tail = orbit - tangent * 9.0
+                pygame.draw.line(
+                    surface, (218, 190, 255),
+                    (round(tail.x), round(tail.y)),
+                    (round(tip.x), round(tip.y)), 2,
+                )
+                pygame.draw.polygon(
+                    surface, SHADOW_WALTZ_COLOR,
+                    [
+                        (round(tip.x), round(tip.y)),
+                        (round((tip - tangent * 5.0 + radial * 2.5).x), round((tip - tangent * 5.0 + radial * 2.5).y)),
+                        (round((tip - tangent * 5.0 - radial * 2.5).x), round((tip - tangent * 5.0 - radial * 2.5).y)),
+                    ],
+                )
         if self.is_design_role() and self.design_meta.get("role_num") == 98 and self.design_level_fx_timer > 0:
             pulse_radius = round((self.radius + 6) * self.design_level_fx_scale)
             pygame.draw.circle(surface, (242, 242, 248), center, pulse_radius, 2)
@@ -12217,6 +12617,12 @@ class Character:
                 entries.append(("qi_sword_intent", qi_intent))
             if getattr(self, "design_qi_chengxin_active", False):
                 entries.append(("qi_chengxin", 1))
+        if self.is_shadow_dancer():
+            shadow_stacks = int(getattr(self, "design_shadow_stacks", 0))
+            if shadow_stacks > 0:
+                entries.append(("shadow_value", shadow_stacks))
+            if getattr(self, "design_shadow_waltz_active", False):
+                entries.append(("shadow_waltz", 1))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:

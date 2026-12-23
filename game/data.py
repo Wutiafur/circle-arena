@@ -1462,6 +1462,35 @@ SHADOW_WALTZ_THROW_RATIO = 1.5
 SHADOW_WALTZ_AOE_RADIUS = 60.0
 SHADOW_WALTZ_AOE_DAMAGE_RATIO = 2.0
 SHADOW_WALTZ_INVULN = 1.0
+# 77 影舞者重做【影值 / 贪影 / 弹射影刃 / 影步 / 利刃华尔兹】
+SHADOW_DANCER_JOB_NAME = "DesignRole77_shadow_dancer"
+SHADOW_Q_COOLDOWN = 8.0
+SHADOW_Q_DAMAGE_RATIO = 1.2
+SHADOW_Q_BOUNCE_COUNT = 2
+SHADOW_Q_BOUNCE_DECAY = 0.30
+SHADOW_Q_BOUNCE_RANGE = 260.0
+SHADOW_DAGGER_DURATION = 5.0
+SHADOW_DAGGER_PICKUP_RADIUS = 12.0
+SHADOW_E_COOLDOWN = 10.0
+SHADOW_E_DAMAGE_RATIO = 1.8
+SHADOW_E_RADIUS = 60.0
+SHADOW_STEP_INVULN = 0.8
+SHADOW_PICKUP_SLASH_RATIO = 1.5
+SHADOW_PICKUP_SLASH_RADIUS = 60.0
+SHADOW_GREED_BASIC_REFRESH = 0.40
+SHADOW_GREED_ULT_REFRESH = 0.20
+SHADOW_ULT_MP_COST = 180.0
+SHADOW_ULT_DURATION = 2.8
+SHADOW_ULT_TICK_INTERVAL = 0.2
+SHADOW_ULT_TICK_RATIO = 0.4
+SHADOW_ULT_RADIUS = 120.0
+SHADOW_ULT_MAX_TARGETS = 3
+SHADOW_ULT_EXTEND_TIME = 1.0
+SHADOW_ULT_MAX_EXTENDS = 2
+SHADOW_ULT_COOLDOWN = 20.0
+SHADOW_COLOR = (168, 122, 242)
+SHADOW_DAGGER_COLOR = (204, 166, 255)
+SHADOW_WALTZ_COLOR = (190, 142, 255)
 ELEMENTALIST_RESONANCE_MAX = 3
 IRONCLAD_THORN_RATIO = 0.2
 IRONCLAD_IDLE_REGEN_RATIO = 0.01
@@ -4351,7 +4380,15 @@ TOKEN_DAMAGE_ROWS = {
                     ("大招每段", "{PRELATE_ULT_DAMAGE:g}")],
     "loyal_vanguard": [("大招基础伤害", "{LOYAL_ULT_DAMAGE_BASE:g}")],
     "zashiki": [("大招基础伤害", "{ZASHIKI_ULT_DAMAGE_BASE:g}")],
-    "shadow_waltz": [("范围伤害倍率", "普攻 × {SHADOW_WALTZ_AOE_DAMAGE_RATIO:g}")],
+    "shadow_waltz": [
+        ("影值", "普攻命中 +1 层（上限 {SHADOW_VALUE_MAX:g}）；满 3 层后下一次拾取影匕触发半径 {SHADOW_PICKUP_SLASH_RADIUS:g} 的 {SHADOW_PICKUP_SLASH_RATIO:.0%} 攻击力斩击"),
+        ("拾匕", "每次成功拾取影匕重置普攻冷却并 +1 层影"),
+        ("贪影", "参与击杀后刷新基础技能 {SHADOW_GREED_BASIC_REFRESH:.0%} 冷却；拾匕斩击杀敌额外刷新大招 {SHADOW_GREED_ULT_REFRESH:.0%} 冷却"),
+        ("弹射影刃", "冷却 {SHADOW_Q_COOLDOWN:g} 秒；对最近敌人造成 {SHADOW_Q_DAMAGE_RATIO:.0%} 攻击力物理伤害，弹射 {SHADOW_Q_BOUNCE_COUNT:g} 次，每次衰减 {SHADOW_Q_BOUNCE_DECAY:.0%}；终点留下 {SHADOW_DAGGER_DURATION:g} 秒影匕"),
+        ("影步", "冷却 {SHADOW_E_COOLDOWN:g} 秒；瞬移至最近影匕并拾取，落地对半径 {SHADOW_E_RADIUS:g} 敌人造成 {SHADOW_E_DAMAGE_RATIO:.0%} 攻击力物理伤害；{SHADOW_STEP_INVULN:g} 秒免疫伤害"),
+        ("利刃华尔兹", "消耗 {SHADOW_ULT_MP_COST:g} MP；无法普攻 {SHADOW_ULT_DURATION:g} 秒；每 {SHADOW_ULT_TICK_INTERVAL:g} 秒对半径 {SHADOW_ULT_RADIUS:g} 内最多 {SHADOW_ULT_MAX_TARGETS:g} 名敌人造成 {SHADOW_ULT_TICK_RATIO:.0%} 攻击力物理伤害"),
+        ("利刃华尔兹·续", "大招期间参与击杀延长 {SHADOW_ULT_EXTEND_TIME:g} 秒，最多叠加 {SHADOW_ULT_MAX_EXTENDS:g} 次"),
+    ],
     # ---- 第七批（逐个核对 engine.py 分支后补录）----
     "mortar_barrage": [
         ("每发迫击炮", "{GRENADIER_SHELL_BASE_DAMAGE:g} + {GRENADIER_SHELL_ATTACK_RATIO:.0%} × 攻击力；共 {GRENADIER_BARRAGE_SHELLS:g} 枚"),
@@ -5275,6 +5312,8 @@ STATUS_ICON_DEFS = {
     "astral_dodge": ("diamond", (178, 150, 240), "虚化体质", "每 10 秒获得 3 秒 100% 闪避伤害"),
     "qi_sword_intent": ("slash", (152, 236, 204), "青溟剑势", "上限 6 点；普攻/主动技能命中 +1；满 6 点时下一次万剑归宗自动进入澄心境"),
     "qi_chengxin": ("diamond", (238, 250, 246), "澄心境", "10 秒：普攻攻速 +25%、伤害 +60%；飞剑随普攻齐射；每 2 秒自动 3 剑；结束 300% 范围收尾并返还 2 点剑势"),
+    "shadow_value": ("diamond", (168, 122, 242), "影", "普攻命中 +1（上限 3）；满 3 层后下一次拾取影匕触发半径 60 的 150% 攻击力斩击"),
+    "shadow_waltz": ("slash", (190, 142, 255), "利刃华尔兹", "无法普攻；每 0.2 秒对半径 120 内最多 3 名敌人造成 40% 攻击力物理伤害；持续 2.8 秒；击杀延长 1 秒（最多 2 次）"),
     "root": ("chain", (186, 148, 96), "定身", "无法移动，但仍可正常攻击与释放技能"),
     "silence": ("cross", (120, 150, 180), "沉默", "无法释放主动技能，普攻不受影响"),
     "disarm": ("slash", (200, 150, 160), "缴械", "无法进行普攻，技能不受影响"),
@@ -6732,6 +6771,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole69_ironclad": IRONCLAD_TAUNT_MP_COST,
     # 76 练气士：技能【万剑归宗】固定 150 MP
     "DesignRole76_qi_cultivator": QI_ULT_MP_COST,
+    # 77 影舞者：技能【利刃华尔兹】固定 180 MP
+    "DesignRole77_shadow_dancer": SHADOW_ULT_MP_COST,
 }
 MP_RATE_ROLE_OVERRIDES = {
     "DesignRole54_jester": JOKER_ATTACK_MP_GAIN,
