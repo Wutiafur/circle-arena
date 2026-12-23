@@ -3681,6 +3681,119 @@ def check_ghost_captain_rework():
     print("[ghostcapt] 幽灵船长重做 OK（HP 900 / 攻击15 / 水手50HP×2 / 海盗船100HP / 5秒30物伤 / +100HP）")
 
 
+def check_astral_being_rework():
+    """星灵：每10秒3秒100%闪避、1秒吟唱与3秒引力场（每0.4秒50%攻击力）。"""
+    from unittest.mock import patch
+
+    import game.engine as engine_module
+    from game.character import Character
+
+    job = "DesignRole75_astral_being"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "星灵"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 600.0) < 1e-6, "星灵生命不是 600"
+    assert abs(data["attack_damage"] - 10.0) < 1e-6, "星灵攻击不是 10"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "星灵攻速不是 2s/次"
+    assert abs(data["move_speed"] - 120.0) < 1e-6, "星灵移速不是 120"
+    description = data.get("display_skill_description", "")
+    for phrase in ("每10秒", "获得3秒100%概率闪避伤害", "吟唱1秒",
+                   "在目标位置生成引力场", "将敌人拉向中心", "每0.4秒造成(50%攻击力)法术伤害"):
+        assert phrase in description, "星灵技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("1 秒", "3 秒", "0.4 秒", "50%", "100%", "70"):
+        assert phrase in rows_text, "星灵技能伤害展示缺少: %s" % phrase
+    assert "astral_dodge" in game.STATUS_ICON_DEFS
+
+    def make_state(caster_id, target_positions):
+        state = game.create_game_state(2, True)
+        caster = Character(job, caster_id, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        enemies = []
+        for index, position in enumerate(target_positions):
+            enemy = Character("Knight", caster_id + 1 + index, position, owner_id=2)
+            enemy.spawn_fx_timer = 0.0
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemies.append(enemy)
+        state["characters"] = [caster] + enemies
+        state["elapsed_time"] = 10.0
+        return state, caster, enemies
+
+    # 虚化体质：旧版50%闪避/回血移除；每10秒获得3秒100%闪避伤害
+    state0, caster0, enemies0 = make_state(97501, [(400, 300)])
+    enemy0 = enemies0[0]
+    assert abs(caster0.design_astral_dodge_cd - 10.0) < 1e-6
+    with patch.object(engine_module.random, "random", return_value=0.0):
+        dealt = caster0.take_damage(100.0, source=enemy0, damage_type="true_astral_test", game_state=state0)
+    assert abs(dealt - 100.0) < 1e-6 and abs(caster0.hp - 500.0) < 1e-6, \
+        "未到 10 秒不应闪避（旧版随机闪避/回血仍生效）"
+    caster0.update_astral_status(10.0, state0)
+    assert abs(caster0.design_astral_dodge_timer - 3.0) < 1e-6, "10 秒没有获得 3 秒虚化"
+    assert ("astral_dodge", 1) in caster0.get_status_entries()
+    hp_before = caster0.hp
+    caster0.take_damage(100.0, source=enemy0, damage_type="design_physical_test", game_state=state0)
+    caster0.take_damage(100.0, source=enemy0, damage_type="design_spell_test", game_state=state0)
+    caster0.take_damage(100.0, source=enemy0, damage_type="true_astral_test", game_state=state0)
+    assert abs(caster0.hp - hp_before) < 1e-6, "虚化期间没有 100% 闪避所有伤害"
+    caster0.update_astral_status(3.0, state0)
+    assert caster0.design_astral_dodge_timer == 0.0
+    assert ("astral_dodge", 1) not in caster0.get_status_entries()
+    hp_before = caster0.hp
+    caster0.take_damage(100.0, source=enemy0, damage_type="true_astral_test", game_state=state0)
+    assert abs((hp_before - caster0.hp) - 100.0) < 1e-6, "虚化结束后仍免疫伤害"
+
+    # 引力坍塌：吟唱1秒后才生成引力场；3秒内每0.4秒 50%攻击力（5）法伤，并拉向中心
+    state1, caster1, enemies1 = make_state(97511, [(400, 300), (450, 300), (520, 300)])
+    center_target, inside_target, outside_target = enemies1
+    caster1.mp = caster1.max_mp
+    caster1.cast_skill(state1)
+    assert caster1.design_astral_channel_pending, "没有进入 1 秒吟唱"
+    assert abs(caster1.design_astral_channel_timer - 1.0) < 1e-6
+    fields = [e for e in state1["design_effects"] if e.effect_type == "gravity"]
+    assert len(fields) == 0, "吟唱完成前不应生成引力场"
+    caster1.update_astral_status(0.9, state1)
+    assert caster1.design_astral_channel_pending
+    assert not [e for e in state1["design_effects"] if e.effect_type == "gravity"]
+    caster1.update_astral_status(0.1, state1)
+    assert not caster1.design_astral_channel_pending
+    fields = [e for e in state1["design_effects"] if e.effect_type == "gravity"]
+    assert len(fields) == 1, "吟唱 1 秒后没有生成引力场"
+    field = fields[0]
+    assert abs(field.pos.x - 400.0) < 1e-6 and abs(field.pos.y - 300.0) < 1e-6, \
+        "引力场没有生成在目标位置"
+    assert abs(field.radius - 70.0) < 1e-6
+    assert abs(field.lifetime - 3.0) < 1e-6
+    assert abs(field.data["tick_interval"] - 0.4) < 1e-6
+    assert abs(field.data["tick_damage"] - 5.0) < 1e-6, "每跳伤害不是 50%×10=5"
+    assert abs(field.data["pull"] - 50.0) < 1e-6
+    hp_before = [center_target.hp, inside_target.hp, outside_target.hp]
+    inside_before_x = inside_target.pos.x
+    field.update(0.4, state1)
+    assert abs((hp_before[0] - center_target.hp) - 5.0) < 1e-6, "第 1 跳没有造成 5 法术伤害"
+    assert abs((hp_before[1] - inside_target.hp) - 5.0) < 1e-6
+    assert abs((hp_before[2] - outside_target.hp) - 0.0) < 1e-6, "引力场范围外敌人受伤"
+    assert inside_target.pos.x < inside_before_x, "范围内敌人没有被拉向中心"
+    for _ in range(6):
+        field.update(0.4, state1)
+    assert abs((hp_before[0] - center_target.hp) - 35.0) < 1e-6, \
+        "3 秒引力场总伤害不是 7×5=35"
+    assert abs((hp_before[1] - inside_target.hp) - 35.0) < 1e-6
+    assert abs(hp_before[2] - outside_target.hp) < 1e-6
+    assert abs(inside_target.pos.x - 400.0) < 1e-6, "范围内敌人没有被拉到中心"
+    field.update(0.2, state1)
+    assert not field.alive, "引力场 3 秒后没有结束"
+    assert abs((hp_before[0] - center_target.hp) - 35.0) < 1e-6, \
+        "引力场结束时不应再有旧版额外坍塌伤害"
+    print("[astral] 星灵重做 OK（HP 600 / 每10秒虚化3秒 / 1秒吟唱 / 3秒引力场 / 每0.4秒5法伤）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -3758,5 +3871,6 @@ if __name__ == "__main__":
     check_spellblade_rework()
     check_illuminator_rework()
     check_ghost_captain_rework()
+    check_astral_being_rework()
     check_boss_portraits()
     print("ALL PASS")

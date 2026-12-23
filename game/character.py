@@ -623,6 +623,12 @@ class Character:
         self.design_lich_saved_once = False
         # 65 机械师【废料回收】
         self.design_mechanist_attack_bonus = 0.0
+        # 75 星灵【虚化体质 / 引力坍塌】
+        self.design_astral_dodge_timer = 0.0
+        self.design_astral_dodge_cd = 0.0
+        self.design_astral_channel_timer = 0.0
+        self.design_astral_channel_pending = False
+        self.design_astral_channel_pos = pygame.Vector2()
         # 71 魔剑士【三相轮转】/【符文共鸣】
         self.design_spellblade_step = 0
         self.design_spellblade_runes = 0
@@ -996,6 +1002,8 @@ class Character:
             self.design_arachnid_sting_timer = ARACHNID_STING_INTERVAL
         if self.job_name == RAINCALLER_JOB_NAME:
             self.design_raincaller_cleanse_timer = RAINCALLER_CLEANSE_INTERVAL
+        if self.job_name == ASTRAL_JOB_NAME:
+            self.design_astral_dodge_cd = ASTRAL_DODGE_MIN_INTERVAL
         self.update_rect()
 
     def update_rect(self):
@@ -3968,6 +3976,54 @@ class Character:
                     game_state=game_state,
                 )
         return True
+
+    def update_astral_status(self, dt, game_state=None):
+        """75 星灵：每 10 秒虚化 3 秒（100% 闪避），以及引力坍塌 1 秒吟唱。"""
+        if self.job_name != ASTRAL_JOB_NAME:
+            return
+        if self.design_astral_dodge_timer > 0:
+            self.design_astral_dodge_timer = max(
+                0.0, self.design_astral_dodge_timer - dt
+            )
+        self.design_astral_dodge_cd -= dt
+        while self.design_astral_dodge_cd <= 1e-9:
+            self.design_astral_dodge_cd += ASTRAL_DODGE_MIN_INTERVAL
+            self.design_astral_dodge_timer = ASTRAL_DODGE_DURATION
+            if game_state is not None:
+                spawn_damage_text(
+                    game_state, self, 0.0, text="虚化", color=ASTRAL_COLOR,
+                )
+                spawn_attack_impact(
+                    game_state, self.pos, ASTRAL_COLOR,
+                    radius=20, thickness=2, burst_count=10,
+                )
+        if self.design_astral_channel_pending:
+            self.design_astral_channel_timer -= dt
+            if self.design_astral_channel_timer <= 1e-9:
+                self.design_astral_channel_pending = False
+                self.design_astral_channel_timer = 0.0
+                if self.alive and game_state is not None:
+                    field_pos = pygame.Vector2(self.design_astral_channel_pos)
+                    tick_damage = (
+                        self.get_current_basic_damage() * ASTRAL_GRAVITY_DAMAGE_RATIO
+                    )
+                    add_design_effect(
+                        game_state,
+                        DesignEffect(
+                            "gravity",
+                            self,
+                            field_pos,
+                            radius=ASTRAL_GRAVITY_RADIUS,
+                            lifetime=ASTRAL_GRAVITY_DURATION,
+                            pull=ASTRAL_GRAVITY_PULL_SPEED,
+                            tick_interval=ASTRAL_GRAVITY_TICK_INTERVAL,
+                            tick_damage=tick_damage,
+                        ),
+                    )
+                    spawn_attack_impact(
+                        game_state, field_pos, ASTRAL_COLOR,
+                        radius=28, thickness=3, burst_count=14,
+                    )
 
     def update_spellblade(self, dt, game_state):
         if not self.is_spellblade():
@@ -7098,6 +7154,9 @@ class Character:
         # 62 霜巫妖【命匣】：自身冻结等待复活期间免疫后续伤害
         if self.job_name == LICH_JOB_NAME and self.design_lich_self_pending:
             return 0.0
+        # 75 星灵【虚化体质】：3 秒 100% 闪避期间免疫一切伤害
+        if self.job_name == ASTRAL_JOB_NAME and self.design_astral_dodge_timer > 0:
+            return 0.0
         # 地术师【岩石庇护】：受到伤害 30% 概率获得 2% 最大生命护盾
         if self.job_name == "Geomancer" and not str(damage_type).startswith("true_") and random.random() < GEOMANCER_SHELTER_CHANCE:
             self.true_shield = float(getattr(self, "true_shield", 0.0)) + self.max_hp * GEOMANCER_SHELTER_HP_RATIO
@@ -7336,9 +7395,6 @@ class Character:
                     game_state, self.pos, MARTIAL_COUNTER_COLOR,
                     radius=14, thickness=2, burst_count=6,
                 )
-            return 0.0
-        elif self.job_name == "DesignRole75_astral_being" and random.random() < 0.5:
-            self.heal(self.max_hp * 0.02)
             return 0.0
         if self.is_xuanwu() and self.design_shell_guard_cooldown <= 0:
             self.design_shell_hit_counter += 1
@@ -10629,6 +10685,7 @@ class Character:
         self.update_arachnid_status(dt, game_state)
         self.update_raincaller_status(dt, game_state)
         self.update_spellblade(dt, game_state)
+        self.update_astral_status(dt, game_state)
         self.update_resonance(dt, game_state)
         self.update_arc_current(dt, game_state)
         self.update_arcweaver(dt, game_state)
@@ -11903,6 +11960,8 @@ class Character:
             ))
         if self.job_name == MARTIAL_ARTIST_JOB_NAME and self.design_crit_multiplier > 1.0:
             entries.append(("martial_counter", 1))
+        if self.job_name == ASTRAL_JOB_NAME and self.design_astral_dodge_timer > 0:
+            entries.append(("astral_dodge", 1))
         if getattr(self, "design_frost_coffin_timer", 0.0) > 0:
             entries.append(("coffin", 1))
         if getattr(self, "design_vulnerable_timer", 0.0) > 0:

@@ -1740,6 +1740,17 @@ GHOST_SHIP_ATTACK_RANGE = 100.0
 GHOST_SHIP_SUMMON_OFFSET = 30.0
 GHOST_SHIP_RADIUS = 20.0
 GHOST_SHIP_SUMMON_COLOR = (160, 230, 220)
+# 75 星灵【虚化体质 / 引力坍塌】
+ASTRAL_JOB_NAME = "DesignRole75_astral_being"
+ASTRAL_DODGE_MIN_INTERVAL = 10.0
+ASTRAL_DODGE_DURATION = 3.0
+ASTRAL_GRAVITY_CHANNEL_TIME = 1.0
+ASTRAL_GRAVITY_DURATION = 3.0
+ASTRAL_GRAVITY_RADIUS = 70.0
+ASTRAL_GRAVITY_TICK_INTERVAL = 0.4
+ASTRAL_GRAVITY_DAMAGE_RATIO = 0.5
+ASTRAL_GRAVITY_PULL_SPEED = 50.0
+ASTRAL_COLOR = (178, 150, 240)
 
 WEAPON_ORB_TARGET = 2
 WEAPON_ORB_RESPAWN_DELAY = 3.0
@@ -4311,6 +4322,12 @@ TOKEN_DAMAGE_ROWS = {
         ("增援", "海盗船存活时再次使用技能：海盗船生命上限与当前生命各 +{GHOST_SHIP_HP_GAIN:g} HP"),
         ("幽灵水手", "HP 低于 30% 时自动召唤 2 个 50HP 绿色菱形水手（各 10 物理伤害）"),
     ],
+    "gravity_field": [
+        ("引力坍塌", "吟唱 {ASTRAL_GRAVITY_CHANNEL_TIME:g} 秒后，在目标位置生成持续 {ASTRAL_GRAVITY_DURATION:g} 秒、半径 {ASTRAL_GRAVITY_RADIUS:g} 的引力场"),
+        ("牵引", "引力场持续将范围内敌人拉向中心"),
+        ("重力伤害", "每 {ASTRAL_GRAVITY_TICK_INTERVAL:g} 秒造成 {ASTRAL_GRAVITY_DAMAGE_RATIO:.0%} 攻击力法术伤害"),
+        ("虚化体质", "每 {ASTRAL_DODGE_MIN_INTERVAL:g} 秒获得 {ASTRAL_DODGE_DURATION:g} 秒 100% 闪避伤害"),
+    ],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
     "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],
     "frost_coffin": [("冰棺伤害", "{FROST_COFFIN_DAMAGE:g}（法术）")],
@@ -5245,6 +5262,7 @@ STATUS_ICON_DEFS = {
     "execute_buff": ("slash", (220, 72, 72), "斩杀", "造成的伤害 +25%（斩杀成功后 5 秒）"),
     "scrap_recycle": ("diamond", (190, 206, 224), "废料回收", "周围有角色阵亡时攻击力 +20%（可叠加）"),
     "martial_counter": ("slash", (244, 240, 214), "蓄力反击", "闪避成功后，下一次普攻伤害 +50%"),
+    "astral_dodge": ("diamond", (178, 150, 240), "虚化体质", "每 10 秒获得 3 秒 100% 闪避伤害"),
     "root": ("chain", (186, 148, 96), "定身", "无法移动，但仍可正常攻击与释放技能"),
     "silence": ("cross", (120, 150, 180), "沉默", "无法释放主动技能，普攻不受影响"),
     "disarm": ("slash", (200, 150, 160), "缴械", "无法进行普攻，技能不受影响"),

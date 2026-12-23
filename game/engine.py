@@ -2154,11 +2154,30 @@ class DesignEffect:
                         target.apply_slow(slow_amount, slow_duration)
                 self.alive = False
         elif self.effect_type == "gravity":
+            pull_speed = float(self.data.get("pull", ASTRAL_GRAVITY_PULL_SPEED))
+            tick_interval = float(self.data.get("tick_interval", ASTRAL_GRAVITY_TICK_INTERVAL))
+            tick_damage = float(self.data.get(
+                "tick_damage",
+                self.data.get("dps", 0.0) * tick_interval,
+            ))
             self.affect_targets(
                 game_state,
                 lambda target: (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0),
-                lambda target: self._pull_and_damage(target, dt, game_state, self.data.get("dps", 20.0), "design_spell_gravity"),
+                lambda target: self._pull_target(target, dt, pull_speed),
             )
+            self.data["tick_accumulator"] = self.data.get("tick_accumulator", 0.0) + dt
+            while self.data["tick_accumulator"] >= tick_interval - 1e-9:
+                self.data["tick_accumulator"] -= tick_interval
+                for target in get_targetables(game_state):
+                    if not target.alive or target.owner_id == self.owner_id:
+                        continue
+                    if (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0):
+                        target.take_damage(
+                            tick_damage,
+                            source=self.owner,
+                            damage_type="design_spell_gravity",
+                            game_state=game_state,
+                        )
         elif self.effect_type == "pillar":
             pillar_dps = self.data.get("dps", 25.0)
             soul_eater_mult = float(self.data.get("vs_soul_eater_mult", 1.0))
@@ -2440,9 +2459,7 @@ class DesignEffect:
                     owner.resolve_weaver_fate_link(game_state)
                 self.alive = False
 
-        if self.lifetime <= 0 and self.effect_type not in {"meteor", "black_hole"}:
-            if self.effect_type == "gravity":
-                self.collapse_gravity(game_state)
+        if self.lifetime <= 1e-9 and self.effect_type not in {"meteor", "black_hole"}:
             self.alive = False
 
     def open_joker_box(self, game_state):
@@ -6865,8 +6882,23 @@ def cast_design_skill(caster, game_state, token=None):
             )
     elif token == "gravity_field":
         target = select_nearest_enemy(caster, game_state["characters"])
-        pos = target.pos if target is not None else caster.pos + caster.recent_move_dir * 80
-        add_design_effect(game_state, DesignEffect("gravity", caster, pos, radius=70.0, lifetime=3.0, dps=35.0, pull=50.0))
+        if target is not None:
+            channel_pos = pygame.Vector2(target.pos)
+        else:
+            direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else pygame.Vector2(1.0, 0.0)
+            if direction.length_squared() <= 0:
+                direction = pygame.Vector2(1.0, 0.0)
+            channel_pos = caster.pos + direction.normalize() * 80.0
+        caster.design_astral_channel_pending = True
+        caster.design_astral_channel_timer = ASTRAL_GRAVITY_CHANNEL_TIME
+        caster.design_astral_channel_pos = channel_pos
+        spawn_damage_text(
+            game_state, caster, 0.0, text="引力吟唱", color=ASTRAL_COLOR,
+        )
+        spawn_attack_impact(
+            game_state, channel_pos, ASTRAL_COLOR,
+            radius=18, thickness=2, burst_count=8,
+        )
     elif token == "flying_swords":
         orb_count = max(QI_SWORD_MIN_COUNT, len(game_state["weapon_orbs"]))
         target = select_nearest_enemy(caster, game_state["characters"])
