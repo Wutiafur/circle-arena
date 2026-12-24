@@ -9590,6 +9590,8 @@ class Character:
                         per_hit, source=self,
                         damage_type="design_physical_twin_slash_extra", game_state=game_state,
                     )
+            self.attack_cooldown = self.get_basic_attack_cooldown()
+            self.on_attack_committed()
             return
         # 德鲁伊【巨熊形态】：近战重击，150% 攻击力并眩晕 1 秒
         if self.job_name == "Druid" and getattr(self, "druid_form_timer", 0.0) > 0:
@@ -9610,6 +9612,8 @@ class Character:
             )
             if hasattr(target, "apply_stun"):
                 target.apply_stun(DRUID_FORM_STUN)
+            self.attack_cooldown = self.get_basic_attack_cooldown()
+            self.on_attack_committed()
             return
         # 忍者【三连手里剑】：一次普攻打出 3 段，每段 60% 攻击力物理伤害
         if self.job_name == "Ninja":
@@ -9634,6 +9638,8 @@ class Character:
                     hit_damage, source=self,
                     damage_type="design_physical_ninja_triple", game_state=game_state,
                 )
+            self.attack_cooldown = self.get_basic_attack_cooldown()
+            self.on_attack_committed()
             return
         direction = target.pos - self.pos
         if direction.length_squared() == 0:

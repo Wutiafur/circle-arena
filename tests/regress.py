@@ -566,6 +566,14 @@ def check_twin_sword_boss_forms():
     state["melee_effects"] = []
     boss.fire_basic_attack(hero, state)
     assert len(state["melee_effects"]) == game.TWIN_FORM1_COMBO, "剑士相连击段数不符"
+    assert boss.attack_cooldown > 0.5, "双生剑鬼近战普攻后没有设置攻击冷却（会每帧连击）"
+    assert abs(boss.attack_cooldown - boss.get_basic_attack_cooldown()) < 1e-6, \
+        "双生剑鬼普攻冷却没有同步到自身攻速"
+    hp_before_frames = hero.hp
+    for _ in range(12):
+        boss.update(0.016, state)
+    assert abs(hero.hp - hp_before_frames) < 1e-6, \
+        "双生剑鬼靠近后每次更新都在持续掉血（普攻冷却未生效）"
 
     # 两管血：击穿第一管 → 残心
     boss.hp = 1.0
@@ -596,6 +604,9 @@ def check_twin_sword_boss_forms():
     assert len(state["melee_effects"]) in (
         game.TWIN_FORM2_COMBO, game.TWIN_FORM2_COMBO + 1,
     ), "剑鬼相连击段数不符"
+    assert abs(boss.attack_cooldown - boss.get_basic_attack_cooldown()) < 1e-6, \
+        "剑鬼相近战普攻后没有设置 1.4 秒攻击冷却"
+    assert boss.attack_cooldown > 1.0, "剑鬼相近战攻击冷却过短（会持续掉血）"
 
     # 四面剑狱：4 条线路 + 施法免伤
     boss.twin_prison_cooldown_timer = 0.0
