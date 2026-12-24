@@ -2618,11 +2618,42 @@ class DesignEffect:
                 if heal_ratio > 0:
                     self.owner.heal(self.owner.max_hp * heal_ratio * dt)
         elif self.effect_type == "fire_trail":
-            self.affect_targets(
-                game_state,
-                lambda target: (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0),
-                lambda target: target.take_damage(self.data.get("dps", 5.0) * dt, source=self.owner, damage_type="design_spell_firetrail", game_state=game_state),
-            )
+            trail_tick = float(self.data.get("tick_interval", HELLBRINGER_TRAIL_TICK_INTERVAL))
+            self.data["tick_accumulator"] = self.data.get("tick_accumulator", 0.0) + dt
+            owner = self.owner
+            while self.data["tick_accumulator"] >= trail_tick - 1e-9:
+                self.data["tick_accumulator"] -= trail_tick
+                attack = None
+                if owner is not None and getattr(owner, "alive", False):
+                    try:
+                        attack = float(owner.get_current_basic_damage())
+                    except (AttributeError, TypeError, ValueError):
+                        attack = None
+                if attack is None:
+                    attack = float(self.data.get("attack_snapshot", 0.0))
+                damage_ratio = float(self.data.get("damage_ratio", 0.0))
+                if damage_ratio > 0:
+                    trail_damage = attack * damage_ratio
+                else:
+                    trail_damage = float(self.data.get("dps", 5.0)) * trail_tick
+
+                def trail_burn(target):
+                    target.take_damage(
+                        trail_damage,
+                        source=owner,
+                        damage_type="design_spell_firetrail",
+                        game_state=game_state,
+                    )
+                    if hasattr(target, "apply_hell_burn"):
+                        target.apply_hell_burn(
+                            1, HELLBRINGER_BURN_DURATION, owner,
+                        )
+
+                self.affect_targets(
+                    game_state,
+                    lambda target: (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0),
+                    trail_burn,
+                )
         elif self.effect_type == "hell_ring":
             # 炼狱使者【焦土火圈】：原地不跟随，每 0.5 秒对圈内敌人造成 2% 其最大生命法术伤害
             tick = self.data.get("tick_interval", HELLBRINGER_RING_TICK)
@@ -7487,9 +7518,14 @@ def cast_design_skill(caster, game_state, token=None):
             if distance_sq <= max_distance * max_distance:
                 burn_targets.append((distance_sq, enemy))
         burn_targets.sort(key=lambda item: item[0])
+        ring_attack = float(caster.get_current_basic_damage())
+        ring_hp_percent = (
+            HELLBRINGER_RING_BASE_PERCENT
+            + ring_attack * HELLBRINGER_RING_ATTACK_PERCENT_PER_POINT
+        )
         for _, target in burn_targets[:3]:
             call_target_method(target, "apply_hell_burn", HELLBRINGER_BURN_SKILL_STACKS, HELLBRINGER_BURN_DURATION, caster)
-            # 命中处生成 3 秒固定火圈（不跟随目标移动）
+            # 命中处生成 2 秒固定火圈（不跟随目标移动）
             add_design_effect(
                 game_state,
                 DesignEffect(
@@ -7499,7 +7535,7 @@ def cast_design_skill(caster, game_state, token=None):
                     radius=HELLBRINGER_RING_RADIUS,
                     lifetime=HELLBRINGER_RING_LIFETIME,
                     tick_interval=HELLBRINGER_RING_TICK,
-                    hp_percent=HELLBRINGER_RING_HP_PERCENT,
+                    hp_percent=ring_hp_percent,
                     color=HELLBRINGER_RING_COLOR,
                 ),
             )

@@ -4559,6 +4559,134 @@ def check_outlaw_rework():
     print("[outlaw] 狂徒重做 OK（HP 850 / 攻击24 / 20%连发3次 / 30发45°×50%物伤）")
 
 
+def check_hellbringer_rework():
+    """炼狱使者：焦土燃烧、100层/5秒衰减与动态百分比火圈。"""
+    from game.character import Character
+
+    job = "DesignRole78_hellbringer"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "炼狱使者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1500.0) < 1e-6, "炼狱使者生命不是 1500"
+    assert abs(data["attack_damage"] - 12.0) < 1e-6, "炼狱使者攻击不是 12"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "炼狱使者攻速不是 1s/次"
+    assert abs(data["move_speed"] - 100.0) < 1e-6, "炼狱使者移速不是 100"
+    assert abs(game.HELLBRINGER_BURN_MAX_STACKS - 100) < 1e-6
+    assert abs(game.HELLBRINGER_BURN_DECAY_INTERVAL - 5.0) < 1e-6
+    assert abs(game.HELLBRINGER_TRAIL_DAMAGE_RATIO - 0.50) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("（50%炼狱使者攻击力）法术伤害", "获得1层【燃烧】",
+                   "最多3个敌人获得2层【燃烧】", "每层每秒造成目标最大生命值1%伤害",
+                   "每5秒掉1层", "可叠加至100层", "半径 42", "存在 2 秒",
+                   "不跟随目标移动", "每 0.5 秒",
+                   "目标最大生命值（1+0.1×炼狱使者攻击力）%的法术伤害"):
+        assert phrase in description, "炼狱使者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("50% 炼狱使者攻击力", "1 层燃烧", "最多 3 名敌人", "2 层燃烧",
+                   "每层每秒", "1%", "每 5 秒掉 1 层", "100 层",
+                   "半径 42", "每秒", "不跟随目标", "0.5 秒",
+                   "（1 + 0.1×炼狱使者攻击力）%"):
+        assert phrase in rows_text, "炼狱使者技能伤害展示缺少: %s" % phrase
+
+    def duel(caster_id, target_count=1, target_positions=None):
+        state = game.create_game_state(2, True)
+        caster = Character(job, caster_id, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index in range(target_count):
+            pos = target_positions[index] if target_positions else (400, 300)
+            target = Character("DesignRole79_outlaw", caster_id + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = 1000.0
+            target.hp = 1000.0
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 焦土：移动留下半径与角色相同、持续2秒的焦土；每秒造成50%攻击力(6)法伤并施加1层燃烧
+    state0, caster0, targets0 = duel(97801, 1, [(300, 300)])
+    target0 = targets0[0]
+    caster0.on_distance_moved(30.0, state0)
+    trails = [e for e in state0["design_effects"] if getattr(e, "effect_type", None) == "fire_trail"]
+    assert trails, "移动后没有留下焦土"
+    trail = trails[0]
+    assert abs(trail.radius - caster0.radius) < 1e-6, "焦土半径与角色大小不一致"
+    assert abs(trail.lifetime - 2.0) < 1e-6, "焦土持续不是 2 秒"
+    assert abs(trail.data.get("tick_interval", 0) - 1.0) < 1e-6
+    assert abs(trail.data.get("damage_ratio", 0) - 0.5) < 1e-6
+    hp_before = target0.hp
+    trail.update(1.0, state0)
+    assert abs((hp_before - target0.hp) - 6.0) < 1e-6, "焦土每秒伤害不是 50%×12=6"
+    assert len(target0.hell_burn_timers) == 1, "踩焦土没有获得 1 层燃烧"
+    trail.update(1.0, state0)
+    assert abs((hp_before - target0.hp) - 12.0) < 1e-6, "焦土 2 秒伤害不是 12"
+    assert len(target0.hell_burn_timers) == 2, "焦土每秒没有继续叠 1 层燃烧"
+
+    # 燃烧：每层每秒1%最大生命；每5秒掉1层；最多100层
+    state1, caster1, targets1 = duel(97811, 1)
+    target1 = targets1[0]
+    target1.max_hp = 1300.0
+    target1.hp = 1300.0
+    target1.apply_hell_burn(3, source=caster1)
+    assert len(target1.hell_burn_timers) == 3, "燃烧层数施加不是 3"
+    target1.process_effects(4.0, state1)
+    assert abs((1300.0 - target1.hp) - 156.0) < 1e-6, \
+        "3 层燃烧 4 秒伤害应为 3×1%×1300×4=156"
+    assert len(target1.hell_burn_timers) == 3, "未到 5 秒不应掉燃烧层"
+    target1.process_effects(1.0, state1)
+    assert abs((1300.0 - target1.hp) - 195.0) < 1e-6, "燃烧 5 秒总伤害不正确"
+    assert len(target1.hell_burn_timers) == 2, "每 5 秒应掉 1 层燃烧"
+    target1.process_effects(5.0, state1)
+    assert len(target1.hell_burn_timers) == 1, "第二个 5 秒未再掉 1 层"
+    target1.process_effects(5.0, state1)
+    assert len(target1.hell_burn_timers) == 0, "第三个 5 秒后燃烧应清零"
+    assert target1.hell_burn_source is None
+    target1.apply_hell_burn(150, source=caster1)
+    assert len(target1.hell_burn_timers) == 100, "燃烧叠加上限不是 100 层"
+    target1.apply_hell_burn(1, source=caster1, max_stacks=999)
+    assert len(target1.hell_burn_timers) == 100, "超过 100 层仍被错误叠加"
+
+    # 地狱火：攻击范围内最多3名敌人获得2层燃烧；命中处生成3个静止火圈
+    state2, caster2, targets2 = duel(
+        97821, 4, [(350, 300), (420, 300), (490, 300), (560, 300)]
+    )
+    caster2.mp = caster2.max_mp
+    caster2.cast_skill(state2)
+    assert abs(caster2.mp) < 1e-6, "地狱火没有消耗充能"
+    assert [len(t.hell_burn_timers) for t in targets2] == [2, 2, 2, 0], \
+        "地狱火没有给最多 3 名敌人施加 2 层燃烧"
+    rings = [e for e in state2["design_effects"] if getattr(e, "effect_type", None) == "hell_ring"]
+    assert len(rings) == 3, "技能命中处没有为 3 个命中目标生成火圈"
+    for ring, target in zip(rings, targets2[:3]):
+        assert abs(ring.pos.x - target.pos.x) < 1e-6 and abs(ring.pos.y - target.pos.y) < 1e-6
+        assert abs(ring.radius - 42.0) < 1e-6, "火圈半径不是 42"
+        assert abs(ring.lifetime - 2.0) < 1e-6, "火圈持续不是 2 秒"
+        assert abs(ring.data.get("tick_interval", 0) - 0.5) < 1e-6
+        assert abs(ring.data.get("hp_percent", 0) - 0.022) < 1e-6, \
+            "攻击 12 时火圈百分比不是 (1+0.1×12)%=2.2%"
+    ring = rings[0]
+    hp_before = [t.hp for t in targets2]
+    ring.update(0.5, state2)
+    assert abs((hp_before[0] - targets2[0].hp) - 22.0) < 1e-6, \
+        "火圈首跳不是目标最大生命值 1000×2.2%=22"
+    assert all(abs(hp_before[i] - targets2[i].hp) < 1e-6 for i in (1, 2, 3)), \
+        "火圈 42 半径外/非中心目标被误伤"
+    ring.update(1.5, state2)
+    assert abs((hp_before[0] - targets2[0].hp) - 88.0) < 1e-6, \
+        "火圈 2 秒 4 跳合计应为 88"
+    assert not ring.alive, "火圈 2 秒后没有结束"
+    print("[hellbringer] 炼狱使者重做 OK（焦土50%法伤+燃烧 / 100层每5秒掉1层 / 2秒静止火圈2.2%）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -4640,5 +4768,6 @@ if __name__ == "__main__":
     check_qi_cultivator_rework()
     check_shadow_dancer_rework()
     check_outlaw_rework()
+    check_hellbringer_rework()
     check_boss_portraits()
     print("ALL PASS")

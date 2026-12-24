@@ -491,6 +491,7 @@ class Character:
         self.equilibrium_mark_timer = 0.0
         self.hell_burn_timers = []
         self.hell_burn_source = None
+        self.hell_burn_decay_timer = 0.0
         self.sleep_timer = 0.0
         self.control_immunity_timer = 0.0
         self.stationary_timer = 0.0
@@ -2119,9 +2120,12 @@ class Character:
         # 163 三相咒士【三相免疫】：免疫灼烧
         if self.is_triad_hexer():
             return
-        stack_cap = HELLBRINGER_BURN_MAX_STACKS if max_stacks is None else int(max_stacks)
+        requested_cap = HELLBRINGER_BURN_MAX_STACKS if max_stacks is None else int(max_stacks)
+        stack_cap = min(HELLBRINGER_BURN_MAX_STACKS, requested_cap)
         if source is not None:
             self.hell_burn_source = source
+        if not self.hell_burn_timers:
+            self.hell_burn_decay_timer = 0.0
         for _ in range(stacks):
             if len(self.hell_burn_timers) < stack_cap:
                 self.hell_burn_timers.append(duration)
@@ -2190,6 +2194,7 @@ class Character:
         self.equilibrium_mark_timer = 0.0
         self.hell_burn_timers.clear()
         self.hell_burn_source = None
+        self.hell_burn_decay_timer = 0.0
         self.design_poison_erosion = 0
         self.poison_stacks = 0
         self.poison_stack_progress = 0.0
@@ -2769,6 +2774,7 @@ class Character:
         """清除燃烧相关状态（火形态免疫时使用）。"""
         self.hell_burn_timers = []
         self.hell_burn_source = None
+        self.hell_burn_decay_timer = 0.0
         self.burn_stacks = 0
         self.burn_tick_timer = 0.0
         self.burn_decay_timer = 0.0
@@ -6120,6 +6126,8 @@ class Character:
         target.poison_stacks = 0
         target.poison_stack_progress = 0.0
         target.hell_burn_timers = []
+        target.hell_burn_source = None
+        target.hell_burn_decay_timer = 0.0
         target.design_cold_stacks = 0
         target.design_cold_timer = 0.0
         dealt = target.take_damage(damage, source=self, damage_type="true_triad_detonate", game_state=gs)
@@ -7308,6 +7316,9 @@ class Character:
                         radius=self.radius,
                         lifetime=HELLBRINGER_TRAIL_DURATION,
                         dps=HELLBRINGER_TRAIL_DAMAGE,
+                        tick_interval=HELLBRINGER_TRAIL_TICK_INTERVAL,
+                        damage_ratio=HELLBRINGER_TRAIL_DAMAGE_RATIO,
+                        attack_snapshot=self.get_current_basic_damage(),
                         color=HELLBRINGER_TRAIL_COLOR,
                     ),
                 )
@@ -10911,24 +10922,48 @@ class Character:
             if self.hell_burn_timers:
                 self.hell_burn_timers = []
                 self.hell_burn_source = None
+                self.hell_burn_decay_timer = 0.0
         elif self.hell_burn_timers:
-            updated = []
-            for timer in self.hell_burn_timers:
-                timer -= dt
-                if timer > 0:
-                    updated.append(timer)
-            self.hell_burn_timers = updated
-            if self.hell_burn_timers:
-                burn_damage = self.max_hp * HELLBRINGER_BURN_DAMAGE_PER_STACK * len(self.hell_burn_timers) * dt
-                self.take_damage(
-                    burn_damage,
-                    source=self.hell_burn_source if self.hell_burn_source is not None else self,
-                    damage_type="true_design_hell_burn",
-                    game_state=game_state,
-                    ignore_shields=True,
+            remaining = max(0.0, dt)
+            while remaining > 1e-9 and self.hell_burn_timers:
+                time_to_decay = max(
+                    0.0, HELLBRINGER_BURN_DECAY_INTERVAL - self.hell_burn_decay_timer
                 )
-            else:
+                if time_to_decay <= 1e-9:
+                    self.hell_burn_timers.pop()
+                    self.hell_burn_decay_timer = 0.0
+                    if not self.hell_burn_timers:
+                        self.hell_burn_source = None
+                    continue
+                step = min(remaining, time_to_decay)
+                burn_damage = (
+                    self.max_hp
+                    * HELLBRINGER_BURN_DAMAGE_PER_STACK
+                    * len(self.hell_burn_timers)
+                    * step
+                )
+                if burn_damage > 0:
+                    self.take_damage(
+                        burn_damage,
+                        source=self.hell_burn_source if self.hell_burn_source is not None else self,
+                        damage_type="true_design_hell_burn",
+                        game_state=game_state,
+                        ignore_shields=True,
+                    )
+                self.hell_burn_decay_timer += step
+                remaining -= step
+                if (
+                    self.hell_burn_decay_timer >= HELLBRINGER_BURN_DECAY_INTERVAL - 1e-9
+                    and self.hell_burn_timers
+                ):
+                    self.hell_burn_timers.pop()
+                    self.hell_burn_decay_timer = 0.0
+                    if not self.hell_burn_timers:
+                        self.hell_burn_source = None
+                        break
+            if not self.hell_burn_timers:
                 self.hell_burn_source = None
+                self.hell_burn_decay_timer = 0.0
         if self.design_poison_erosion > 0:
             self.spell_resistance = max(0.0, self.base_spell_resistance + self.design_poison_erosion * 0.02)
         else:

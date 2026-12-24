@@ -1627,13 +1627,18 @@ GRENADIER_SHELL_TARGET_COLOR = (214, 90, 72)
 HELLBRINGER_TRAIL_DURATION = 2.0
 HELLBRINGER_TRAIL_DAMAGE = 5.0
 HELLBRINGER_TRAIL_COLOR = (255, 118, 118)
+HELLBRINGER_TRAIL_DAMAGE_RATIO = 0.50
+HELLBRINGER_TRAIL_TICK_INTERVAL = 1.0
 HELLBRINGER_BURN_DURATION = 3.0
-HELLBRINGER_BURN_MAX_STACKS = 5
+HELLBRINGER_BURN_MAX_STACKS = 100
 HELLBRINGER_BURN_DAMAGE_PER_STACK = 0.01
 HELLBRINGER_BURN_SKILL_STACKS = 2
+HELLBRINGER_BURN_DECAY_INTERVAL = 5.0
 HELLBRINGER_RING_LIFETIME = 2.0
 HELLBRINGER_RING_TICK = 0.5
 HELLBRINGER_RING_HP_PERCENT = 0.012
+HELLBRINGER_RING_BASE_PERCENT = 0.01
+HELLBRINGER_RING_ATTACK_PERCENT_PER_POINT = 0.001
 HELLBRINGER_RING_RADIUS = 42.0
 HELLBRINGER_RING_COLOR = (236, 92, 52)
 SEA_SAGE_WAVE_LENGTH = 48.0
@@ -4156,7 +4161,7 @@ EFFECT_DATA = {
         "category": "negative",
         "tags": ["持续伤害", "叠层"],
         "sources": ["炼狱使者"],
-        "description": "炼狱使者施加的燃烧会持续叠层，每层每秒造成目标最大生命值1%伤害，持续3秒，最多5层。",
+        "description": "每层每秒造成目标最大生命值1%伤害；每5秒掉1层；最多叠加100层。",
     },
     "curse": {
         "name": "厄运诅咒",
@@ -4351,6 +4356,12 @@ TOKEN_DAMAGE_ROWS = {
         ("圣光庇护", "自身在光柱内时，每秒回复 {ILLUMINATOR_PILLAR_HEAL_MAXHP_RATIO:.0%} 最大生命值"),
         ("噬魂克制", "对噬魂者造成 ×{ILLUMINATOR_PILLAR_SOUL_EATER_MULT:g} 伤害"),
         ("耀眼", "敌人普攻有 {ILLUMINATOR_DAZZLE_CHANCE:.0%} 概率对光启者无效"),
+    ],
+    "hell_charge": [
+        ("焦土", "移动路径留下与自身体型相同的淡红焦土，持续 {HELLBRINGER_TRAIL_DURATION:g} 秒；每秒造成 {HELLBRINGER_TRAIL_DAMAGE_RATIO:.0%} 炼狱使者攻击力法术伤害并施加 1 层燃烧"),
+        ("地狱火", "使攻击范围内最多 3 名敌人获得 {HELLBRINGER_BURN_SKILL_STACKS:g} 层燃烧"),
+        ("燃烧", "每层每秒造成目标最大生命值 {HELLBRINGER_BURN_DAMAGE_PER_STACK:.0%} 伤害；每 {HELLBRINGER_BURN_DECAY_INTERVAL:g} 秒掉 1 层；最多叠加 {HELLBRINGER_BURN_MAX_STACKS:g} 层"),
+        ("焦土火圈", "技能命中处生成半径 {HELLBRINGER_RING_RADIUS:g}、存在 {HELLBRINGER_RING_LIFETIME:g} 秒且不跟随目标的火圈；每 {HELLBRINGER_RING_TICK:g} 秒对圈内敌人造成目标最大生命值（1 + 0.1×炼狱使者攻击力）%的法术伤害"),
     ],
     "broadside": [
         ("侧舷齐射", "召唤 1 艘 {GHOST_SHIP_SUMMON_HP:g} 生命的海盗船；最多同时存在 1 艘，只有自己的船死亡后才能再召唤"),
