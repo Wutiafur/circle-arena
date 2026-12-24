@@ -164,6 +164,40 @@ def check_campaign_smoke():
     subtitle = game.create_ui_font(18)
     body = game.create_ui_font(16)
     button = game.create_ui_font(28, bold=True)
+    # 奖励选择必须等待实际鼠标点击：仅移动鼠标不能自动选中/跳过
+    from unittest.mock import patch as _mock_patch
+
+    class _NoopClock:
+        def tick(self, fps):
+            return 0
+
+    interaction_choices = ["greedy_cup", "greedy_eye", "blood_rite"]
+    interaction_rects, _cw, _ch, _cg, _cl = ui_mod.campaign_relic_layout(interaction_choices)
+    motion_event = pygame.event.Event(
+        pygame.MOUSEMOTION,
+        {"pos": interaction_rects[0].center, "rel": (0, 0), "buttons": (0, 0, 0)},
+    )
+    quit_event = pygame.event.Event(pygame.QUIT)
+    with _mock_patch.object(
+        loops_mod.pygame.event, "get", return_value=[motion_event, quit_event]
+    ):
+        result = loops_mod.campaign_relic_loop(
+            surface, _NoopClock(), title, subtitle, body, button,
+            3, interaction_choices, [], "藏品 · 3 选 1",
+        )
+    assert result is None, "鼠标仅移动到奖励卡片上就自动选择了奖励（未点击鼠标）"
+    click_event = pygame.event.Event(
+        pygame.MOUSEBUTTONDOWN,
+        {"pos": interaction_rects[1].center, "button": 1},
+    )
+    with _mock_patch.object(
+        loops_mod.pygame.event, "get", return_value=[click_event]
+    ):
+        result = loops_mod.campaign_relic_loop(
+            surface, _NoopClock(), title, subtitle, body, button,
+            3, interaction_choices, [], "藏品 · 3 选 1",
+        )
+    assert result == interaction_choices[1], "点击奖励卡片未选中正确选项"
     ui_mod.draw_campaign_mode(surface, title, subtitle, body, button, campaign_mod.load_campaign_progress())
     ui_mod.draw_campaign_select(
         surface, title, subtitle, body, button,

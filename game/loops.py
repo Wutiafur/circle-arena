@@ -1151,10 +1151,10 @@ def campaign_relic_loop(screen, clock, title_font, subtitle_font, body_font, but
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if pygame.Rect(SCREEN_WIDTH // 2 - 170, 526, 340, 46).collidepoint(event.pos):
                     return None
-            rects, _card_w, _card_h, _gap, _left = campaign_relic_layout(choices)
-            for index, entry in enumerate(choices):
-                if rects[index].collidepoint(event.pos):
-                    return entry
+                rects, _card_w, _card_h, _gap, _left = campaign_relic_layout(choices)
+                for index, entry in enumerate(choices):
+                    if rects[index].collidepoint(event.pos):
+                        return entry
         draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label, party_jobs)
         pygame.display.flip()
         clock.tick(FPS)
