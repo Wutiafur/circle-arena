@@ -975,6 +975,28 @@ def draw_campaign_mode(screen, title_font, subtitle_font, body_font, button_font
     screen.blit(back_text, back_text.get_rect(center=back_rect.center))
 
 
+def campaign_relic_layout(choices):
+    """计算藏品/奖励卡片布局：4 选 1 等宽卡片自动收缩，保证全部位于 880 画面内。"""
+    count = max(0, len(choices))
+    card_h = 300
+    if count <= 0:
+        return [], 0, card_h, 0, SCREEN_WIDTH // 2
+    margin = 32
+    gap = 26
+    card_w = 250
+    available = SCREEN_WIDTH - margin * 2
+    if count * card_w + (count - 1) * gap > available:
+        gap = 14 if count >= 4 else 18
+        card_w = max(120, (available - (count - 1) * gap) // count)
+    total = count * card_w + (count - 1) * gap
+    left = (SCREEN_WIDTH - total) // 2
+    rects = [
+        pygame.Rect(left + index * (card_w + gap), 150, card_w, card_h)
+        for index in range(count)
+    ]
+    return rects, card_w, card_h, gap, left
+
+
 def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_font, stage_index, choices, relics, group_label="", party_jobs=None):
     """关卡奖励选择：藏品卡片（增益+减益双栏）、增益卡片（纯正面）、随机英雄卡片。"""
     from game import campaign as campaign_mod
@@ -986,10 +1008,7 @@ def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_fon
         center_y=68, color=(222, 198, 250),
     )
 
-    card_w, card_h = 250, 232
-    gap = 26
-    total = len(choices) * card_w + max(0, len(choices) - 1) * gap
-    left = (SCREEN_WIDTH - total) // 2
+    rects, card_w, card_h, gap, left = campaign_relic_layout(choices)
     for index, entry in enumerate(choices):
         bullet_title = None
         bullet_text = None
@@ -1030,7 +1049,7 @@ def draw_campaign_relic(screen, title_font, subtitle_font, body_font, button_fon
             accent = (255, 214, 120)
             gain = buff_desc
             cost = ""
-        rect = pygame.Rect(left + index * (card_w + gap), 150, card_w, card_h)
+        rect = rects[index]
         draw_panel(screen, rect, MENU_BUTTON, accent_color=(200, 150, 240), radius=16, shadow_offset=(3, 4))
         name_surface = button_font.render(headline, True, accent)
         screen.blit(name_surface, name_surface.get_rect(center=(rect.centerx, rect.top + 46)))

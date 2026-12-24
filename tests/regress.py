@@ -136,6 +136,28 @@ def check_campaign_smoke():
     state = campaign_mod.new_campaign_state(["Knight", "Swordmaster"])
     groups = campaign_mod.roll_reward_groups(state, campaign_mod.CAMPAIGN_MODE_ROGUELIKE, _random.Random(1))
     assert groups, "闯关奖励分组为空"
+    # 肉鸽奖励最多为 4 选 1（3 藏品 + 1 随机强化）；所有卡片必须完整落在 880 画面内
+    for option_count in (2, 3, 4, 5):
+        layout_rects, layout_w, layout_h, layout_gap, layout_left = ui_mod.campaign_relic_layout(
+            list(range(option_count))
+        )
+        assert len(layout_rects) == option_count, "奖励卡片数量与选项不符"
+        for rect in layout_rects:
+            assert rect.left >= 0 and rect.right <= game.SCREEN_WIDTH, \
+                "奖励卡片横向超出画面: %s (cards=%d)" % (rect, option_count)
+            assert rect.top >= 0 and rect.bottom <= 490, \
+                "奖励卡片纵向超出可用区域: %s" % (rect,)
+        for index in range(len(layout_rects) - 1):
+            assert layout_rects[index].right < layout_rects[index + 1].left, \
+                "奖励卡片发生重叠 (cards=%d)" % option_count
+    rogue_four = None
+    for label, options in groups:
+        if "藏品" in label and len(options) == 4:
+            rogue_four = options
+    if rogue_four is not None:
+        four_rects, _w, _h, _g, _l = ui_mod.campaign_relic_layout(rogue_four)
+        assert all(rect.right <= game.SCREEN_WIDTH for rect in four_rects), \
+            "肉鸽 4 选 1 藏品卡片仍超出屏幕"
 
     surface = pygame.Surface((game.SCREEN_WIDTH, game.SCREEN_HEIGHT))
     title = game.create_ui_font(24, bold=True)
