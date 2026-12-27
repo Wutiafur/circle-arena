@@ -5567,6 +5567,12 @@ def fire_design_basic_attack(attacker, target, game_state):
                 dealt = target.take_damage(damage, source=attacker, damage_type=attacker.get_design_damage_type("basic_melee"), game_state=game_state)
             if dealt > 0:
                 apply_design_hit_effects(attacker, target, game_state, True)
+                if role_num == 82:
+                    # 82 猎血者：普攻 25% 概率施加 1 层流血；命中当前血量最低敌人追加 20% 攻击力真伤
+                    if isinstance(target, Character):
+                        if random.random() < BLOODHUNTER_BLEED_CHANCE:
+                            target.apply_bleed(1)
+                        attacker.bloodhunter_apply_scent_true_damage(target, game_state)
                 # 49 狂热者【血肉】：普攻命中带标记目标时消耗 1 层，
                 # 追加法术伤害并回复自身生命
                 if role_num == 49:
@@ -7695,8 +7701,23 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "rend":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
-            target.take_damage(15.0, source=caster, damage_type="design_physical_rend", game_state=game_state)
-            call_target_method(target, "apply_bleed", 1)
+            rend_damage = (
+                caster.get_current_basic_damage() * BLOODHUNTER_REND_ATTACK_RATIO
+            )
+            game_state["beam_events"].append(
+                BeamEvent(caster.pos, target.pos, (220, 62, 72))
+            )
+            target.take_damage(
+                rend_damage, source=caster,
+                damage_type="design_physical_rend", game_state=game_state,
+            )
+            spawn_attack_impact(
+                game_state, target.pos, (220, 62, 72),
+                radius=16, thickness=3, burst_count=10,
+            )
+            if isinstance(target, Character):
+                target.apply_bleed(BLOODHUNTER_REND_BLEED_STACKS)
+                caster.bloodhunter_apply_scent_true_damage(target, game_state)
     elif token == "aurora_wall":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:

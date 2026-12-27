@@ -1660,6 +1660,14 @@ PSIONIC_REDIRECT_HOMING = 12.0
 DESIGN_STATUS_TICK = 1.0
 DESIGN_BLEED_DAMAGE = 5.0
 DESIGN_BLEED_DURATION = 3.0
+DESIGN_BLEED_TICK_INTERVAL = 2.0
+DESIGN_BLEED_HP_PERCENT_PER_STACK = 0.002
+BLOODHUNTER_JOB_NAME = "DesignRole82_bloodhunter"
+BLOODHUNTER_SCENT_MOVE_BONUS = 0.30
+BLOODHUNTER_SCENT_TRUE_RATIO = 0.20
+BLOODHUNTER_BLEED_CHANCE = 0.25
+BLOODHUNTER_REND_ATTACK_RATIO = 2.0
+BLOODHUNTER_REND_BLEED_STACKS = 5
 DESIGN_SLEEP_WAKE_MULTIPLIER = 2.0
 DESIGN_FORTRESS_RADIUS = 80.0
 DESIGN_FORTRESS_REDUCTION = 0.80
@@ -4511,6 +4519,12 @@ TOKEN_DAMAGE_ROWS = {
         ("黑洞坍缩", "150 MP；自身脚下持续8秒；吸附半径280内所有角色"),
         ("黑洞伤害", "对距离自身100内所有角色每0.5秒造成 10 + 100% 攻击力 真实伤害"),
         ("自身减伤", "技能期间所有减伤 +50%（受到伤害 ×0.5）"),
+    ],
+    "rend": [
+        ("血腥嗅觉", "向全场血量最低的敌人移动时移速 +{BLOODHUNTER_SCENT_MOVE_BONUS:.0%}；普攻优先攻击血量最低的敌人"),
+        ("低血追猎", "普攻/技能命中当前血量最低的敌人时，额外造成 {BLOODHUNTER_SCENT_TRUE_RATIO:.0%} 攻击力真实伤害"),
+        ("流血", "普攻有 {BLOODHUNTER_BLEED_CHANCE:.0%} 概率施加 1 层流血；流血每 2 秒失去 1 层，并造成目标最大生命值（流血层数×0.2%）真实伤害"),
+        ("撕裂", "对最近敌人造成 {BLOODHUNTER_REND_ATTACK_RATIO:.0%} 攻击力物理伤害并施加 {BLOODHUNTER_REND_BLEED_STACKS:g} 层流血"),
     ],
     "aurora_wall": [("极光墙伤害", "60")],
     # ---- 第九批（apply_aoe_damage 范围伤害）----

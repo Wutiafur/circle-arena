@@ -4859,6 +4859,152 @@ def check_architect_rework():
     print("[architect] 造物主重做 OK（5秒造物×5 / 移速5 / 50+100双范围攻击 / 150增益 / 矩力4秒晕）")
 
 
+def check_bloodhunter_rework():
+    """猎血者：最低血追击、20%真伤、200%撕裂5层流血与2秒流血结算。"""
+    from game.character import Character
+    from unittest.mock import patch as mock_patch
+    import pygame as pg
+
+    job = "DesignRole82_bloodhunter"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "猎血者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 850.0) < 1e-6, "猎血者生命不是 850"
+    assert abs(data["attack_damage"] - 26.0) < 1e-6, "猎血者攻击不是 26"
+    assert abs(data["attack_interval"] - 1.5) < 1e-6, "猎血者攻速不是 1.5s/次"
+    assert abs(data["move_speed"] - 120.0) < 1e-6, "猎血者移速不是 120"
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("向全场血量最低的敌人移动时，移速增加 30%",
+                   "主动攻击血量最低的敌人", "额外（20%攻击力）真实伤害",
+                   "普攻有 25% 几率给予目标 1 层【流血】",
+                   "对最近的敌人造成（200%攻击力）物理伤害", "施加 5 层【流血】",
+                   "每 2 秒失去 1 层",
+                   "每 2 秒对目标造成（其最大生命值（【流血】层数×0.2%））真实伤害"):
+        assert phrase in description, "猎血者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("移速 +30%", "血量最低的敌人", "20% 攻击力真实伤害",
+                   "25% 概率", "每 2 秒失去 1 层", "流血层数×0.2%",
+                   "200% 攻击力物理伤害", "5 层流血"):
+        assert phrase in rows_text, "猎血者技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_count=1, positions=None):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index in range(target_count):
+            pos = positions[index] if positions else (400, 300)
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 索敌：全场血量最低优先；向低血目标移动时移速 +30%
+    state0, caster0, targets0 = duel(98201, 2, [(620, 300), (340, 300)])
+    low0, near0 = targets0
+    low0.hp = 180.0
+    near0.hp = near0.max_hp
+    assert caster0.get_target(state0) is low0, "普攻没有优先选择全场血量最低的敌人"
+    caster0.update(0.01, state0)
+    assert getattr(caster0, "_bloodhunter_scent_active", False), "追低血敌人时未激活血腥嗅觉"
+    assert abs(caster0.get_speed_modifier() - 1.3) < 1e-6, \
+        "追低血敌人时移速没有 +30%"
+    assert caster0.get_target(state0) is low0, "血量最低目标改变前索敌不应切换"
+    low0.pos = pg.Vector2(330, 300)
+    caster0.update(0.01, state0)
+    assert not getattr(caster0, "_bloodhunter_scent_active", False), \
+        "已到低血目标近战范围仍保留追击移速加成"
+    assert abs(caster0.get_speed_modifier() - 1.0) < 1e-6
+
+    # 普攻：25%概率 1 层流血；对当前血量最低目标追加 20% 攻击力真伤
+    state1, caster1, targets1 = duel(98211, 2, [(400, 300), (760, 300)])
+    low1, other1 = targets1
+    low1.max_hp = 1000.0
+    low1.hp = 700.0
+    other1.max_hp = 1000.0
+    other1.hp = 1000.0
+    hp_before = low1.hp
+    with mock_patch("game.engine.random.random", return_value=0.0):
+        caster1.fire_basic_attack(low1, state1)
+    assert abs((hp_before - low1.hp) - (26.0 + 26.0 * 0.20)) < 1e-6, \
+        "普攻对最低血目标不是 26 物伤 + 20% 攻击力真伤"
+    assert low1.bleed_stacks == 1, "普攻未按 25% 概率施加 1 层流血"
+    hp_before = other1.hp
+    with mock_patch("game.engine.random.random", return_value=0.99):
+        caster1.fire_basic_attack(other1, state1)
+    assert abs((hp_before - other1.hp) - 26.0) < 1e-6, \
+        "普攻非最低血目标不应附加 20% 真伤"
+    assert other1.bleed_stacks == 0, "0.99 随机时不应施加流血"
+
+    # 流血：每2秒失去1层，并按当前层数造成最大生命值×层数×0.2%真伤
+    state2, caster2, targets2 = duel(98221, 1)
+    target2 = targets2[0]
+    target2.max_hp = 1000.0
+    target2.hp = 1000.0
+    target2.physical_resistance = 0.5
+    target2.spell_resistance = 0.5
+    target2.apply_bleed(5)
+    assert target2.bleed_stacks == 5
+    target2.process_effects(1.9, state2)
+    assert abs(target2.hp - 1000.0) < 1e-6 and target2.bleed_stacks == 5, \
+        "流血未到 2 秒就结算或掉层"
+    target2.process_effects(0.1, state2)
+    assert abs((1000.0 - target2.hp) - 10.0) < 1e-6, \
+        "5层流血2秒伤害应为 1000×5×0.2%=10（真实伤害）"
+    assert target2.bleed_stacks == 4, "每2秒应失去1层流血"
+    target2.process_effects(2.0, state2)
+    assert abs((1000.0 - target2.hp) - 18.0) < 1e-6, \
+        "4层流血下一跳应为 1000×4×0.2%=8"
+    assert target2.bleed_stacks == 3
+    for _ in range(3):
+        target2.process_effects(2.0, state2)
+    assert target2.bleed_stacks == 0, "流血应在每2秒持续掉层直至清空"
+    hp_after_bleed = target2.hp
+    target2.process_effects(4.0, state2)
+    assert abs(target2.hp - hp_after_bleed) < 1e-6, "流血清空后仍持续造成伤害"
+
+    # 主动撕裂：最近敌人 200%物伤 + 5层流血 + 若其为最低血目标追加20%真伤
+    state3, caster3, targets3 = duel(98231, 2, [(340, 300), (760, 300)])
+    near3, far3 = targets3
+    near3.max_hp = 1000.0
+    near3.hp = 500.0
+    far3.max_hp = 1000.0
+    far3.hp = 1000.0
+    caster3.mp = caster3.max_mp
+    hp_before = near3.hp
+    caster3.cast_skill(state3)
+    assert abs((hp_before - near3.hp) - (26.0 * 2.0 + 26.0 * 0.20)) < 1e-6, \
+        "撕裂命中最低血目标伤害不是 200%攻击 + 20%真伤"
+    assert near3.bleed_stacks == 5, "撕裂没有施加 5 层流血"
+    assert far3.bleed_stacks == 0, "撕裂不应命中远处目标"
+    assert abs(caster3.mp) < 1e-6
+
+    state4, caster4, targets4 = duel(98241, 2, [(340, 300), (760, 300)])
+    near4, low4 = targets4
+    near4.max_hp = 1000.0
+    near4.hp = 800.0
+    low4.max_hp = 1000.0
+    low4.hp = 200.0
+    caster4.mp = caster4.max_mp
+    hp_before = near4.hp
+    caster4.cast_skill(state4)
+    assert abs((hp_before - near4.hp) - 52.0) < 1e-6, \
+        "撕裂命中最近但非最低血目标不应附加 20% 真伤"
+    print("[bloodhunter] 猎血者重做 OK（最低血追击+30% / 25%流血 / 200%撕裂 / 2秒0.2%×层流血）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -4942,5 +5088,6 @@ if __name__ == "__main__":
     check_outlaw_rework()
     check_hellbringer_rework()
     check_architect_rework()
+    check_bloodhunter_rework()
     check_boss_portraits()
     print("ALL PASS")

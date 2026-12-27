@@ -486,6 +486,7 @@ class Character:
         self.blind_timer = 0.0
         self.bleed_stacks = 0
         self.bleed_decay_timers = []
+        self.bleed_tick_timer = 0.0
         self.cold_stacks = 0
         self.cold_decay_timer = 0.0
         self.equilibrium_mark_timer = 0.0
@@ -567,6 +568,7 @@ class Character:
         self.design_has_revived = False
         self.design_low_hp_triggered = False
         self.design_hive_damage_accum = 0.0
+        self._bloodhunter_scent_active = False
         # 遮断阵营（边狱巴士震颤式）：强度/层数/遮断条
         self.design_interrupt_potency = 0.0
         self.design_interrupt_count = 0.0
@@ -2144,6 +2146,8 @@ class Character:
 
     def apply_bleed(self, stacks=1, duration=DESIGN_BLEED_DURATION):
         stacks = max(1, int(stacks))
+        if self.bleed_stacks <= 0:
+            self.bleed_tick_timer = 0.0
         self.bleed_stacks += stacks
         for _ in range(stacks):
             self.bleed_decay_timers.append(duration)
@@ -2174,6 +2178,31 @@ class Character:
     def apply_cold(self, stacks=1):
         self.cold_stacks = min(40, self.cold_stacks + max(1, int(stacks)))
         self.cold_decay_timer = 10.0
+
+    def bloodhunter_lowest_enemy(self, game_state):
+        if game_state is None:
+            return None
+        return select_lowest_hp_enemy(self, game_state.get("characters", []))
+
+    def bloodhunter_target_is_lowest(self, target, game_state):
+        if self.job_name != BLOODHUNTER_JOB_NAME or target is None:
+            return False
+        if not getattr(target, "alive", False):
+            return False
+        lowest = self.bloodhunter_lowest_enemy(game_state)
+        return lowest is target
+
+    def bloodhunter_apply_scent_true_damage(self, target, game_state):
+        """82 猎血者：对当前全场血量最低敌人的技能/普攻追加 20% 攻击力真伤。"""
+        if not self.bloodhunter_target_is_lowest(target, game_state):
+            return 0.0
+        scent_damage = self.get_current_basic_damage() * BLOODHUNTER_SCENT_TRUE_RATIO
+        return target.take_damage(
+            scent_damage,
+            source=self,
+            damage_type="true_design_bloodhunter_scent",
+            game_state=game_state,
+        )
 
     def apply_equilibrium_mark(self, duration=EQUILIBRIUM_MARK_DURATION):
         self.equilibrium_mark_timer = max(self.equilibrium_mark_timer, duration)
@@ -2227,6 +2256,7 @@ class Character:
         self.sleep_timer = 0.0
         self.bleed_stacks = 0
         self.bleed_decay_timers.clear()
+        self.bleed_tick_timer = 0.0
         self.cold_stacks = 0
         self.cold_decay_timer = 0.0
         self.equilibrium_mark_timer = 0.0
@@ -9219,6 +9249,8 @@ class Character:
             modifier *= 1.0 - GHOST_DREAD_SLOW_PER_STACK * min(GHOST_DREAD_MAX, self.design_dread)
         if self.design_spell_haste_timer > 0:
             modifier *= 1.0 + FLAME_DANCER_HASTE_BONUS
+        if self.job_name == BLOODHUNTER_JOB_NAME and getattr(self, "_bloodhunter_scent_active", False):
+            modifier *= 1.0 + BLOODHUNTER_SCENT_MOVE_BONUS
         speed_bonus = self.design_bonus_speed
         if self.is_sentinel():
             speed_bonus = max(0.0, speed_bonus)
@@ -9324,6 +9356,10 @@ class Character:
             ]
             if unchained:
                 return min(unchained, key=lambda target: (target.pos - self.pos).length_squared())
+        if self.job_name == BLOODHUNTER_JOB_NAME:
+            lowest = self.bloodhunter_lowest_enemy(game_state)
+            if lowest is not None:
+                return lowest
         nearest = None
         nearest_score = float("inf")
         for target in get_targetables(game_state):
@@ -11014,14 +11050,60 @@ class Character:
         else:
             self.spell_resistance = self.base_spell_resistance
         if self.bleed_stacks > 0:
-            self.take_damage(self.bleed_stacks * DESIGN_BLEED_DAMAGE * dt, source=self, damage_type="true_design_bleed", game_state=game_state)
-            updated = []
-            for timer in self.bleed_decay_timers:
-                timer -= dt
-                if timer > 0:
-                    updated.append(timer)
-            self.bleed_decay_timers = updated
-            self.bleed_stacks = len(updated)
+            remaining = max(0.0, dt)
+            while remaining > 1e-9 and self.bleed_stacks > 0:
+                time_to_tick = max(
+                    0.0, DESIGN_BLEED_TICK_INTERVAL - self.bleed_tick_timer
+                )
+                if time_to_tick <= 1e-9:
+                    bleed_damage = (
+                        self.max_hp
+                        * DESIGN_BLEED_HP_PERCENT_PER_STACK
+                        * self.bleed_stacks
+                    )
+                    if bleed_damage > 0:
+                        self.take_damage(
+                            bleed_damage,
+                            source=self,
+                            damage_type="true_design_bleed",
+                            game_state=game_state,
+                        )
+                    self.bleed_stacks = max(0, self.bleed_stacks - 1)
+                    if self.bleed_decay_timers:
+                        self.bleed_decay_timers.pop()
+                    self.bleed_tick_timer = 0.0
+                    if not getattr(self, "alive", True):
+                        break
+                    continue
+                step = min(remaining, time_to_tick)
+                self.bleed_tick_timer += step
+                remaining -= step
+                if (
+                    self.bleed_tick_timer >= DESIGN_BLEED_TICK_INTERVAL - 1e-9
+                    and self.bleed_stacks > 0
+                ):
+                    bleed_damage = (
+                        self.max_hp
+                        * DESIGN_BLEED_HP_PERCENT_PER_STACK
+                        * self.bleed_stacks
+                    )
+                    if bleed_damage > 0:
+                        self.take_damage(
+                            bleed_damage,
+                            source=self,
+                            damage_type="true_design_bleed",
+                            game_state=game_state,
+                        )
+                    self.bleed_stacks = max(0, self.bleed_stacks - 1)
+                    if self.bleed_decay_timers:
+                        self.bleed_decay_timers.pop()
+                    self.bleed_tick_timer = 0.0
+                    if not getattr(self, "alive", True):
+                        break
+            if self.bleed_stacks <= 0:
+                self.bleed_stacks = 0
+                self.bleed_tick_timer = 0.0
+                self.bleed_decay_timers = []
         if self.cold_stacks > 0:
             self.cold_decay_timer -= dt
             if self.cold_decay_timer <= 0:
@@ -11578,6 +11660,14 @@ class Character:
         desired = pygame.Vector2(self.wander_dir)
         current_range = self.get_current_attack_range()
         current_attack_type = self.get_current_basic_attack_type()
+        if self.job_name == BLOODHUNTER_JOB_NAME:
+            lowest = self.bloodhunter_lowest_enemy(game_state)
+            self._bloodhunter_scent_active = bool(
+                target is not None
+                and lowest is target
+                and (target.pos - self.pos).length() > current_range
+                and weapon_orb_target is None
+            )
         hold_position = False
         apply_chase_noise = False
         orb_distance = None
