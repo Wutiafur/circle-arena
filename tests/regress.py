@@ -5005,6 +5005,123 @@ def check_bloodhunter_rework():
     print("[bloodhunter] 猎血者重做 OK（最低血追击+30% / 25%流血 / 200%撕裂 / 2秒0.2%×层流血）")
 
 
+def check_aurora_rework():
+    """极光使者：法伤减30%、60×80极光墙、150%首击与0.8秒最大生命灼烧。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole83_aurora"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "极光使者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 700.0) < 1e-6, "极光使者生命不是 700"
+    assert abs(data["attack_damage"] - 24.0) < 1e-6, "极光使者攻击不是 24"
+    assert abs(data["attack_interval"] - 0.85) < 1e-6, "极光使者攻速不是 0.85s/次"
+    assert abs(data["move_speed"] - 110.0) < 1e-6, "极光使者移速不是 110"
+    assert abs(game.AURORA_WALL_WIDTH - 60.0) < 1e-6
+    assert abs(game.AURORA_WALL_LENGTH - 80.0) < 1e-6
+    assert abs(game.AURORA_WALL_LIFETIME - 3.5) < 1e-6
+    assert abs(game.AURORA_WALL_SPEED - 160.0) < 1e-6
+    assert abs(game.AURORA_BURN_TICK - 0.8) < 1e-6
+    assert abs(game.AURORA_BURN_HP_PERCENT - 0.004) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("受到法术伤害减少 30%", "宽 60、长 80 的极光墙",
+                   "存在 3.5 秒，移速 160", "（150%攻击力）法术伤害",
+                   "致盲乱走 2 秒", "每 0.8 秒受（目标最大生命值0.4%）法术伤害",
+                   "最多 3 跳"):
+        assert phrase in description, "极光使者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("法术伤害减少 30%", "宽 60、长 80", "3.5 秒", "移速 160",
+                   "150% 攻击力法术伤害", "致盲 2 秒", "每 0.8 秒",
+                   "最大生命值 0.4%", "最多 3 跳"):
+        assert phrase in rows_text, "极光使者技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_count=1, positions=None):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index in range(target_count):
+            pos = positions[index] if positions else (400, 300)
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = 1000.0
+            target.hp = 1000.0
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 被动：仅法术伤害减少30%；物理伤害不受影响；真实伤害不受减免
+    state0, caster0, targets0 = duel(98301, 1)
+    aurora0 = Character(job, 98300, (600, 300), owner_id=1)
+    aurora0.spawn_fx_timer = 0.0
+    aurora0.physical_resistance = 1.0
+    aurora0.spell_resistance = 1.0
+    state0["characters"].append(aurora0)
+    hp_before = aurora0.hp
+    aurora0.take_damage(100.0, source=targets0[0], damage_type="design_spell_probe", game_state=state0)
+    assert abs((hp_before - aurora0.hp) - 70.0) < 1e-6, "极光使者受到法术伤害没有减少30%"
+    hp_before = aurora0.hp
+    aurora0.take_damage(100.0, source=targets0[0], damage_type="design_physical_projectile", game_state=state0)
+    assert abs((hp_before - aurora0.hp) - 100.0) < 1e-6, "极光使者不应减免物理伤害"
+    hp_before = aurora0.hp
+    aurora0.take_damage(100.0, source=targets0[0], damage_type="true_spell_probe", game_state=state0)
+    assert abs((hp_before - aurora0.hp) - 100.0) < 1e-6, "极光使者不应减免真实伤害"
+
+    # 主动：向最近敌人释放宽60长80墙，持续3.5秒，移速160
+    state1, caster1, targets1 = duel(98311, 2, [(400, 300), (400, 350)])
+    target1, side1 = targets1
+    caster1.mp = caster1.max_mp
+    caster1.cast_skill(state1)
+    walls = [e for e in state1["design_effects"] if getattr(e, "effect_type", None) == "aurora"]
+    assert len(walls) == 1, "炫彩极光没有生成极光墙"
+    wall = walls[0]
+    assert abs(wall.lifetime - 3.5) < 1e-6, "极光墙持续不是3.5秒"
+    assert abs(wall.data.get("width", 0) - 60.0) < 1e-6, "极光墙宽度不是60"
+    assert abs(wall.data.get("length", 0) - 80.0) < 1e-6, "极光墙长度不是80"
+    assert abs(wall.velocity.length() - 160.0) < 1e-6, "极光墙移速不是160"
+    assert abs(caster1.mp) < 1e-6
+    hp_before = target1.hp
+    hp_side_before = side1.hp
+    wall.update(0.5, state1)
+    assert abs((hp_before - target1.hp) - 36.0) < 1e-6, \
+        "首击伤害不是 150%×24=36 法术伤害"
+    assert abs(side1.hp - hp_side_before) < 1e-6, \
+        "极光墙宽度外（垂直50>30+半径14）的敌人被误伤"
+    assert abs(target1.blind_timer - 2.0) < 1e-6, "首击没有致盲2秒"
+    assert target1.design_aurora_burn == 3, "首击后没有进入最多3跳的极光灼烧"
+    # 灼烧每0.8秒造成最大生命值0.4%法术伤害，最多3跳；不再重挂致盲
+    target1.blind_timer = 0.0
+    target1.process_effects(0.79, state1)
+    assert abs((hp_before - target1.hp) - 36.0) < 1e-6, "灼烧未到0.8秒就触发"
+    target1.process_effects(0.01, state1)
+    assert abs((hp_before - target1.hp) - (36.0 + 4.0)) < 1e-6, \
+        "极光灼烧第一跳不是目标最大生命值1000×0.4%=4"
+    assert target1.design_aurora_burn == 2
+    assert target1.blind_timer == 0.0, "灼烧不应重新施加致盲"
+    target1.process_effects(0.8, state1)
+    assert abs((hp_before - target1.hp) - (36.0 + 8.0)) < 1e-6
+    target1.process_effects(0.8, state1)
+    assert abs((hp_before - target1.hp) - (36.0 + 12.0)) < 1e-6, \
+        "极光灼烧3跳合计不是12"
+    assert target1.design_aurora_burn == 0, "极光灼烧超过3跳"
+    target1.process_effects(0.8, state1)
+    assert abs((hp_before - target1.hp) - (36.0 + 12.0)) < 1e-6, "极光灼烧结束后仍造成伤害"
+    wall.update(3.1, state1)
+    assert not wall.alive, "极光墙存在超过3.5秒仍未消失"
+    print("[aurora] 极光使者重做 OK（法术减伤30% / 60×80墙3.5秒160速 / 150%首击 / 0.8秒0.4%×3灼烧）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -5089,5 +5206,6 @@ if __name__ == "__main__":
     check_hellbringer_rework()
     check_architect_rework()
     check_bloodhunter_rework()
+    check_aurora_rework()
     check_boss_portraits()
     print("ALL PASS")

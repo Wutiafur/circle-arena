@@ -2791,7 +2791,26 @@ class DesignEffect:
             self.affect_targets(game_state, lambda target: True, ring_hit)
         elif self.effect_type == "aurora":
             self.pos += self.velocity * dt
-            in_radius = lambda target: (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0)
+            direction = self.data.get("direction")
+            if direction is None:
+                direction = pygame.Vector2(self.velocity)
+            else:
+                direction = pygame.Vector2(direction)
+            if direction.length_squared() > 0:
+                direction = direction.normalize()
+            else:
+                direction = pygame.Vector2(1.0, 0.0)
+            side_axis = pygame.Vector2(-direction.y, direction.x)
+            half_width = float(self.data.get("width", AURORA_WALL_WIDTH)) * 0.5
+            half_length = float(self.data.get("length", AURORA_WALL_LENGTH)) * 0.5
+
+            def in_aurora_wall(target):
+                delta = target.pos - self.pos
+                target_radius = getattr(target, "radius", 0)
+                return (
+                    abs(delta.dot(direction)) <= half_length + target_radius
+                    and abs(delta.dot(side_axis)) <= half_width + target_radius
+                )
 
             def first_hit(target):
                 target_id = id(target)
@@ -2806,7 +2825,7 @@ class DesignEffect:
                     target.design_aurora_burn_timer = 0.0
                     target.design_aurora_burn_source = self.owner
 
-            self.affect_targets(game_state, in_radius, first_hit)
+            self.affect_targets(game_state, in_aurora_wall, first_hit)
             if not point_inside_arena(self.pos, self.radius + 4):
                 self.alive = False
         elif self.effect_type == "water_fish":
@@ -3708,7 +3727,35 @@ class DesignEffect:
             if self.timer >= self.data.get("delay", 0.0):
                 pygame.draw.circle(overlay, (232, 238, 244, 140), (round(self.pos.x), round(self.pos.y)), round(self.radius), 3)
         elif self.effect_type == "aurora":
-            pygame.draw.circle(overlay, (136, 222, 212, 140), (round(self.pos.x), round(self.pos.y)), round(self.radius))
+            center = pygame.Vector2(round(self.pos.x), round(self.pos.y))
+            direction = self.data.get("direction")
+            if direction is None:
+                direction = pygame.Vector2(self.velocity)
+            else:
+                direction = pygame.Vector2(direction)
+            if direction.length_squared() > 0:
+                direction = direction.normalize()
+            else:
+                direction = pygame.Vector2(1.0, 0.0)
+            side_axis = pygame.Vector2(-direction.y, direction.x)
+            half_w = float(self.data.get("width", AURORA_WALL_WIDTH)) * 0.5
+            half_l = float(self.data.get("length", AURORA_WALL_LENGTH)) * 0.5
+
+            def wall_corners(w_scale=1.0, l_scale=1.0):
+                return [
+                    center - direction * (half_l * l_scale) - side_axis * (half_w * w_scale),
+                    center - direction * (half_l * l_scale) + side_axis * (half_w * w_scale),
+                    center + direction * (half_l * l_scale) + side_axis * (half_w * w_scale),
+                    center + direction * (half_l * l_scale) - side_axis * (half_w * w_scale),
+                ]
+
+            pygame.draw.polygon(overlay, (70, 112, 176, 46), wall_corners(1.16, 1.10))
+            pygame.draw.polygon(overlay, (94, 186, 200, 88), wall_corners())
+            pygame.draw.polygon(overlay, (150, 236, 224, 176), wall_corners(0.58, 0.92))
+            pygame.draw.polygon(overlay, (238, 248, 255, 200), wall_corners(0.22, 0.86))
+            pygame.draw.lines(
+                overlay, (172, 242, 232, 238), True, wall_corners(), 2,
+            )
         elif self.effect_type == "water_fish":
             fish_center = (round(self.pos.x), round(self.pos.y))
             pygame.draw.circle(overlay, (*SEA_SAGE_FISH_COLOR, 220), fish_center, max(4, round(self.radius)))
@@ -7727,7 +7774,23 @@ def cast_design_skill(caster, game_state, token=None):
         if direction.length_squared() == 0:
             direction = random_unit_vector()
         direction = direction.normalize()
-        add_design_effect(game_state, DesignEffect("aurora", caster, caster.pos + direction * 24, radius=40.0, lifetime=3.5, damage=60.0, blind=2.0, velocity=direction * 180.0))
+        wall_damage = caster.get_current_basic_damage() * AURORA_WALL_DAMAGE_RATIO
+        add_design_effect(
+            game_state,
+            DesignEffect(
+                "aurora",
+                caster,
+                caster.pos + direction * 24,
+                radius=max(AURORA_WALL_WIDTH, AURORA_WALL_LENGTH) * 0.5,
+                lifetime=AURORA_WALL_LIFETIME,
+                damage=wall_damage,
+                blind=AURORA_WALL_BLIND,
+                width=AURORA_WALL_WIDTH,
+                length=AURORA_WALL_LENGTH,
+                direction=direction,
+                velocity=direction * AURORA_WALL_SPEED,
+            ),
+        )
     elif token == "swarm_storm":
         for summon in game_state["design_summons"]:
             if summon.alive and summon.owner_id == caster.owner_id and summon.summon_type == "larva":

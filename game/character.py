@@ -8418,9 +8418,12 @@ class Character:
                 damage *= 1.0 - DRAGON_AWE_RESIST_PER_STACK * self.design_dragon_awe
         if self.is_windstorm_fox() and self.windstorm_qi_stacks >= WINDSTORM_FOX_QI_MAX and not is_true_damage:
             damage *= 1.0 - WINDSTORM_FOX_FULL_QI_DAMAGE_REDUCTION
-        if self.job_name == "DesignRole83_aurora" and not is_true_damage:
-            if not any(tok in str(damage_type) for tok in ("melee", "swing", "slash", "claw", "punch", "dash", "bash")):
-                damage *= DESIGN_AURORA_RESIST
+        if (
+            self.job_name == "DesignRole83_aurora"
+            and damage_kind == DAMAGE_KIND_SPELL
+            and not is_true_damage
+        ):
+            damage *= DESIGN_AURORA_RESIST
         if source_character is not None and source_character.is_susanoo() and "susanoo" in str(damage_type) and not is_true_damage:
             if self.design_susanoo_prowl > 0:
                 damage *= 1.0 + SUSANOO_PROWL_BONUS_PER_STACK * min(SUSANOO_PROWL_MAX, self.design_susanoo_prowl)
@@ -10967,8 +10970,12 @@ class Character:
                 self.design_aurora_burn_timer -= AURORA_BURN_TICK
                 self.design_aurora_burn -= 1
                 if self.alive:
-                    self.take_damage(AURORA_BURN_DAMAGE, source=self.design_aurora_burn_source, damage_type="design_spell_aurora_tick", game_state=game_state)
-                    self.apply_blind(AURORA_BURN_DURATION)
+                    self.take_damage(
+                        self.max_hp * AURORA_BURN_HP_PERCENT,
+                        source=self.design_aurora_burn_source,
+                        damage_type="design_spell_aurora_tick",
+                        game_state=game_state,
+                    )
         if self.assassin_haste_timer > 0:
             self.assassin_haste_timer = max(0.0, self.assassin_haste_timer - dt)
         if self.design_ranger_speed_timer > 0:
