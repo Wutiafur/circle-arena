@@ -246,7 +246,7 @@ ROLE_CONFIG_OVERRIDES = {
     78: {"skill_token": "hell_charge", "basic_damage_kind": "spell", "attack_status": ("hell_burn", 0.2), "mp_mode": "damage_taken_scaled", "mp_rate": 1.2},
    79: {"skill_token": "bullet_storm", "mp_mode": "attack_count", "mp_rate": 10.0},
     80: {"skill_token": "time_stop", "mp_mode": "damage_dealt_scaled", "mp_rate": 2.0},
-    81: {"skill_token": "matrix_collapse", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 10.0, "radius_scale": 1.08},
+   81: {"skill_token": "matrix_collapse", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 10.0, "radius_scale": 1.08, "attack_range": 100.0},
     82: {"skill_token": "rend", "mp_mode": "passive", "mp_rate": 20.0},
     83: {"skill_token": "aurora_wall", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 12.0},
     84: {"skill_token": "swarm_storm", "basic_damage_kind": "spell", "mp_mode": "damage_taken_scaled", "mp_rate": 1.5},

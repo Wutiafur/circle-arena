@@ -874,6 +874,8 @@ class Character:
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
         self.design_construct_timer = DESIGN_CONSTRUCT_INTERVAL
+        self._architect_game_state = None
+        self._architect_constructs = []
         self.design_recently_hit = 0.0
         self.design_collect_fervor = 0
         self.design_charge_random_timer = self.config.get("mp_interval", 3.0)
@@ -1432,8 +1434,44 @@ class Character:
             _speed *= 1.0 + VAMPIRE_ULT_MOVE_BONUS
         return _speed
 
+    def refresh_architect_constructs(self, game_state=None):
+        """81 造物主：同步自己的造物列表（以 game_state 为准）。"""
+        if self.job_name != ARCHITECT_JOB_NAME:
+            return []
+        if game_state is not None:
+            self._architect_game_state = game_state
+        state = game_state if game_state is not None else self._architect_game_state
+        if state is not None:
+            self._architect_constructs = [
+                effect for effect in state.get("design_effects", [])
+                if getattr(effect, "alive", False)
+                and getattr(effect, "effect_type", None) == "construct"
+                and getattr(effect, "owner", None) is self
+            ]
+        else:
+            self._architect_constructs = [
+                effect for effect in self._architect_constructs
+                if getattr(effect, "alive", False) and getattr(effect, "owner", None) is self
+            ]
+        return self._architect_constructs
+
+    def get_architect_buff_count(self, game_state=None):
+        """81 造物主：150 距离内造物数量（每个 +20% 攻击、+15% 减伤）。"""
+        if self.job_name != ARCHITECT_JOB_NAME:
+            return 0
+        constructs = self.refresh_architect_constructs(game_state)
+        return min(
+            DESIGN_CONSTRUCT_MAX_COUNT,
+            sum(
+                1 for effect in constructs
+                if (effect.pos - self.pos).length() <= DESIGN_CONSTRUCT_BUFF_RADIUS
+            ),
+        )
+
     def get_current_basic_damage(self):
         _base = self._get_current_basic_damage_impl()
+        if self.job_name == ARCHITECT_JOB_NAME:
+            _base *= 1.0 + self.get_architect_buff_count() * DESIGN_CONSTRUCT_ATTACK_BONUS_PER
         if self.is_campaign_boss():
             return _base * self.boss_rage_factor()
         if self.job_name == WEAVER_JOB_NAME and self.design_weaver_satin_stacks > 0:
@@ -7921,6 +7959,13 @@ class Character:
         elif hasattr(source, "owner") and isinstance(source.owner, Character):
             src_char = source.owner
         if not is_true_damage:
+            if self.job_name == ARCHITECT_JOB_NAME and damage > 0:
+                construct_buff = self.get_architect_buff_count(game_state)
+                if construct_buff > 0:
+                    damage *= max(
+                        0.0,
+                        1.0 - DESIGN_CONSTRUCT_DAMAGE_REDUCTION_PER * construct_buff,
+                    )
             if self.design_banner_zone_timer > 0:
                 damage *= 1.0 - BANNER_REDUCTION
             if self.design_protect_timer > 0:
@@ -10984,11 +11029,26 @@ class Character:
                 self.cold_decay_timer = 10.0 if self.cold_stacks > 0 else 0.0
         if self.job_name == "DesignRole76_qi_cultivator" and self.design_recently_hit >= 3.0:
             self.heal(QI_SWORD_REGEN_PER_SEC * dt)
-        if self.job_name == "DesignRole81_architect":
+        if self.job_name == ARCHITECT_JOB_NAME:
+            self.refresh_architect_constructs(game_state)
             self.design_construct_timer -= dt
-            if self.design_construct_timer <= 0:
+            while self.design_construct_timer <= 1e-9:
                 self.design_construct_timer += DESIGN_CONSTRUCT_INTERVAL
-                add_design_effect(game_state, DesignEffect("construct", self, random_spawn_point(ARENA_RECT, 20.0), radius=DESIGN_CONSTRUCT_RADIUS, lifetime=999.0))
+                if len(self._architect_constructs) >= DESIGN_CONSTRUCT_MAX_COUNT:
+                    break
+                add_design_effect(
+                    game_state,
+                    DesignEffect(
+                        "construct",
+                        self,
+                        random_spawn_point(ARENA_RECT, 20.0),
+                        radius=DESIGN_CONSTRUCT_RADIUS,
+                        lifetime=999.0,
+                        attack_cooldown=DESIGN_CONSTRUCT_ATTACK_INTERVAL,
+                    ),
+                )
+                self.refresh_architect_constructs(game_state)
+            self.refresh_architect_constructs(game_state)
         if self.job_name == "Sniper":
             if (self.pos - self.position_lock).length() <= 4.0:
                 self.sniper_stationary_timer = min(SNIPER_STATIONARY_READY_TIME, self.sniper_stationary_timer + dt)

@@ -2676,7 +2676,58 @@ class DesignEffect:
                     ring_burn,
                 )
         elif self.effect_type == "construct":
-            pass
+            owner = self.owner
+            if owner is not None and getattr(owner, "alive", False):
+                owner._architect_game_state = game_state
+                offset = owner.pos - self.pos
+                distance = offset.length()
+                if distance > 1e-6:
+                    step = min(DESIGN_CONSTRUCT_MOVE_SPEED * dt, distance)
+                    self.pos += offset.normalize() * step
+                attack_cooldown = max(
+                    0.0,
+                    float(self.data.get("attack_cooldown", DESIGN_CONSTRUCT_ATTACK_INTERVAL)) - dt,
+                )
+                if hasattr(owner, "refresh_architect_constructs"):
+                    owner.refresh_architect_constructs(game_state)
+                if attack_cooldown <= 1e-9:
+                    candidates = []
+                    for target in get_targetables(game_state):
+                        if not getattr(target, "alive", False) or target.owner_id == self.owner_id:
+                            continue
+                        if (target.pos - self.pos).length() > DESIGN_CONSTRUCT_ATTACK_RANGE:
+                            continue
+                        if (target.pos - owner.pos).length() > owner.get_current_attack_range():
+                            continue
+                        candidates.append(target)
+                    if candidates:
+                        target = min(
+                            candidates,
+                            key=lambda unit: (unit.pos - self.pos).length_squared(),
+                        )
+                        construct_damage = (
+                            owner.get_current_basic_damage()
+                            * DESIGN_CONSTRUCT_ATTACK_RATIO
+                        )
+                        target.take_damage(
+                            construct_damage,
+                            source=owner,
+                            damage_type="true_design_construct_attack",
+                            game_state=game_state,
+                        )
+                        attack_cooldown = DESIGN_CONSTRUCT_ATTACK_INTERVAL
+                        game_state["beam_events"].append(
+                            BeamEvent(self.pos, target.pos, (246, 246, 250))
+                        )
+                        spawn_attack_impact(
+                            game_state, target.pos, (246, 246, 250),
+                            radius=12, thickness=2, burst_count=6,
+                        )
+                    else:
+                        attack_cooldown = 0.0
+                self.data["attack_cooldown"] = attack_cooldown
+                if hasattr(owner, "refresh_architect_constructs"):
+                    owner.refresh_architect_constructs(game_state)
         elif self.effect_type == "arcane_field":
             if self.owner is None or not getattr(self.owner, "alive", False):
                 self.alive = False
@@ -3628,7 +3679,22 @@ class DesignEffect:
             pygame.draw.circle(overlay, (92, 88, 104, 82), (round(self.pos.x), round(self.pos.y)), round(self.radius))
             pygame.draw.circle(overlay, (176, 168, 184, 180), (round(self.pos.x), round(self.pos.y)), round(self.radius), 2)
         elif self.effect_type == "construct":
-            draw_shape_icon(overlay, "triangle", (245, 245, 245), (round(self.pos.x), round(self.pos.y)), max(6, int(self.radius)))
+            cx, cy = round(self.pos.x), round(self.pos.y)
+            long_r = max(8, int(self.radius))
+            pygame.draw.circle(
+                overlay, (236, 240, 252, 36), (cx, cy), round(long_r * 1.35)
+            )
+            long_triangle = [
+                (cx, cy - round(long_r * 1.65)),
+                (cx - round(long_r * 0.66), cy + round(long_r * 1.15)),
+                (cx + round(long_r * 0.66), cy + round(long_r * 1.15)),
+            ]
+            pygame.draw.polygon(overlay, (247, 248, 252, 238), long_triangle)
+            pygame.draw.lines(overlay, (188, 218, 255, 255), True, long_triangle, 2)
+            pygame.draw.line(
+                overlay, (214, 232, 255, 230),
+                (cx, cy - round(long_r * 1.1)), (cx, cy + round(long_r * 0.9)), 1,
+            )
         elif self.effect_type == "arcane_field":
             pulse = 0.55 + 0.45 * math.sin(self.timer * 5.5)
             center = (round(self.pos.x), round(self.pos.y))
@@ -7567,10 +7633,65 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["global_time_stop_timer"] = DESIGN_TIMESTOP_DURATION
         game_state["global_time_stop_owner"] = caster.owner_id
     elif token == "matrix_collapse":
-        constructs = [effect for effect in game_state["design_effects"] if effect.alive and effect.effect_type == "construct" and effect.owner_id == caster.owner_id]
-        for effect in constructs:
-            effect.alive = False
-            apply_aoe_damage(effect.pos, 32.0, 20.0, caster.owner_id, game_state, source=caster, damage_type="design_physical_construct")
+        # 81 造物主【矩力】：周围 50 距离内的造物撞向敌人，命中后摧毁
+        caster.refresh_architect_constructs(game_state)
+        constructs = [
+            effect for effect in game_state["design_effects"]
+            if getattr(effect, "alive", False)
+            and getattr(effect, "effect_type", None) == "construct"
+            and getattr(effect, "owner", None) is caster
+            and (effect.pos - caster.pos).length() <= DESIGN_CONSTRUCT_CRASH_RANGE
+        ]
+        if constructs:
+            attack_power = float(caster.get_current_basic_damage())
+            crash_damage = (
+                DESIGN_CONSTRUCT_CRASH_BASE_DAMAGE
+                + attack_power * DESIGN_CONSTRUCT_CRASH_ATTACK_RATIO
+            )
+            for effect in constructs:
+                enemies = [
+                    target for target in get_targetables(game_state)
+                    if getattr(target, "alive", False)
+                    and target.owner_id != caster.owner_id
+                ]
+                if not enemies:
+                    break
+                target = min(
+                    enemies,
+                    key=lambda unit: (unit.pos - effect.pos).length_squared(),
+                )
+                impact_pos = pygame.Vector2(target.pos)
+                effect.alive = False
+                game_state["beam_events"].append(
+                    BeamEvent(effect.pos, impact_pos, (248, 248, 252))
+                )
+                target.take_damage(
+                    crash_damage,
+                    source=caster,
+                    damage_type="design_physical_construct",
+                    game_state=game_state,
+                )
+                spawn_attack_impact(
+                    game_state, impact_pos, (248, 248, 252),
+                    radius=18, thickness=3, burst_count=12,
+                )
+                if getattr(target, "alive", False) and hasattr(target, "apply_stun"):
+                    is_boss = False
+                    boss_check = getattr(target, "is_campaign_boss", None)
+                    if callable(boss_check):
+                        try:
+                            is_boss = bool(boss_check())
+                        except Exception:
+                            is_boss = False
+                    if not is_boss:
+                        is_boss = bool(getattr(target, "is_boss", False)) or str(
+                            getattr(target, "job_name", "")
+                        ).startswith("CampaignBoss_")
+                    stun_duration = DESIGN_CONSTRUCT_CRASH_STUN
+                    if is_boss:
+                        stun_duration *= DESIGN_CONSTRUCT_CRASH_BOSS_STUN_MULT
+                    target.apply_stun(stun_duration)
+        caster.refresh_architect_constructs(game_state)
     elif token == "rend":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:

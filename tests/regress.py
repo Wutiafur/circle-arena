@@ -4687,6 +4687,178 @@ def check_hellbringer_rework():
     print("[hellbringer] 炼狱使者重做 OK（焦土50%法伤+燃烧 / 100层每5秒掉1层 / 2秒静止火圈2.2%）")
 
 
+def check_architect_rework():
+    """造物主：5秒造物/最多5个、造物移速攻击、150距离增益与矩力撞击。"""
+    from game.character import Character
+    from game.engine import DesignEffect
+
+    job = "DesignRole81_architect"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "造物主"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1000.0) < 1e-6, "造物主生命不是 1000"
+    assert abs(data["attack_damage"] - 16.0) < 1e-6, "造物主攻击不是 16"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "造物主攻速不是 2s/次"
+    assert abs(data["move_speed"] - 80.0) < 1e-6, "造物主移速不是 80"
+    assert abs(config.get("attack_range", 0.0) - 100.0) < 1e-6, "造物主攻击距离不是 100"
+    assert abs(game.DESIGN_CONSTRUCT_INTERVAL - 5.0) < 1e-6
+    assert abs(game.DESIGN_CONSTRUCT_MAX_COUNT - 5) < 1e-6
+    assert abs(game.DESIGN_CONSTRUCT_MOVE_SPEED - 5.0) < 1e-6
+    assert abs(game.DESIGN_CONSTRUCT_ATTACK_RANGE - 50.0) < 1e-6
+    assert abs(game.DESIGN_CONSTRUCT_ATTACK_INTERVAL - 4.0) < 1e-6
+    assert abs(game.DESIGN_CONSTRUCT_ATTACK_RATIO - 0.30) < 1e-6
+    assert abs(game.DESIGN_CONSTRUCT_BUFF_RADIUS - 150.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每过 5 秒在随机位置生成一个“造物”", "白色长三角形", "最多生成 5 个",
+                   "移速 5 向造物主靠近", "离自己 50 距离", "造物主攻击范围",
+                   "每 4 秒造成（30%造物主攻击力）真实伤害",
+                   "造物主 150 距离内每有 1 个“造物”", "自身减伤 +15%、攻击力 +20%",
+                   "主动-矩力", "周围 50 距离", "撞向敌人", "命中敌人后摧毁“造物”",
+                   "（50 + 50%造物主攻击力）物理伤害", "击晕其 4 秒（BOSS 减半）"):
+        assert phrase in description, "造物主技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("5 秒", "1 个造物", "白色长三角形", "最多存在 5 个",
+                   "移速向造物主靠近", "4 秒", "50 距离", "30% 造物主攻击力",
+                   "150 距离", "减伤 +15%", "攻击力 +20%",
+                   "周围 50 距离", "命中后摧毁造物", "50 + 50% 造物主攻击力", "眩晕 4 秒", "BOSS 减半"):
+        assert phrase in rows_text, "造物主技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_count=1, positions=None, target_job="DesignRole79_outlaw"):
+        state = game.create_game_state(2, True)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index in range(target_count):
+            pos = positions[index] if positions else (340, 300)
+            target = Character(target_job, id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    def add_construct(state, caster, pos, cooldown=4.0):
+        effect = DesignEffect(
+            "construct", caster, pos, radius=game.DESIGN_CONSTRUCT_RADIUS,
+            lifetime=999.0, attack_cooldown=cooldown,
+        )
+        state["design_effects"].append(effect)
+        caster.refresh_architect_constructs(state)
+        return effect
+
+    # 被动：每5秒生成1个造物，最多5个
+    state0, caster0, targets0 = duel(98101, 1, [(760, 300)])
+    caster0.process_effects(4.9, state0)
+    assert not [e for e in state0["design_effects"] if getattr(e, "effect_type", None) == "construct"], \
+        "未到 5 秒就生成了造物"
+    caster0.process_effects(0.1, state0)
+    constructs0 = [e for e in state0["design_effects"] if getattr(e, "effect_type", None) == "construct"]
+    assert len(constructs0) == 1, "5 秒没有生成 1 个造物"
+    first = constructs0[0]
+    assert first.owner is caster0 and abs(first.radius - 22.0) < 1e-6
+    assert abs(first.data.get("attack_cooldown", 0.0) - 4.0) < 1e-6
+    for _ in range(5):
+        caster0.process_effects(5.0, state0)
+    constructs0 = [e for e in state0["design_effects"] if getattr(e, "effect_type", None) == "construct"]
+    assert len(constructs0) == 5, "造物数量上限不是 5 个"
+    caster0.process_effects(10.0, state0)
+    constructs0 = [e for e in state0["design_effects"] if getattr(e, "effect_type", None) == "construct"]
+    assert len(constructs0) == 5, "超过 5 个造物后仍在生成"
+
+    # 造物移速5向造物主靠近
+    state1, caster1, targets1 = duel(98111, 1, [(760, 300)])
+    mover = add_construct(state1, caster1, (400, 300))
+    mover.update(1.0, state1)
+    assert abs(mover.pos.x - 395.0) < 1e-6, "造物没有以移速5向造物主靠近"
+
+    # 造物自动攻击：自身50内且造物主100攻击范围内，每4秒造成30%攻击力真实伤害
+    state2, caster2, targets2 = duel(98121, 1, [(340, 300)])
+    target2 = targets2[0]
+    target2.max_hp = 1300.0
+    target2.hp = 1300.0
+    attacker = add_construct(state2, caster2, (350, 300))
+    hp_before = target2.hp
+    attacker.update(4.0, state2)
+    assert abs(attacker.pos.x - 330.0) < 1e-6
+    assert abs(caster2.get_current_basic_damage() - 19.2) < 1e-6, \
+        "150距离内1个造物时攻击力应为16×1.2=19.2"
+    assert abs((hp_before - target2.hp) - 19.2 * 0.30) < 1e-6, \
+        "造物攻击不是30%造物主攻击力真实伤害"
+    assert abs(attacker.data.get("attack_cooldown", 0.0) - 4.0) < 1e-6, \
+        "造物攻击后没有进入4秒冷却"
+    hp_before = target2.hp
+    attacker.update(3.0, state2)
+    assert abs(hp_before - target2.hp) < 1e-6, "造物攻击冷却未到4秒就再次攻击"
+    attacker.update(1.0, state2)
+    assert abs((hp_before - target2.hp) - 5.76) < 1e-6, "造物4秒后的第二次攻击未触发"
+
+    # 造物攻击需要同时满足：离造物50内 + 离造物主攻击范围内
+    state2a, caster2a, targets2a = duel(98122, 1, [(540, 300)])
+    add_construct(state2a, caster2a, (500, 300), cooldown=0.0)
+    hp_before = targets2a[0].hp
+    state2a["design_effects"][-1].update(0.01, state2a)
+    assert abs(hp_before - targets2a[0].hp) < 1e-6, \
+        "目标在造物50内但不在造物主攻击范围内仍被造物攻击"
+    state2b, caster2b, targets2b = duel(98123, 1, [(380, 300)])
+    add_construct(state2b, caster2b, (320, 300), cooldown=0.0)
+    hp_before = targets2b[0].hp
+    state2b["design_effects"][-1].update(0.01, state2b)
+    assert abs(hp_before - targets2b[0].hp) < 1e-6, \
+        "目标在造物主范围内但超出造物50距离仍被攻击"
+
+    # 150距离内每1个造物：攻击力+20%、减伤+15%；超过150不计数
+    state3, caster3, targets3 = duel(98131, 1, [(760, 300)])
+    assert abs(caster3.get_current_basic_damage() - 16.0) < 1e-6
+    add_construct(state3, caster3, (330, 300))
+    assert abs(caster3.get_current_basic_damage() - 19.2) < 1e-6
+    add_construct(state3, caster3, (360, 300))
+    assert abs(caster3.get_current_basic_damage() - 22.4) < 1e-6, "2个造物攻击力加成不对"
+    caster3.refresh_architect_constructs(state3)
+    assert caster3.get_architect_buff_count(state3) == 2
+    caster3.hp = 1000.0
+    caster3.take_damage(
+        100.0, source=targets3[0], damage_type="basic_melee", game_state=state3,
+    )
+    assert abs(caster3.hp - (1000.0 - 70.0)) < 1e-6, "2个造物减伤30%未生效"
+    add_construct(state3, caster3, (500, 300))
+    assert caster3.get_architect_buff_count(state3) == 2, "超过150距离的造物被错误计入增益"
+    assert abs(caster3.get_current_basic_damage() - 22.4) < 1e-6
+
+    # 矩力：自身周围50内的造物撞向最近敌人并摧毁；50外保留
+    state4, caster4, targets4 = duel(98141, 1, [(340, 300)])
+    near = add_construct(state4, caster4, (330, 300))
+    far = add_construct(state4, caster4, (700, 300))
+    caster4.mp = caster4.max_mp
+    hp_before = targets4[0].hp
+    caster4.cast_skill(state4)
+    expected_crash = 50.0 + 0.5 * 19.2
+    assert abs((hp_before - targets4[0].hp) - expected_crash) < 1e-6, \
+        "矩力伤害不是 50+50%造物主攻击力（含附近造物+20%）"
+    assert not near.alive, "命中后没有摧毁附近造物"
+    assert far.alive, "50距离外的造物被错误摧毁"
+    assert abs(targets4[0].stun_timer - 4.0) < 1e-6, "矩力没有击晕4秒"
+    assert abs(caster4.mp) < 1e-6
+
+    # BOSS眩晕减半
+    state5, caster5, targets5 = duel(98151, 1, [(340, 300)], target_job="CampaignBoss_TwinSwordWraith")
+    boss5 = targets5[0]
+    boss5.hp = 5000.0
+    add_construct(state5, caster5, (330, 300))
+    caster5.mp = caster5.max_mp
+    caster5.cast_skill(state5)
+    assert boss5.alive
+    assert abs(boss5.stun_timer - 2.0) < 1e-6, "BOSS的矩力眩晕没有减半"
+    print("[architect] 造物主重做 OK（5秒造物×5 / 移速5 / 50+100双范围攻击 / 150增益 / 矩力4秒晕）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -4769,5 +4941,6 @@ if __name__ == "__main__":
     check_shadow_dancer_rework()
     check_outlaw_rework()
     check_hellbringer_rework()
+    check_architect_rework()
     check_boss_portraits()
     print("ALL PASS")
