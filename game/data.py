@@ -1794,7 +1794,13 @@ MECHANIST_DRONE_LASER_COLOR = (160, 230, 255)
 MECHANIST_DRONE_FOLLOW_OFFSET = (-24.0, -18.0)
 DESIGN_GHOST_SAILOR_DURATION = 8.0
 DESIGN_LARVA_DURATION = 8.0
-LARVA_SPAWN_GRACE = 0.5
+LARVA_SPAWN_GRACE = 1.0
+HIVE_MIND_JOB_NAME = "DesignRole84_hive_mind"
+HIVE_LARVA_DAMAGE_THRESHOLD = 20.0
+HIVE_LARVA_BATCH = 3
+HIVE_LARVA_INTERVAL = 8.0
+HIVE_SWARM_DAMAGE_RATIO = 2.0
+HIVE_SWARM_RADIUS = 22.0
 # 幽灵船长 74：侧舷齐射 幽灵船特效
 GHOST_SHIP_LIFETIME = 1.4
 GHOST_SHIP_OFFSET = 46.0
@@ -4558,7 +4564,18 @@ TOKEN_DAMAGE_ROWS = {
         ("共鸣", "造物主 {DESIGN_CONSTRUCT_BUFF_RADIUS:g} 距离内每有 1 个造物：自身减伤 +{DESIGN_CONSTRUCT_DAMAGE_REDUCTION_PER:.0%}、攻击力 +{DESIGN_CONSTRUCT_ATTACK_BONUS_PER:.0%}"),
         ("矩力", "令自身周围 {DESIGN_CONSTRUCT_CRASH_RANGE:g} 距离内的造物撞向敌人；命中后摧毁造物，造成 {DESIGN_CONSTRUCT_CRASH_BASE_DAMAGE:g} + {DESIGN_CONSTRUCT_CRASH_ATTACK_RATIO:.0%} 造物主攻击力物理伤害，并眩晕 {DESIGN_CONSTRUCT_CRASH_STUN:g} 秒（BOSS 减半）"),
     ],
-    "swarm_storm": [("虫群风暴伤害", "每跳 10（半径 22）")],
+    "swarm_storm": [
+        ("寄生幼虫", "累计受伤每达到 {HIVE_LARVA_DAMAGE_THRESHOLD:g} 点及每 {HIVE_LARVA_INTERVAL:g} 秒，召唤 {HIVE_LARVA_BATCH:g} 只幼虫；受伤触发后累计清零重新计".format(
+            HIVE_LARVA_DAMAGE_THRESHOLD=HIVE_LARVA_DAMAGE_THRESHOLD,
+            HIVE_LARVA_INTERVAL=HIVE_LARVA_INTERVAL,
+            HIVE_LARVA_BATCH=HIVE_LARVA_BATCH,
+        )),
+        ("幼虫", "5 HP；近战；每次 5 物理伤害；攻击速度 2 秒/次；暗黄绿小正方形；出生后 1 秒内无敌；可被主动引爆"),
+        ("虫群风暴", "200 MP；引爆所有幼虫，每只造成 {HIVE_SWARM_DAMAGE_RATIO:.0%} 攻击力法术伤害（半径 {HIVE_SWARM_RADIUS:g}）".format(
+            HIVE_SWARM_DAMAGE_RATIO=HIVE_SWARM_DAMAGE_RATIO,
+            HIVE_SWARM_RADIUS=HIVE_SWARM_RADIUS,
+        )),
+    ],
     "powder_blast": [("爆炸伤害", "400（半径 120）"),
                      ("自身代价", "扣除自身 30% 当前生命")],
 }
@@ -6833,6 +6850,7 @@ MP_CAP_BY_CHARGE = {
 }
 MP_CAP_ROLE_OVERRIDES = {
     "Mech Armor": 400.0,
+    "DesignRole84_hive_mind": 200.0,
     # 150 电弧织者：以偷蓝为核心，自身池子不宜过大，否则会被同类克制得过弱
     "DesignRole150_arcweaver": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽

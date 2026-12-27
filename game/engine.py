@@ -3981,14 +3981,15 @@ class DesignSummon(_TargetableProps):
             self.max_hp = 5
             self.damage = 5
             self.speed = 150.0
-            self.lifetime = DESIGN_LARVA_DURATION
+            # 幼虫不再限制持续作战时间：存活到被击杀/被主动引爆
+            self.lifetime = float("inf")
             self.attack_type = "melee"
             self.attack_interval = 2.0
             self.attack_cooldown = 2.0
             self.projectile_speed = 0.0
             self.attack_range = 24.0
             self.attack_damage_kind = DAMAGE_KIND_PHYSICAL
-            # 出生短暂无敌：0.5 秒内免疫伤害（避免出生即被敌人普攻秒杀）
+            # 出生短暂无敌：1 秒内免疫伤害（避免出生即被敌人普攻秒杀）
             self.spawn_grace_timer = LARVA_SPAWN_GRACE
         self.rect = pygame.Rect(0, 0, self.radius * 2, self.radius * 2)
         self.update_rect()
@@ -4010,7 +4011,7 @@ class DesignSummon(_TargetableProps):
     ):
         if not self.alive or amount <= 0:
             return 0.0
-        # 出生短暂无敌：幼虫 0.5 秒内免疫所有伤害
+        # 出生短暂无敌：幼虫 1 秒内免疫所有伤害
         if getattr(self, "spawn_grace_timer", 0.0) > 0:
             return 0.0
         if self.summon_type == "soul_blade":
@@ -7792,10 +7793,15 @@ def cast_design_skill(caster, game_state, token=None):
             ),
         )
     elif token == "swarm_storm":
+        swarm_damage = caster.get_current_basic_damage() * HIVE_SWARM_DAMAGE_RATIO
         for summon in game_state["design_summons"]:
             if summon.alive and summon.owner_id == caster.owner_id and summon.summon_type == "larva":
                 summon.alive = False
-                apply_aoe_damage(summon.pos, 22.0, 10.0, caster.owner_id, game_state, source=caster, damage_type="design_spell_larva_burst")
+                apply_aoe_damage(
+                    summon.pos, HIVE_SWARM_RADIUS, swarm_damage,
+                    caster.owner_id, game_state, source=caster,
+                    damage_type="design_spell_larva_burst",
+                )
     elif token == "sword_dash":
         corners = [
             pygame.Vector2(ARENA_RECT.left + caster.radius, ARENA_RECT.top + caster.radius),

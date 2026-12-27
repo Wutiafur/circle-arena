@@ -5122,6 +5122,140 @@ def check_aurora_rework():
     print("[aurora] 极光使者重做 OK（法术减伤30% / 60×80墙3.5秒160速 / 150%首击 / 0.8秒0.4%×3灼烧）")
 
 
+def check_hive_mind_rework():
+    """瘟疫母体：20伤/8秒召3虫、幼虫1秒无敌与200MP虫群风暴。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole84_hive_mind"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "瘟疫母体"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近法"
+    assert abs(data["max_hp"] - 1400.0) < 1e-6, "瘟疫母体生命不是 1400"
+    assert abs(data["attack_damage"] - 16.0) < 1e-6, "瘟疫母体攻击不是 16"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "瘟疫母体攻速不是 2s/次"
+    assert abs(data["move_speed"] - 90.0) < 1e-6, "瘟疫母体移速不是 90"
+    assert abs(config.get("max_mp", 0.0) - 200.0) < 1e-6, "瘟疫母体 MP 上限不是 200"
+    assert abs(game.HIVE_LARVA_DAMAGE_THRESHOLD - 20.0) < 1e-6
+    assert abs(game.HIVE_LARVA_INTERVAL - 8.0) < 1e-6
+    assert abs(game.LARVA_SPAWN_GRACE - 1.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("累计受伤每达到 20 点伤害时和每 8 秒", "召唤出 3 只会攻击的小虫",
+                   "5HP", "近战", "5 物理伤害", "攻击速度 2 秒/次",
+                   "小暗黄绿正方形", "可被主动引爆", "触发后累计清零重新计",
+                   "出生后 1 秒内无敌", "MP 200", "引爆所有幼虫",
+                   "（200%攻击力）法术伤害"):
+        assert phrase in description, "瘟疫母体技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("20 点", "每 8 秒", "3 只幼虫", "5 HP", "5 物理伤害",
+                   "2 秒/次", "暗黄绿小正方形", "1 秒内无敌",
+                   "200 MP", "200% 攻击力法术伤害", "半径 22"):
+        assert phrase in rows_text, "瘟疫母体技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_count=1, positions=None):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index in range(target_count):
+            pos = positions[index] if positions else (700, 300)
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    def larvae_of(state, caster):
+        return [
+            summon for summon in state["design_summons"]
+            if summon.alive and summon.owner is caster and summon.summon_type == "larva"
+        ]
+
+    # 受伤累计20点召唤3只幼虫；19点不触发
+    state0, caster0, targets0 = duel(98401)
+    caster0.take_damage(
+        19.0, source=targets0[0], damage_type="basic_melee", game_state=state0,
+    )
+    assert len(larvae_of(state0, caster0)) == 0, "受伤未到20点就召唤幼虫"
+    caster0.take_damage(
+        1.0, source=targets0[0], damage_type="basic_melee", game_state=state0,
+    )
+    larvae0 = larvae_of(state0, caster0)
+    assert len(larvae0) == 3, "累计受伤达到20点没有召唤3只幼虫"
+    assert abs(caster0.design_hive_damage_accum) < 1e-6
+    larva = larvae0[0]
+    assert abs(larva.hp - 5.0) < 1e-6 and abs(larva.max_hp - 5.0) < 1e-6, \
+        "幼虫生命不是5"
+    assert abs(larva.damage - 5.0) < 1e-6, "幼虫伤害不是5"
+    assert larva.attack_type == "melee", "幼虫不是近战"
+    assert abs(larva.attack_interval - 2.0) < 1e-6, "幼虫攻击速度不是2秒/次"
+    assert abs(larva.spawn_grace_timer - 1.0) < 1e-6, "幼虫出生无敌不是1秒"
+    assert larva.lifetime > 1e6, "新幼虫不应再有8秒寿命限制"
+    # 出生1秒内免疫伤害；过1秒后可受伤死亡
+    assert larva.take_damage(100.0, source=targets0[0], game_state=state0) == 0.0, \
+        "幼虫出生1秒内没有无敌"
+    larva.update(0.99, state0)
+    assert larva.alive and larva.take_damage(100.0, source=targets0[0], game_state=state0) == 0.0, \
+        "幼虫在1秒内提前失去无敌"
+    larva.update(0.02, state0)
+    assert larva.take_damage(100.0, source=targets0[0], game_state=state0) > 0.0, \
+        "幼虫1秒无敌结束后仍无法受伤"
+    assert not larva.alive, "幼虫受到100伤害后没有死亡"
+
+    # 每8秒额外召唤3只幼虫
+    state1, caster1, targets1 = duel(98411)
+    caster1.process_effects(7.9, state1)
+    assert len(larvae_of(state1, caster1)) == 0, "未到8秒就召唤幼虫"
+    caster1.process_effects(0.1, state1)
+    assert len(larvae_of(state1, caster1)) == 3, "8秒没有召唤3只幼虫"
+    caster1.process_effects(8.0, state1)
+    assert len(larvae_of(state1, caster1)) == 6, "第二个8秒没有继续召唤3只幼虫"
+
+    # 幼虫近战攻击：5物理伤害，2秒/次
+    state2, caster2, targets2 = duel(98421, 1, [(400, 300)])
+    target2 = targets2[0]
+    target2.max_hp = 1000.0
+    target2.hp = 1000.0
+    larva2 = caster2.spawn_hive_larvae(state2, 1)[0]
+    larva2.pos = pg.Vector2(410, 300)
+    larva2.spawn_grace_timer = 0.0
+    larva2.attack_cooldown = 0.0
+    hp_before = target2.hp
+    larva2.update(0.01, state2)
+    assert abs((hp_before - target2.hp) - 5.0) < 1e-6, "幼虫近战伤害不是5物理"
+    assert abs(larva2.attack_cooldown - 2.0) < 1e-6, "幼虫攻击后没有2秒冷却"
+
+    # 虫群风暴：MP200；引爆所有幼虫，每只200%攻击力法术伤害
+    state3, caster3, targets3 = duel(98431, 1, [(400, 300)])
+    target3 = targets3[0]
+    target3.max_hp = 1000.0
+    target3.hp = 1000.0
+    larvae3 = caster3.spawn_hive_larvae(state3, 3)
+    assert len(larvae3) == 3
+    larvae3[0].pos = pg.Vector2(400, 300)
+    larvae3[1].pos = pg.Vector2(700, 300)
+    larvae3[2].pos = pg.Vector2(700, 300)
+    caster3.mp = caster3.max_mp
+    assert abs(caster3.max_mp - 200.0) < 1e-6
+    hp_before = target3.hp
+    caster3.cast_skill(state3)
+    assert abs((hp_before - target3.hp) - (16.0 * 2.0)) < 1e-6, \
+        "虫群风暴每只幼虫伤害不是 200%×16=32 法术伤害"
+    assert all(not summon.alive for summon in larvae3), "虫群风暴没有引爆全部幼虫"
+    assert abs(caster3.mp) < 1e-6, "虫群风暴没有消耗200 MP"
+    print("[hivemind] 瘟疫母体重做 OK（1400HP/16攻 / 20伤或8秒召3虫 / 1秒无敌 / 200MP引爆200%法伤）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -5207,5 +5341,6 @@ if __name__ == "__main__":
     check_architect_rework()
     check_bloodhunter_rework()
     check_aurora_rework()
+    check_hive_mind_rework()
     check_boss_portraits()
     print("ALL PASS")

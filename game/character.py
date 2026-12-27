@@ -568,6 +568,7 @@ class Character:
         self.design_has_revived = False
         self.design_low_hp_triggered = False
         self.design_hive_damage_accum = 0.0
+        self.design_hive_spawn_timer = HIVE_LARVA_INTERVAL
         self._bloodhunter_scent_active = False
         # 遮断阵营（边狱巴士震颤式）：强度/层数/遮断条
         self.design_interrupt_potency = 0.0
@@ -2203,6 +2204,19 @@ class Character:
             damage_type="true_design_bloodhunter_scent",
             game_state=game_state,
         )
+
+    def spawn_hive_larvae(self, game_state, count=HIVE_LARVA_BATCH):
+        """84 瘟疫母体：在自身周围召唤幼虫。"""
+        if self.job_name != HIVE_MIND_JOB_NAME or game_state is None or not self.alive:
+            return []
+        spawned = []
+        for _ in range(max(0, int(count))):
+            summon = DesignSummon(
+                self, "larva", self.pos + random_unit_vector() * 12,
+            )
+            game_state["design_summons"].append(summon)
+            spawned.append(summon)
+        return spawned
 
     def apply_equilibrium_mark(self, duration=EQUILIBRIUM_MARK_DURATION):
         self.equilibrium_mark_timer = max(self.equilibrium_mark_timer, duration)
@@ -9115,13 +9129,12 @@ class Character:
                         damage_type="true_dark_reflect",
                         game_state=game_state,
                     )
-        if self.job_name == "DesignRole84_hive_mind" and game_state is not None and damage > 0:
-            # 寄生幼虫：累计受伤每达到 15 点出 3 只小虫（触发后累计清零重新计）
+        if self.job_name == HIVE_MIND_JOB_NAME and game_state is not None and damage > 0:
+            # 寄生幼虫：累计受伤每达到 20 点出 3 只小虫
             self.design_hive_damage_accum += damage
-            while self.design_hive_damage_accum >= 15:
-                self.design_hive_damage_accum -= 15
-                for _ in range(3):
-                    game_state["design_summons"].append(DesignSummon(self, "larva", self.pos + random_unit_vector() * 12))
+            while self.design_hive_damage_accum >= HIVE_LARVA_DAMAGE_THRESHOLD:
+                self.design_hive_damage_accum -= HIVE_LARVA_DAMAGE_THRESHOLD
+                self.spawn_hive_larvae(game_state, HIVE_LARVA_BATCH)
         if damage > 0 and self.job_name == SOUL_EATER_JOB_NAME and self.alive:
             # 72 噬魂者【灵魂收割】：自身受伤永久 +10 最大 HP 并回复 10 HP
             self.max_hp += SOUL_EATER_DAMAGE_TAKEN_MAXHP_GAIN
@@ -10654,6 +10667,11 @@ class Character:
         self.design_recently_hit += dt
         self.design_shadow_idle += dt
         self.design_recent_damage_taken = 0.0
+        if self.job_name == HIVE_MIND_JOB_NAME and game_state is not None:
+            self.design_hive_spawn_timer -= dt
+            while self.design_hive_spawn_timer <= 1e-9:
+                self.design_hive_spawn_timer += HIVE_LARVA_INTERVAL
+                self.spawn_hive_larvae(game_state, HIVE_LARVA_BATCH)
         if self.design_confuse_timer > 0:
             self.design_confuse_timer = max(0.0, self.design_confuse_timer - dt)
         if self.design_execute_buff_timer > 0:
