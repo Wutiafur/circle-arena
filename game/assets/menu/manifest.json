@@ -3,6 +3,7 @@
   "engine": "pygame",
   "source": "procedural vector illustration",
   "generator": "tools/generate_menu_art.py",
+  "app_icon_generator": "tools/generate_app_icon.py",
   "license": "project-original",
   "items": {
     "menu_background": {
@@ -29,6 +30,16 @@
         880
       ],
       "concept": "主视觉派生的通用界面底图：柔化压暗的史诗斗场，用于图鉴、闯关、设置等界面"
+    },
+    "app_icon": {
+      "file": "app_icon.png",
+      "ico": "app_icon.ico",
+      "size": [
+        256,
+        256
+      ],
+      "transparent": true,
+      "concept": "深蓝圆角徽章：金色圆环赛场、双剑交叉与中央星芒宝石"
     }
   }
 }

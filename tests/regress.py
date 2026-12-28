@@ -261,6 +261,32 @@ def check_menu_art():
     app_background = menu_art.get_app_background()
     assert app_background is not None, "通用界面背景资源缺失"
     assert app_background.get_size() == (880, 880), "通用界面背景尺寸不是 880x880"
+    assert menu_art.has_menu_asset("app_icon"), "自定义应用图标资源缺失"
+    app_icon = menu_art.get_app_icon()
+    assert app_icon is not None, "自定义应用图标加载失败"
+    assert app_icon.get_size() == (256, 256), "应用图标尺寸不是 256x256"
+    icon_masks = app_icon.get_masks()
+    assert len(icon_masks) >= 4 and icon_masks[3] != 0, "应用图标缺少透明通道"
+    app_icon_64 = menu_art.get_app_icon(64)
+    assert app_icon_64 is not None and app_icon_64.get_size() == (64, 64), \
+        "应用图标 64x64 缩放失败"
+    from unittest.mock import patch as _icon_patch
+    with _icon_patch.object(pygame.display, "set_icon") as _set_icon:
+        assert menu_art.apply_window_icon(), "apply_window_icon 未成功应用图标"
+    _set_icon.assert_called_once()
+    assert _set_icon.call_args[0][0].get_size() == (64, 64), \
+        "窗口图标传入尺寸不是 64x64"
+    import inspect as _inspect
+    import game.loops as _loops_mod
+    _loops_source = _inspect.getsource(_loops_mod)
+    assert "menu_art.apply_window_icon()" in _loops_source, "窗口重建后未应用自定义图标"
+    assert _loops_source.count("menu_art.apply_window_icon()") >= _loops_source.count(
+        "pygame.display.set_mode("
+    ), "存在未设置应用图标的窗口创建/重建路径"
+    assert os.path.exists(os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "game", "assets", "menu", "app_icon.ico",
+    )), "Windows 多尺寸 app_icon.ico 缺失"
     title_logo = ui_mod.get_menu_title_surface()
     assert title_logo is not None and title_logo.get_width() > 0 and title_logo.get_height() > 0, \
         "主界面 Logo 标题渲染失败"
@@ -284,7 +310,7 @@ def check_menu_art():
             )
     finally:
         i18n.set_language(original_language)
-    print("[menu art] 主界面美术 OK（880x880 背景、256x256 徽记、中英渲染与悬停）")
+    print("[menu art] 主界面美术 OK（880x880 背景、256x256 徽记与自定义应用图标、中英渲染与悬停）")
 
 
 def check_menu_keyboard():

@@ -4,6 +4,7 @@
 输出：
     game/assets/menu/menu_background.png  880x880 史诗圆环斗场背景
     game/assets/menu/menu_emblem.png      256x256 透明底标题徽记
+    game/assets/menu/app_icon.png         由 tools/generate_app_icon.py 生成的应用图标
     game/assets/menu/manifest.json
 
 纯程序化矢量绘制，不依赖外部图片或字体。
@@ -910,6 +911,7 @@ def main():
         "engine": "pygame",
         "source": "procedural vector illustration",
         "generator": "tools/generate_menu_art.py",
+        "app_icon_generator": "tools/generate_app_icon.py",
         "license": "project-original",
         "items": {
             "menu_background": {
@@ -927,6 +929,13 @@ def main():
                 "file": "app_background.png",
                 "size": [880, 880],
                 "concept": "主视觉派生的通用界面底图：柔化压暗的史诗斗场，用于图鉴、闯关、设置等界面",
+            },
+            "app_icon": {
+                "file": "app_icon.png",
+                "ico": "app_icon.ico",
+                "size": [256, 256],
+                "transparent": True,
+                "concept": "深蓝圆角徽章：金色圆环赛场、双剑交叉与中央星芒宝石",
             },
         },
     }

@@ -16,6 +16,7 @@ _ASSET_FILES = {
     "background": "menu_background.png",
     "emblem": "menu_emblem.png",
     "app_background": "app_background.png",
+    "app_icon": "app_icon.png",
 }
 _ASSET_CACHE = {}
 _SCALED_CACHE = {}
@@ -41,7 +42,7 @@ def _load_asset(name):
         _ASSET_CACHE[name] = None
         return None
     if pygame.display.get_surface() is not None:
-        image = image.convert_alpha() if name == "emblem" else image.convert()
+        image = image.convert_alpha() if name in ("emblem", "app_icon") else image.convert()
     _ASSET_CACHE[name] = image
     return image
 
@@ -85,6 +86,38 @@ def draw_menu_emblem(surface, rect):
     dest = emblem.get_rect(center=rect.center)
     surface.blit(emblem, dest)
     return dest
+
+
+def get_app_icon(size=None):
+    """应用 / 窗口图标（优先专用 app_icon，缺失时回退主界面徽记）。"""
+    icon = _load_asset("app_icon") or _load_asset("emblem")
+    if icon is None:
+        return None
+    if size is None:
+        return icon
+    size = max(1, int(round(size)))
+    key = ("app_icon", size)
+    cached = _SCALED_CACHE.get(key)
+    if cached is None:
+        cached = pygame.transform.smoothscale(icon, (size, size))
+        if pygame.display.get_surface() is not None:
+            cached = cached.convert_alpha()
+        _SCALED_CACHE[key] = cached
+    return cached
+
+
+def apply_window_icon():
+    """把自定义游戏标志应用到当前窗口；资源缺失或显示未初始化时安全返回。"""
+    try:
+        if pygame.display.get_surface() is None:
+            return False
+        icon = get_app_icon(64)
+        if icon is None:
+            return False
+        pygame.display.set_icon(icon)
+        return True
+    except (pygame.error, OSError):
+        return False
 
 
 def draw_soft_glow(surface, center, radius, color, alpha=90, power=1.8, steps=16):

@@ -86,6 +86,7 @@ def main_menu(screen, clock, title_font, subtitle_font, button_font):
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
 
@@ -206,6 +207,7 @@ def pokedex_loop(screen, clock, title_font, subtitle_font, body_font, button_fon
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -379,6 +381,7 @@ def ban_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -470,6 +473,7 @@ def bet_loop(screen, clock, title_font, subtitle_font, body_font, button_font, g
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -573,6 +577,7 @@ def setup_loop(screen, clock, title_font, subtitle_font, body_font, button_font,
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -672,6 +677,7 @@ def campaign_select_loop(screen, clock, title_font, subtitle_font, body_font, bu
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 continue
             if event.type == pygame.MOUSEWHEEL:
                 scroll = max(0, min(max_scroll, scroll - event.y))
@@ -733,6 +739,7 @@ def campaign_buff_loop(screen, clock, title_font, subtitle_font, body_font, butt
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 card_w, card_h, gap = 240, 300, 30
@@ -786,6 +793,7 @@ def campaign_setup_loop(screen, clock, title_font, subtitle_font, body_font, but
                 return "back"
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -1036,6 +1044,7 @@ def campaign_mode_loop(screen, clock, title_font, subtitle_font, body_font, butt
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if CAMPAIGN_MODE_BACK.collidepoint(event.pos):
@@ -1072,6 +1081,7 @@ def campaign_bossdex_loop(screen, clock, title_font, subtitle_font, body_font, b
                 return
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 continue
             if event.type == pygame.MOUSEWHEEL:
                 scroll = max(0, min(max_scroll, scroll - event.y * 46))
@@ -1129,6 +1139,7 @@ def campaign_boss_portrait_loop(screen, clock, title_font, subtitle_font, body_f
                 return
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 continue
         draw_campaign_boss_portrait(
             screen, title_font, subtitle_font, body_font, button_font, entry,
@@ -1147,6 +1158,7 @@ def campaign_relic_loop(screen, clock, title_font, subtitle_font, body_font, but
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if pygame.Rect(SCREEN_WIDTH // 2 - 170, 526, 340, 46).collidepoint(event.pos):
@@ -1169,6 +1181,7 @@ def campaign_result_loop(screen, clock, title_font, subtitle_font, body_font, bu
                 return "menu"
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if pygame.Rect(244, 590, 312, 46).collidepoint(event.pos):
@@ -1312,6 +1325,7 @@ def duel_loop(screen, clock, title_font, subtitle_font, body_font, button_font):
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -1891,6 +1905,7 @@ def effectdex_loop(screen, clock, title_font, subtitle_font, body_font, button_f
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -1988,6 +2003,7 @@ def factiondex_loop(screen, clock, title_font, subtitle_font, body_font, button_
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -2035,6 +2051,7 @@ def win_rate_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -2085,6 +2102,7 @@ def settings_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
                 return None
             if event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode((max(1, event.w), max(1, event.h)), WINDOW_FLAGS)
+                menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -2105,6 +2123,7 @@ def settings_loop(screen, clock, title_font, subtitle_font, body_font, button_fo
                     settings["fullscreen"] = not settings.get("fullscreen", False)
                     flags = pygame.FULLSCREEN if settings["fullscreen"] else pygame.DOUBLEBUF
                     screen = pygame.display.set_mode((WINDOW_DEFAULT_WIDTH, WINDOW_DEFAULT_HEIGHT), flags | pygame.DOUBLEBUF)
+                    menu_art.apply_window_icon()
                     canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 elif damage_rect.collidepoint(mapped_pos):
                     settings["show_damage_numbers"] = not settings.get("show_damage_numbers", True)
@@ -2440,6 +2459,7 @@ def main():
     transitions.install()
     menu_flags = WINDOW_FLAGS | (pygame.FULLSCREEN if GAME_SETTINGS.get("fullscreen") else 0)
     screen = pygame.display.set_mode((WINDOW_DEFAULT_WIDTH, WINDOW_DEFAULT_HEIGHT), menu_flags)
+    menu_art.apply_window_icon()
     pygame.display.set_caption("圆环斗场 · Circle Arena")
     clock = pygame.time.Clock()
     title_font = create_ui_font(24, bold=True)
@@ -2481,6 +2501,7 @@ def main():
         else:
             apply_skip_entrance = False
         screen = pygame.display.set_mode((BATTLE_WINDOW_WIDTH, BATTLE_WINDOW_HEIGHT), BATTLE_WINDOW_FLAGS)
+        menu_art.apply_window_icon()
         prep_state = create_game_state(player_count, timed_weapon_orb_drops_enabled)
         transitions.begin_fade_in()
         bet_job = bet_loop(screen, clock, title_font, subtitle_font, small_font, button_font, prep_state)
@@ -2489,6 +2510,7 @@ def main():
         if bet_job == "cancel":
             transitions.fade_out(screen, clock)
             screen = pygame.display.set_mode((WINDOW_DEFAULT_WIDTH, WINDOW_DEFAULT_HEIGHT), menu_flags)
+            menu_art.apply_window_icon()
             transitions.begin_fade_in()
             continue
         if bet_job == "skip":
@@ -2509,6 +2531,7 @@ def main():
         if result is not None:
             transitions.fade_out(screen, clock)
         screen = pygame.display.set_mode((WINDOW_DEFAULT_WIDTH, WINDOW_DEFAULT_HEIGHT), menu_flags)
+        menu_art.apply_window_icon()
         if result is None:
             break
         transitions.begin_fade_in()

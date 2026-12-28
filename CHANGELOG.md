@@ -6,6 +6,33 @@
 
 ---
 
+## v0.9.5.62 — 2026-12-28
+
+### 🎨 新增《圆环斗场》自定义应用标志与窗口图标
+
+- 生成项目专属游戏标志：
+  - `game/assets/menu/app_icon.png`：256×256 透明圆角图标
+  - `game/assets/menu/app_icon.ico`：16/24/32/48/64/128/256 多尺寸 Windows 图标
+  - 画面：深蓝圆角徽章、金色圆环赛场、双剑交叉、中央星芒宝石、
+    四向节点宝石与星屑点缀
+- 新增可复现生成脚本 `tools/generate_app_icon.py`
+- 窗口标志接入：
+  - `game/menu_art.py` 新增 `get_app_icon()` 与 `apply_window_icon()`
+  - 应用图标资源缺失时自动回退到主界面徽记
+  - 固定使用 64×64 图标传给 `pygame.display.set_icon`
+  - 所有 23 处窗口创建/重建/缩放/全屏切换路径在 `set_mode` 后立即应用图标
+  - 标题栏不再显示 pygame 默认图标，改用本游戏标志
+- 素材清单 `game/assets/menu/manifest.json` 增加 `app_icon` 条目；
+  `tools/generate_menu_art.py` 同步写入，避免重生成菜单素材时丢失
+- `tests/regress.py` `[menu art]` 新增检查：
+  - 256×256 图标资源存在、可加载且带透明通道
+  - 64×64 缩放缓存正常
+  - `apply_window_icon()` 调用 `pygame.display.set_icon`
+  - `app_icon.ico` 存在
+  - 每个 `pygame.display.set_mode` 路径均应用窗口图标
+
+---
+
 ## v0.9.5.61 — 2026-12-28
 
 ### ⚔️ 剑灵更新：三连飞刺、250% 巨剑贯穿与巨剑动画
