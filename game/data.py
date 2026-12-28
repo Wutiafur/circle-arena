@@ -1700,6 +1700,16 @@ AURORA_BURN_DAMAGE = 25.0
 AURORA_BURN_DURATION = 2.0
 AURORA_BURN_STACKS = 3
 AURORA_BURN_HP_PERCENT = 0.004
+SWORD_SPIRIT_JOB_NAME = "DesignRole85_sword_spirit"
+SWORD_SPIRIT_MELEE_RESONANCE_BONUS = 0.20
+SWORD_SPIRIT_BASIC_HITS = 3
+SWORD_SPIRIT_BASIC_RATIO = 0.60
+SWORD_SPIRIT_DASH_RATIO = 2.50
+SWORD_SPIRIT_DASH_LINE_HALF_WIDTH = 16.0
+SWORD_SPIRIT_GIANT_SWORD_DURATION = 0.45
+SWORD_SPIRIT_GIANT_SWORD_LENGTH = 150.0
+SWORD_SPIRIT_GIANT_SWORD_WIDTH = 34.0
+SWORD_SPIRIT_COLOR = (240, 248, 255)
 DESIGN_IRONCLAD_HIT_CAP = 0.04
 DESIGN_ORACLE_LINK_DURATION = 8.0
 DESIGN_ORACLE_LINK_SHARE = 1.0
@@ -4538,6 +4548,11 @@ TOKEN_DAMAGE_ROWS = {
         ("低血追猎", "普攻/技能命中当前血量最低的敌人时，额外造成 {BLOODHUNTER_SCENT_TRUE_RATIO:.0%} 攻击力真实伤害"),
         ("流血", "普攻有 {BLOODHUNTER_BLEED_CHANCE:.0%} 概率施加 1 层流血；流血每 2 秒失去 1 层，并造成目标最大生命值（流血层数×0.2%）真实伤害"),
         ("撕裂", "对最近敌人造成 {BLOODHUNTER_REND_ATTACK_RATIO:.0%} 攻击力物理伤害并施加 {BLOODHUNTER_REND_BLEED_STACKS:g} 层流血"),
+    ],
+    "sword_dash": [
+        ("兵器共鸣", "场上存在其他近战角色时，自身攻击力提升 {SWORD_SPIRIT_MELEE_RESONANCE_BONUS:.0%}"),
+        ("御剑飞刺", "普攻造成 {SWORD_SPIRIT_BASIC_HITS:g} 次，每次 {SWORD_SPIRIT_BASIC_RATIO:.0%} 攻击力物理伤害"),
+        ("御剑飞行", "化作巨剑贯穿全场，造成 {SWORD_SPIRIT_DASH_RATIO:.0%} 攻击力物理伤害，落在地图角落；附带巨剑动画"),
     ],
     "aurora_wall": [
         ("法术折射", "受到法术伤害减少 {0:.0%}".format(1.0 - DESIGN_AURORA_RESIST)),

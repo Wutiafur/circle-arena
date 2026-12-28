@@ -5262,6 +5262,155 @@ def check_hive_mind_rework():
     print("[hivemind] 瘟疫母体重做 OK（1400HP/16攻 / 20伤或8秒召3虫 / 1秒无敌 / 200MP引爆200%法伤）")
 
 
+def check_sword_spirit_rework():
+    """剑灵：870HP/36攻、共鸣+20%、3×60%普攻与250%巨剑贯穿动画。"""
+    from unittest.mock import patch as mock_patch
+    import game.engine as engine_module
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole85_sword_spirit"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "剑灵"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远物"
+    assert abs(data["max_hp"] - 870.0) < 1e-6, "剑灵生命不是 870"
+    assert abs(data["attack_damage"] - 36.0) < 1e-6, "剑灵攻击不是 36"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "剑灵攻速不是 2s/次"
+    assert abs(data["move_speed"] - 150.0) < 1e-6, "剑灵移速不是 150"
+    assert abs(config.get("attack_range", 0.0) - 300.0) < 1e-6, "剑灵攻击距离不是 300"
+    description = data.get("display_skill_description", "")
+    for phrase in ("场上存在其他近战角色时，自身攻击力提升 20%",
+                   "普攻造成 3 次（60%攻击力）伤害",
+                   "化作巨剑贯穿全场造成（250%攻击力）伤害",
+                   "落在地图角落", "巨剑动画"):
+        assert phrase in description, "剑灵技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("20%", "3 次", "60% 攻击力物理伤害", "250% 攻击力物理伤害",
+                   "地图角落", "巨剑动画"):
+        assert phrase in rows_text, "剑灵技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_positions=None, with_melee_ally=False):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index, pos in enumerate(target_positions or [(400, 300)]):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = 1000.0
+            target.hp = 1000.0
+            targets.append(target)
+        characters = [caster] + targets
+        if with_melee_ally:
+            ally = Character("Knight", id_base + 20, (300, 520), owner_id=1)
+            ally.spawn_fx_timer = 0.0
+            characters.append(ally)
+        state["characters"] = characters
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    def advance_projectiles(state, seconds=1.0, dt=0.02):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                projectile.update(dt, state)
+            state["projectiles"] = [p for p in state["projectiles"] if p.alive]
+
+    # 被动：无其他近战 → 36 攻击；有友方近战 → 43.2 攻击
+    state0, caster0, targets0 = duel(98501)
+    caster0.process_effects(0.01, state0)
+    assert abs(caster0.get_current_basic_damage() - 36.0) < 1e-6
+    ally0 = Character("Knight", 98520, (300, 520), owner_id=1)
+    ally0.spawn_fx_timer = 0.0
+    state0["characters"].append(ally0)
+    caster0.process_effects(0.01, state0)
+    assert abs(caster0.get_current_basic_damage() - 36.0 * 1.20) < 1e-6, \
+        "场上存在其他近战角色时攻击力没有提升20%"
+
+    # 普攻：3次60%攻击力物理伤害；无共鸣总伤 3×36×60%=64.8
+    state1, caster1, targets1 = duel(98511)
+    target1 = targets1[0]
+    caster1.fire_basic_attack(target1, state1)
+    assert len(state1["projectiles"]) == 3, "剑灵普攻不是3次剑气"
+    assert all(abs(p.damage - 36.0 * 0.60) < 1e-6 for p in state1["projectiles"]), \
+        "每道剑气伤害不是60%攻击力=21.6"
+    hp_before = target1.hp
+    advance_projectiles(state1)
+    assert not state1["projectiles"], "三道剑气未全部命中"
+    assert abs((hp_before - target1.hp) - (36.0 * 0.60 * 3.0)) < 1e-6, \
+        "3次60%普攻合计伤害不是64.8"
+    # 有近战共鸣时每道 43.2×60%=25.92，总计77.76
+    state1b, caster1b, targets1b = duel(98513, with_melee_ally=True)
+    target1b = targets1b[0]
+    caster1b.fire_basic_attack(target1b, state1b)
+    assert all(abs(p.damage - 43.2 * 0.60) < 1e-6 for p in state1b["projectiles"]), \
+        "有共鸣时每道剑气伤害不是 43.2×60%"
+    hp_before = target1b.hp
+    advance_projectiles(state1b)
+    assert abs((hp_before - target1b.hp) - (43.2 * 0.60 * 3.0)) < 1e-6
+
+    # 御剑飞行：250%攻击力物理伤害，(36×250%=90)；命中沿途敌人并落在地图角落
+    state2, caster2, targets2 = duel(98521, [(560, 560), (680, 680)])
+    target2, off2 = targets2
+    corner = pg.Vector2(
+        engine_module.ARENA_RECT.right - caster2.radius,
+        engine_module.ARENA_RECT.bottom - caster2.radius,
+    )
+    start2 = pg.Vector2(300, 300)
+    dash_vec = corner - start2
+    dash_perp = pg.Vector2(-dash_vec.y, dash_vec.x)
+    if dash_perp.length_squared() > 0:
+        dash_perp = dash_perp.normalize()
+    target2.pos = start2 + dash_vec * 0.5
+    off2.pos = target2.pos + dash_perp * 100.0
+    target2.update_rect()
+    off2.update_rect()
+    caster2.mp = caster2.max_mp
+    with mock_patch.object(engine_module.random, "choice", return_value=corner):
+        caster2.cast_skill(state2)
+    assert abs((1000.0 - target2.hp) - 90.0) < 1e-6, \
+        "御剑飞行伤害不是250%×36=90物理伤害"
+    assert abs((1000.0 - off2.hp) - 0.0) < 1e-6, "御剑飞行误伤路径外敌人"
+    assert abs(caster2.pos.x - corner.x) < 1e-6 and abs(caster2.pos.y - corner.y) < 1e-6, \
+        "御剑飞行没有落在地图角落"
+    giant_swords = [
+        effect for effect in state2["design_effects"]
+        if getattr(effect, "effect_type", None) == "giant_sword"
+    ]
+    assert len(giant_swords) == 1, "御剑飞行没有生成巨剑动画"
+    sword_fx = giant_swords[0]
+    assert abs(sword_fx.lifetime - game.SWORD_SPIRIT_GIANT_SWORD_DURATION) < 1e-6
+    start_pos = pg.Vector2(sword_fx.data.get("start"))
+    sword_fx.update(0.20, state2)
+    assert (sword_fx.pos - start_pos).length() > 1.0, "巨剑动画没有沿路径飞行"
+    sword_fx.update(0.30, state2)
+    assert not sword_fx.alive, "巨剑动画结束后没有消失"
+
+    # 有近战共鸣时御剑飞行伤害为 43.2×250%=108
+    state3, caster3, targets3 = duel(98531, [(560, 560)], with_melee_ally=True)
+    target3 = targets3[0]
+    corner3 = pg.Vector2(
+        engine_module.ARENA_RECT.right - caster3.radius,
+        engine_module.ARENA_RECT.bottom - caster3.radius,
+    )
+    target3.pos = pg.Vector2(300, 300) + (corner3 - pg.Vector2(300, 300)) * 0.5
+    target3.update_rect()
+    caster3.mp = caster3.max_mp
+    with mock_patch.object(engine_module.random, "choice", return_value=corner3):
+        caster3.cast_skill(state3)
+    assert abs((1000.0 - target3.hp) - (43.2 * 2.5)) < 1e-6, \
+        "御剑飞行未应用兵器共鸣后的250%攻击力"
+    print("[swordspirit] 剑灵重做 OK（870HP/36攻 / 3×60%普攻 / 共鸣+20% / 250%巨剑贯穿+动画）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -5348,5 +5497,6 @@ if __name__ == "__main__":
     check_bloodhunter_rework()
     check_aurora_rework()
     check_hive_mind_rework()
+    check_sword_spirit_rework()
     check_boss_portraits()
     print("ALL PASS")

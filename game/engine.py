@@ -2963,6 +2963,16 @@ class DesignEffect:
                 arc = GRENADIER_SHELL_ARC_HEIGHT * 4.0 * p * (1.0 - p)
                 self.pos = pygame.Vector2(ground.x, ground.y - arc)
 
+        elif self.effect_type == "giant_sword":
+            start = pygame.Vector2(self.data.get("start", self.pos))
+            end = pygame.Vector2(self.data.get("end", self.pos))
+            duration = max(
+                0.01, float(self.data.get("duration", SWORD_SPIRIT_GIANT_SWORD_DURATION))
+            )
+            progress = clamp(self.timer / duration, 0.0, 1.0)
+            eased = 1.0 - (1.0 - progress) * (1.0 - progress)
+            self.pos = start.lerp(end, eased)
+
         elif self.effect_type == "fate_link":
             if self.lifetime <= 0:
                 owner = self.owner
@@ -3756,6 +3766,118 @@ class DesignEffect:
             pygame.draw.lines(
                 overlay, (172, 242, 232, 238), True, wall_corners(), 2,
             )
+        elif self.effect_type == "giant_sword":
+            start = pygame.Vector2(self.data.get("start", self.pos))
+            end = pygame.Vector2(self.data.get("end", self.pos))
+            center = pygame.Vector2(self.pos)
+            direction = self.data.get("direction")
+            if direction is None:
+                direction = end - start
+            else:
+                direction = pygame.Vector2(direction)
+            if direction.length_squared() > 0:
+                direction = direction.normalize()
+            else:
+                direction = pygame.Vector2(1.0, 0.0)
+            side_axis = pygame.Vector2(-direction.y, direction.x)
+            duration = max(
+                0.01, float(self.data.get("duration", SWORD_SPIRIT_GIANT_SWORD_DURATION))
+            )
+            progress = clamp(self.timer / duration, 0.0, 1.0)
+            alpha = int(238 * (1.0 - 0.55 * progress))
+            sword_length = float(self.data.get("length", SWORD_SPIRIT_GIANT_SWORD_LENGTH))
+            sword_width = float(self.data.get("width", SWORD_SPIRIT_GIANT_SWORD_WIDTH))
+
+            # 身后残影：从起点拖到当前位置的巨剑光带
+            trail_end = center
+            if (trail_end - start).length_squared() > 4.0:
+                trail_half = sword_width * (0.62 - 0.20 * progress)
+                trail = [
+                    start + side_axis * trail_half,
+                    start - side_axis * trail_half,
+                    trail_end - side_axis * trail_half * 0.6,
+                    trail_end + side_axis * trail_half * 0.6,
+                ]
+                pygame.draw.polygon(
+                    overlay, (142, 220, 244, int(alpha * 0.22)), trail,
+                )
+                pygame.draw.line(
+                    overlay, (214, 242, 255, int(alpha * 0.55)),
+                    (round(start.x), round(start.y)),
+                    (round(trail_end.x), round(trail_end.y)),
+                    max(2, round(sword_width * 0.16)),
+                )
+
+            guard_pos = center - direction * (sword_length * 0.16)
+            tip = center + direction * (sword_length * 0.64)
+            butt = center - direction * (sword_length * 0.43)
+            blade_half = sword_width * 0.46
+            blade = [
+                guard_pos + side_axis * blade_half,
+                guard_pos - side_axis * blade_half,
+                center - direction * (sword_length * 0.02) - side_axis * (blade_half * 0.72),
+                tip,
+                center - direction * (sword_length * 0.02) + side_axis * (blade_half * 0.72),
+            ]
+            glow = [
+                guard_pos + side_axis * (blade_half * 1.45),
+                guard_pos - side_axis * (blade_half * 1.45),
+                tip + direction * (sword_length * 0.08),
+            ]
+            pygame.draw.polygon(
+                overlay, (150, 226, 248, int(alpha * 0.26)), glow,
+            )
+            pygame.draw.polygon(
+                overlay, (244, 250, 255, alpha), blade,
+            )
+            pygame.draw.lines(
+                overlay, (183, 228, 250, alpha), True, blade, 2,
+            )
+            pygame.draw.line(
+                overlay, (210, 240, 255, alpha),
+                (round(guard_pos.x), round(guard_pos.y)),
+                (round(tip.x), round(tip.y)),
+                max(1, round(sword_width * 0.10)),
+            )
+            # 护手
+            guard_half = sword_width * 0.80
+            guard_a = guard_pos + side_axis * guard_half - direction * 3.0
+            guard_b = guard_pos - side_axis * guard_half - direction * 3.0
+            py_guard = [
+                guard_pos + side_axis * guard_half + direction * 3.0,
+                guard_a,
+                guard_b,
+                guard_pos - side_axis * guard_half + direction * 3.0,
+            ]
+            pygame.draw.polygon(overlay, (192, 226, 247, alpha), py_guard)
+            pygame.draw.lines(overlay, (243, 251, 255, alpha), True, py_guard, 2)
+            # 剑柄与剑首
+            pygame.draw.line(
+                overlay, (170, 202, 230, alpha),
+                (round(guard_pos.x), round(guard_pos.y)),
+                (round(butt.x), round(butt.y)),
+                max(4, round(sword_width * 0.20)),
+            )
+            pygame.draw.line(
+                overlay, (235, 246, 255, alpha),
+                (round(guard_pos.x), round(guard_pos.y)),
+                (round(butt.x), round(butt.y)),
+                max(2, round(sword_width * 0.07)),
+            )
+            pygame.draw.circle(
+                overlay, (214, 238, 253, alpha),
+                (round(butt.x), round(butt.y)), max(4, round(sword_width * 0.20)),
+            )
+            for index in range(3):
+                spark_t = 0.25 + index * 0.25
+                spark_pos = start.lerp(center, clamp(spark_t, 0.0, 1.0))
+                spark_pos += side_axis * ((index - 1) * sword_width * 0.42)
+                pygame.draw.circle(
+                    overlay, (236, 248, 255, int(alpha * 0.65)),
+                    (round(spark_pos.x), round(spark_pos.y)),
+                    max(2, round(sword_width * (0.07 + 0.02 * index))),
+                )
+
         elif self.effect_type == "water_fish":
             fish_center = (round(self.pos.x), round(self.pos.y))
             pygame.draw.circle(overlay, (*SEA_SAGE_FISH_COLOR, 220), fish_center, max(4, round(self.radius)))
@@ -4736,6 +4858,7 @@ def fire_design_basic_attack(attacker, target, game_state):
         return  # 雀影附着中不普攻
     if target is None or not target.alive:
         return
+    attacker._design_cached_characters = game_state["characters"]
     if role_num == 55:
         # 55 榴弹炮手：弹匣打空后进入换弹，换弹期间无法普攻
         if (
@@ -4821,6 +4944,32 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.phantom_lancer_spear_hunt_timer = max(getattr(attacker, "phantom_lancer_spear_hunt_timer", 0.0), PHANTOM_LANCER_SPEAR_HUNT_DURATION)
         if random.random() < 0.5:
             cast_design_skill(attacker, game_state, "phantom_lancer_throw")
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
+    if role_num == 85:
+        # 85 剑灵【御剑飞刺】：普攻连出 3 道剑气，每道 60% 攻击力物理伤害
+        direction = target.pos - attacker.pos
+        if direction.length_squared() == 0:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        shot_damage = (
+            attacker.get_current_basic_damage()
+            * SWORD_SPIRIT_BASIC_RATIO
+            * attacker.get_target_attack_bonus(target)
+        )
+        for _ in range(SWORD_SPIRIT_BASIC_HITS):
+            spawn_design_projectile(
+                attacker,
+                game_state,
+                direction,
+                shot_damage,
+                attacker.get_design_damage_type("basic"),
+                SWORD_SPIRIT_COLOR,
+                speed=max(attacker.config.get("projectile_speed", 310.0), 380.0),
+                max_range=attacker.get_current_attack_range(),
+                visual_shape="qi_sword",
+            )
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
@@ -5891,6 +6040,7 @@ def cast_design_skill(caster, game_state, token=None):
         return False
     token = token or caster.design_meta.get("skill_token")
     role_num = caster.design_meta.get("role_num")
+    caster._design_cached_characters = game_state["characters"]
     enemies = [target for target in get_targetables(game_state) if target.alive and target.owner_id != caster.owner_id]
     if token != "mimic":
         game_state["last_design_skill_token"] = token
@@ -7810,11 +7960,39 @@ def cast_design_skill(caster, game_state, token=None):
             pygame.Vector2(ARENA_RECT.right - caster.radius, ARENA_RECT.bottom - caster.radius),
         ]
         corner = random.choice(corners)
-        game_state["beam_events"].append(BeamEvent(caster.pos, corner, (250, 250, 250)))
+        start_pos = pygame.Vector2(caster.pos)
+        dash_direction = corner - start_pos
+        if dash_direction.length_squared() > 0:
+            dash_direction = dash_direction.normalize()
+        else:
+            dash_direction = pygame.Vector2(1.0, 0.0)
+        dash_damage = caster.get_current_basic_damage() * SWORD_SPIRIT_DASH_RATIO
+        add_design_effect(
+            game_state,
+            DesignEffect(
+                "giant_sword",
+                caster,
+                start_pos,
+                lifetime=SWORD_SPIRIT_GIANT_SWORD_DURATION,
+                duration=SWORD_SPIRIT_GIANT_SWORD_DURATION,
+                start=start_pos,
+                end=corner,
+                direction=dash_direction,
+                length=SWORD_SPIRIT_GIANT_SWORD_LENGTH,
+                width=SWORD_SPIRIT_GIANT_SWORD_WIDTH,
+                color=SWORD_SPIRIT_COLOR,
+            ),
+        )
+        game_state["beam_events"].append(BeamEvent(start_pos, corner, (250, 250, 255)))
         for enemy in enemies:
-            if distance_point_to_segment(enemy.pos, caster.pos, corner) <= enemy.radius + 16:
-                enemy.take_damage(30.0, source=caster, damage_type="design_physical_sword_dash", game_state=game_state)
-        caster.pos = corner
+            if (distance_point_to_segment(enemy.pos, start_pos, corner)
+                    <= enemy.radius + SWORD_SPIRIT_DASH_LINE_HALF_WIDTH):
+                enemy.take_damage(
+                    dash_damage, source=caster,
+                    damage_type="design_physical_sword_dash",
+                    game_state=game_state,
+                )
+        caster.pos = pygame.Vector2(corner)
         caster.update_rect()
     elif token == "chain_net":
         for enemy in enemies:

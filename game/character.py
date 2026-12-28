@@ -1542,12 +1542,12 @@ class Character:
             damage *= 1.0 + 1.2 * missing_ratio
         if self.job_name == MECHANIST_JOB_NAME and self.design_mechanist_attack_bonus > 0:
             damage *= 1.0 + self.design_mechanist_attack_bonus
-        if self.job_name == "DesignRole85_sword_spirit":
+        if self.job_name == SWORD_SPIRIT_JOB_NAME:
             if any(
                 other.alive and other.owner_id == self.owner_id and other is not self and other.get_current_basic_attack_type() == "melee"
                 for other in getattr(self, "_design_cached_characters", [])
             ):
-                damage *= 1.2
+                damage *= 1.0 + SWORD_SPIRIT_MELEE_RESONANCE_BONUS
         if self.job_name == "DesignRole91_phantom_lancer":
             speed_ratio = (self.move_speed * self.get_speed_modifier()) / 100.0
             damage += max(0.0, speed_ratio - 1.0) * 60.0
