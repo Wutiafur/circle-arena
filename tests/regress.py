@@ -5193,6 +5193,12 @@ def check_hive_mind_rework():
     larvae0 = larvae_of(state0, caster0)
     assert len(larvae0) == 3, "累计受伤达到20点没有召唤3只幼虫"
     assert abs(caster0.design_hive_damage_accum) < 1e-6
+    caster0.take_damage(
+        25.0, source=targets0[0], damage_type="basic_melee", game_state=state0,
+    )
+    assert len(larvae_of(state0, caster0)) == 6, "单次受伤跨过20点未召唤新一批幼虫"
+    assert abs(caster0.design_hive_damage_accum) < 1e-6, \
+        "触发后受伤累计没有清零重新计（多余伤害不应保留）"
     larva = larvae0[0]
     assert abs(larva.hp - 5.0) < 1e-6 and abs(larva.max_hp - 5.0) < 1e-6, \
         "幼虫生命不是5"
