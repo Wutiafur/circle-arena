@@ -6677,10 +6677,7 @@ def cast_design_skill(caster, game_state, token=None):
             return True
         if role_num == 113:
             if token == "potion_wild":
-                for ally in game_state.get("characters", []):
-                    if ally.alive and ally.owner_id == caster.owner_id:
-                        ally.design_wild_brew_timer = max(getattr(ally, "design_wild_brew_timer", 0.0), WILD_BREW_DURATION)
-                return True
+                return False
             allies = [c for c in game_state.get("characters", []) if c.alive and c.owner_id == caster.owner_id and c is not caster]
             if not allies:
                 return False

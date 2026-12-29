@@ -9248,6 +9248,117 @@ def check_bannerbearer_rework():
     print("[bannerbearer] 战旗守护者重做 OK（110MP军旗 / 140光环攻速+15%受伤-10%吸血20% / 3次耐久 / 20秒脚下重生）")
 
 
+def check_soul_alchemist_rework():
+    """灵魂药剂师：8秒药箱三色药剂与群发药剂；移除狂野配方。"""
+    from game.character import Character
+    from game.engine import cast_design_skill
+    from unittest.mock import patch as mock_patch
+
+    job = "DesignRole113_soul_alchemist"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "灵魂药剂师"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 950.0) < 1e-6
+    assert abs(data["attack_damage"] - 10.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.85) < 1e-6
+    assert abs(data["move_speed"] - 115.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(game.POTION_INTERVAL - 8.0) < 1e-6
+    assert abs(game.POTION_HASTE_BONUS - 0.25) < 1e-6
+    assert abs(game.POTION_HASTE_DURATION - 3.0) < 1e-6
+    assert abs(game.POTION_HEAL_RATIO - 0.06) < 1e-6
+    assert abs(game.POTION_SHIELD_RATIO - 0.10) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("被动-药箱：每 8 秒自动生成 1 瓶随机药剂并投给最近同队角色",
+                   "蓝色药剂=攻速 +25% 持续 3 秒",
+                   "绿色药剂=立即回复 6% 最大生命",
+                   "金色药剂=获得 10% 最大生命护盾",
+                   "主动-群发药剂：同时向全体同队角色各投 1 瓶（颜色随机）"):
+        assert phrase in description, "灵魂药剂师技能描述缺少: %s" % phrase
+    assert "狂野配方" not in description, "狂野配方旧描述未移除"
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每8秒自动生成1瓶随机药剂投给最近同队角色",
+                   "蓝色=攻速+25%持续3秒", "绿色=回复6%最大生命",
+                   "金色=获得10%最大生命护盾",
+                   "同时向全体同队角色各投1瓶随机药剂（颜色随机）"):
+        assert phrase in rows_text, "灵魂药剂师技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        ally_a = Character("DesignRole79_outlaw", id_base + 1, (340, 300), owner_id=1)
+        ally_b = Character("DesignRole79_outlaw", id_base + 2, (400, 300), owner_id=1)
+        enemy = Character("DesignRole79_outlaw", id_base + 3, (600, 300), owner_id=2)
+        for character in (caster, ally_a, ally_b, enemy):
+            character.spawn_fx_timer = 0.0
+            character.physical_resistance = 1.0
+            character.spell_resistance = 1.0
+            character.max_hp = 2000.0
+            character.hp = 1000.0
+        state["characters"] = [caster, ally_a, ally_b, enemy]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, ally_a, ally_b, enemy
+
+    # 药箱：每8秒投给最近同队角色；蓝=攻速+25%3秒、绿=回复6%最大生命、金=10%最大生命护盾
+    state0, caster0, ally_a0, ally_b0, enemy0 = duel(113001)
+    with mock_patch("game.character.random.random", return_value=0.1):
+        caster0.process_effects(7.9, state0)
+        assert abs(ally_a0.design_potion_haste_timer) < 1e-6, \
+            "药箱未到8秒就投药"
+        caster0.process_effects(0.2, state0)
+    assert abs(ally_a0.design_potion_haste_timer - 3.0) < 1e-6, \
+        "蓝色药剂没有给予3秒攻速buff"
+    assert abs(ally_a0.get_attack_interval_multiplier() - 1.0 / 1.25) < 1e-6, \
+        "蓝色药剂没有使攻速+25%"
+    assert ally_b0.design_potion_haste_timer == 0.0, \
+        "药箱没有投给最近的同队角色"
+    state1, caster1, ally_a1, ally_b1, enemy1 = duel(113011)
+    with mock_patch("game.character.random.random", return_value=0.5):
+        caster1.process_effects(8.0, state1)
+    assert abs(ally_a1.hp - (1000.0 + 2000.0 * 0.06)) < 1e-6, \
+        "绿色药剂没有回复6%最大生命"
+    assert abs(ally_b1.hp - 1000.0) < 1e-6
+    state2, caster2, ally_a2, ally_b2, enemy2 = duel(113021)
+    ally_a2.true_shield = 0.0
+    with mock_patch("game.character.random.random", return_value=0.9):
+        caster2.process_effects(8.0, state2)
+    assert abs(ally_a2.true_shield - 2000.0 * 0.10) < 1e-6, \
+        "金色药剂没有给予10%最大生命护盾"
+    assert ally_b2.true_shield == 0.0
+
+    # 群发药剂：全体同队角色各1瓶，颜色随机；消耗MP
+    state3, caster3, ally_a3, ally_b3, enemy3 = duel(113031)
+    ally_a3.hp = 1000.0
+    ally_b3.hp = 1000.0
+    caster3.mp = caster3.max_mp
+    with mock_patch(
+        "game.character.random.random",
+        side_effect=[0.1, 0.5, 0.9],
+    ):
+        caster3.cast_skill(state3)
+    assert abs(ally_a3.design_potion_haste_timer - 3.0) < 1e-6, \
+        "群发药剂第一名队友没有获得蓝色药剂"
+    assert abs(ally_b3.hp - (1000.0 + 2000.0 * 0.06)) < 1e-6, \
+        "群发药剂第二名队友没有获得绿色药剂"
+    assert abs(caster3.mp) < 1e-6, "群发药剂没有消耗满MP"
+    assert enemy3.design_potion_haste_timer == 0.0 and enemy3.true_shield == 0.0, \
+        "药剂被错误投给敌方"
+
+    # 狂野配方旧主动已移除
+    state4, caster4, ally_a4, ally_b4, enemy4 = duel(113041)
+    assert cast_design_skill(caster4, state4, "potion_wild") is False, \
+        "旧主动狂野配方仍可施放"
+    assert caster4.design_wild_brew_timer == 0.0
+    assert ally_a4.design_wild_brew_timer == 0.0
+    assert ally_b4.design_wild_brew_timer == 0.0
+    print("[soulalchemist] 灵魂药剂师重做 OK（8秒最近队友三色药剂 / 群发全体同队1瓶随机 / 旧狂野配方移除）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -9356,5 +9467,6 @@ if __name__ == "__main__":
     check_soul_moth_rework()
     check_railhog_rework()
     check_bannerbearer_rework()
+    check_soul_alchemist_rework()
     check_boss_portraits()
     print("ALL PASS")
