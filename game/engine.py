@@ -1491,7 +1491,13 @@ class Projectile:
                 if dealt > 0 and self.charm_duration > 0 and hasattr(target, "apply_charm"):
                     target.apply_charm(self.owner_id, self.charm_duration)
                 if dealt > 0 and self.source_kind == "design_physical_twin_white" and hasattr(self.owner, "add_true_shield"):
-                    self.owner.add_true_shield(TWIN_MIRROR_WHITE_SHIELD)
+                    if hasattr(self.owner, "get_twin_mirror_form_max_hp"):
+                        white_max_hp = self.owner.get_twin_mirror_form_max_hp("white")
+                    else:
+                        white_max_hp = self.owner.max_hp
+                    self.owner.add_true_shield(
+                        white_max_hp * TWIN_MIRROR_WHITE_SHIELD_RATIO
+                    )
                 if dealt > 0 and callable(self.on_hit):
                     self.on_hit(self, target, dealt, game_state)
                 if dealt > 0:
@@ -2536,13 +2542,64 @@ class DesignEffect:
             self.data["tick_timer"] = tick_timer
             if self.lifetime <= 0:
                 self.alive = False
+        elif self.effect_type == "twin_white_lotus":
+            owner = self.owner
+            if owner is None or not getattr(owner, "alive", False):
+                self.alive = False
+            else:
+                self.pos = pygame.Vector2(owner.pos)
+                self.radius = float(self.data.get("radius", self.radius))
+                interval = max(
+                    0.05,
+                    float(self.data.get("tick_interval", TWIN_MIRROR_WHITE_LOTUS_TICK)),
+                )
+                self.data["tick_accumulator"] = (
+                    self.data.get("tick_accumulator", 0.0) + dt
+                )
+                while (
+                    self.data["tick_accumulator"] + 1e-9 >= interval
+                    and getattr(owner, "alive", False)
+                ):
+                    self.data["tick_accumulator"] -= interval
+                    if hasattr(owner, "get_twin_mirror_form_max_hp"):
+                        white_max_hp = owner.get_twin_mirror_form_max_hp("white")
+                    else:
+                        white_max_hp = owner.max_hp
+                    heal_amount = white_max_hp * float(
+                        self.data.get("heal_ratio", TWIN_MIRROR_WHITE_LOTUS_HEAL_RATIO)
+                    )
+                    radius = float(self.data.get("radius", self.radius))
+                    for ally in game_state.get("characters", []):
+                        if (
+                            getattr(ally, "alive", False)
+                            and ally.owner_id == owner.owner_id
+                            and (ally.pos - self.pos).length()
+                            <= radius + getattr(ally, "radius", 0)
+                        ):
+                            ally.heal(heal_amount)
+                    for enemy in get_targetables(game_state):
+                        if not enemy.alive or enemy.owner_id == owner.owner_id:
+                            continue
+                        if (
+                            (enemy.pos - self.pos).length()
+                            <= radius + getattr(enemy, "radius", 0)
+                        ):
+                            direction = enemy.pos - owner.pos
+                            if direction.length_squared() == 0:
+                                direction = random_unit_vector()
+                            enemy.apply_knockback(
+                                direction,
+                                float(self.data.get("knockback", TWIN_MIRROR_WHITE_KNOCKBACK)),
+                            )
+                if self.lifetime <= 1e-9:
+                    self.alive = False
         elif self.effect_type == "mirror_void":
             self.affect_targets(
                 game_state,
                 lambda target: (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0),
                 lambda target: self._pull_target(target, dt, self.data.get("pull", 55.0)),
             )
-            if self.lifetime <= 0:
+            if self.lifetime <= 1e-9:
                 affected = [
                     target
                     for target in get_targetables(game_state)
@@ -3705,6 +3762,35 @@ class DesignEffect:
             pygame.draw.circle(
                 overlay, (*WEAVER_SATIN_COLOR, int(90 + 100 * progress)),
                 (cx, cy), 5 + int(progress * 6), 1,
+            )
+        elif self.effect_type == "twin_white_lotus":
+            center = (round(self.pos.x), round(self.pos.y))
+            pulse = 0.5 + 0.5 * math.sin(self.timer * 4.2)
+            radius = max(8, round(self.radius))
+            pygame.draw.circle(
+                overlay, (255, 252, 240, int(26 + 18 * pulse)), center, radius,
+            )
+            pygame.draw.circle(
+                overlay, (255, 247, 224, int(150 + 70 * pulse)),
+                center, radius, 3,
+            )
+            pygame.draw.circle(
+                overlay, (238, 246, 255, int(95 + 55 * pulse)),
+                center, max(4, radius - 9), 1,
+            )
+            for index in range(8):
+                angle = index * (math.pi / 4.0) + self.timer * 0.35
+                petal_x = self.pos.x + math.cos(angle) * radius * 0.68
+                petal_y = self.pos.y + math.sin(angle) * radius * 0.68
+                petal_rect = pygame.Rect(
+                    round(petal_x - 7), round(petal_y - 4), 14, 8,
+                )
+                pygame.draw.ellipse(
+                    overlay, (255, 250, 236, int(110 + 70 * pulse)), petal_rect,
+                )
+            pygame.draw.circle(
+                overlay, (255, 255, 255, int(180 + 60 * pulse)), center,
+                max(3, round(radius * 0.14)),
             )
         elif self.effect_type == "mirror_void":
             pygame.draw.circle(overlay, (92, 88, 104, 82), (round(self.pos.x), round(self.pos.y)), round(self.radius))
@@ -4967,6 +5053,8 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
 def fire_design_basic_attack(attacker, target, game_state):
     if getattr(attacker, "design_powder_dying", False):
         return
+    if getattr(attacker, "twin_mirror_chant_timer", 0.0) > 0:
+        return
     role_num = attacker.design_meta.get("role_num")
     if getattr(attacker, "design_fear_timer", 0.0) > 0:
         return
@@ -5960,7 +6048,7 @@ def fire_design_basic_attack(attacker, target, game_state):
     else:
         direction = target.pos - attacker.pos
         if role_num == 93:
-            if getattr(attacker, "twin_mirror_form", "white") == "white":
+            if getattr(attacker, "twin_mirror_form", "black") == "white":
                 spawn_design_projectile(
                     attacker,
                     game_state,
@@ -5972,16 +6060,39 @@ def fire_design_basic_attack(attacker, target, game_state):
                     max_range=attacker.get_current_attack_range(),
                 )
             else:
+                black_max_hp = (
+                    attacker.get_twin_mirror_form_max_hp("black")
+                    if hasattr(attacker, "get_twin_mirror_form_max_hp")
+                    else attacker.max_hp
+                )
+                black_hit_damage = (
+                    black_max_hp * TWIN_MIRROR_BLACK_HIT_RATIO
+                    * attacker.get_target_attack_bonus(target)
+                )
+
+                def twin_black_extra_hits(projectile, hit_target, dealt, hit_state, _damage=black_hit_damage):
+                    if dealt <= 0 or hit_target is None:
+                        return
+                    for _ in range(TWIN_MIRROR_BLACK_HITS - 1):
+                        if not getattr(hit_target, "alive", False):
+                            break
+                        hit_target.take_damage(
+                            _damage,
+                            source=attacker,
+                            damage_type="design_spell_twin_black",
+                            game_state=hit_state,
+                        )
+
                 spawn_design_projectile(
                     attacker,
                     game_state,
                     direction,
-                    damage + TWIN_MIRROR_BLACK_ATTACK_BONUS,
-                    "design_physical_twin_black",
+                    black_hit_damage,
+                    "design_spell_twin_black",
                     TWIN_MIRROR_BLACK_COLOR,
                     speed=max(attacker.config.get("projectile_speed", 310.0) * 1.35, 420.0),
                     max_range=attacker.get_current_attack_range(),
-                    pierce=True,
+                    on_hit=twin_black_extra_hits,
                 )
             attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
             attacker.on_attack_committed()
@@ -6180,6 +6291,8 @@ def fire_design_basic_attack(attacker, target, game_state):
 
 def cast_design_skill(caster, game_state, token=None):
     if getattr(caster, "design_powder_dying", False):
+        return False
+    if getattr(caster, "twin_mirror_chant_timer", 0.0) > 0:
         return False
     if getattr(caster, "design_banished", False):
         return False
@@ -6720,15 +6833,32 @@ def cast_design_skill(caster, game_state, token=None):
         if random.random() < 0.30:
             add_windstorm_volley()
     elif role_num == 93 or token == "twin_mirror_pulse":
-        current_form = getattr(caster, "twin_mirror_form", "white")
+        current_form = getattr(caster, "twin_mirror_form", "black")
         if current_form == "white":
-            caster.heal(TWIN_MIRROR_WHITE_HEAL)
-            for enemy in enemies:
-                if (enemy.pos - caster.pos).length() <= 40.0 + getattr(enemy, "radius", 0) and isinstance(enemy, Character):
-                    enemy.apply_knockback(enemy.pos - caster.pos, TWIN_MIRROR_WHITE_KNOCKBACK)
+            add_design_effect(
+                game_state,
+                DesignEffect(
+                    "twin_white_lotus",
+                    caster,
+                    pygame.Vector2(caster.pos),
+                    radius=TWIN_MIRROR_WHITE_LOTUS_RADIUS,
+                    lifetime=TWIN_MIRROR_WHITE_LOTUS_DURATION,
+                    tick_interval=TWIN_MIRROR_WHITE_LOTUS_TICK,
+                    tick_accumulator=0.0,
+                    heal_ratio=TWIN_MIRROR_WHITE_LOTUS_HEAL_RATIO,
+                    knockback=TWIN_MIRROR_WHITE_KNOCKBACK,
+                ),
+            )
+            caster.twin_mirror_release_timer = TWIN_MIRROR_WHITE_RELEASE_DURATION
+            caster.twin_mirror_chant_timer = 0.0
         else:
             target = select_nearest_enemy(caster, game_state["characters"])
             anchor = pygame.Vector2(target.pos if target is not None else caster.pos)
+            mirror_damage = (
+                TWIN_MIRROR_BLACK_AOE_DAMAGE
+                + caster.get_current_basic_damage()
+                * TWIN_MIRROR_BLACK_ACTIVE_ATTACK_RATIO
+            )
             add_design_effect(
                 game_state,
                 DesignEffect(
@@ -6738,13 +6868,13 @@ def cast_design_skill(caster, game_state, token=None):
                     radius=TWIN_MIRROR_BLACK_PULL_RADIUS,
                     lifetime=TWIN_MIRROR_BLACK_DURATION,
                     pull=TWIN_MIRROR_BLACK_PULL_STRENGTH,
-                    damage=TWIN_MIRROR_BLACK_AOE_DAMAGE,
+                    damage=mirror_damage,
                     slow=TWIN_MIRROR_BLACK_SLOW,
                     slow_duration=TWIN_MIRROR_BLACK_SLOW_DURATION,
                 ),
             )
-        if caster.switch_twin_mirror_form():
-            caster.design_misc_timer = 0.0
+            caster.twin_mirror_chant_timer = TWIN_MIRROR_BLACK_CHANT
+            caster.twin_mirror_release_timer = 0.0
     elif token == "charge_dash":
         target = select_farthest_enemy(caster, game_state["characters"])
         if target is not None:

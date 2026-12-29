@@ -1627,14 +1627,19 @@ class Character:
         return self.job_name == TWIN_MIRROR_JOB_NAME
 
     def init_twin_mirror_state(self):
-        self.twin_mirror_form = "white"
-        self.twin_mirror_white_hp = TWIN_MIRROR_FORM_MAX_HP
-        self.twin_mirror_black_hp = TWIN_MIRROR_FORM_MAX_HP
+        self.twin_mirror_form = "black"
+        self.twin_mirror_white_max_hp = TWIN_MIRROR_WHITE_MAX_HP
+        self.twin_mirror_black_max_hp = TWIN_MIRROR_BLACK_MAX_HP
+        self.twin_mirror_white_hp = self.twin_mirror_white_max_hp
+        self.twin_mirror_black_hp = self.twin_mirror_black_max_hp
         self.twin_mirror_white_locked = False
         self.twin_mirror_black_locked = False
-        self.max_hp = TWIN_MIRROR_FORM_MAX_HP
-        self.hp = TWIN_MIRROR_FORM_MAX_HP
-        self.color = TWIN_MIRROR_WHITE_COLOR
+        self.twin_mirror_chant_timer = 0.0
+        self.twin_mirror_release_timer = 0.0
+        self.twin_mirror_known_active_max_hp = self.twin_mirror_black_max_hp
+        self.max_hp = self.twin_mirror_black_max_hp
+        self.hp = self.twin_mirror_black_max_hp
+        self.color = TWIN_MIRROR_BLACK_COLOR
 
     def twin_mirror_form_hp_attr(self, form):
         return f"twin_mirror_{form}_hp"
@@ -1642,18 +1647,67 @@ class Character:
     def twin_mirror_form_lock_attr(self, form):
         return f"twin_mirror_{form}_locked"
 
+    def twin_mirror_form_max_hp_attr(self, form):
+        return f"twin_mirror_{form}_max_hp"
+
+    def sync_twin_mirror_max_hp(self):
+        """最大生命值提升对白镜/黑镜同时生效（当前形态的增减量同步到双形态）。"""
+        if not self.is_twin_mirror() or not hasattr(self, "twin_mirror_white_max_hp"):
+            return
+        known = float(getattr(self, "twin_mirror_known_active_max_hp", 0.0) or 0.0)
+        current = max(1.0, float(getattr(self, "max_hp", 1.0)))
+        if known <= 0.0:
+            self.twin_mirror_known_active_max_hp = current
+            return
+        if abs(current - known) <= 1e-6:
+            return
+        delta = current - known
+        self.twin_mirror_white_max_hp = max(
+            1.0, self.twin_mirror_white_max_hp + delta
+        )
+        self.twin_mirror_black_max_hp = max(
+            1.0, self.twin_mirror_black_max_hp + delta
+        )
+        self.twin_mirror_known_active_max_hp = current
+        for form in ("white", "black"):
+            max_hp = getattr(self, self.twin_mirror_form_max_hp_attr(form))
+            hp_attr = self.twin_mirror_form_hp_attr(form)
+            setattr(self, hp_attr, min(getattr(self, hp_attr, 0.0), max_hp))
+        self.hp = min(self.hp, self.max_hp)
+
+    def get_twin_mirror_form_max_hp(self, form):
+        self.sync_twin_mirror_max_hp()
+        return float(
+            getattr(
+                self,
+                self.twin_mirror_form_max_hp_attr(form),
+                TWIN_MIRROR_WHITE_MAX_HP if form == "white" else TWIN_MIRROR_BLACK_MAX_HP,
+            )
+        )
+
     def set_twin_mirror_form(self, form):
         if not self.is_twin_mirror():
             return
+        if form not in ("white", "black"):
+            return
+        self.sync_twin_mirror_max_hp()
         self.twin_mirror_form = form
-        self.hp = getattr(self, self.twin_mirror_form_hp_attr(form), self.hp)
-        self.max_hp = TWIN_MIRROR_FORM_MAX_HP
+        form_max_hp = getattr(self, self.twin_mirror_form_max_hp_attr(form), self.max_hp)
+        self.max_hp = form_max_hp
+        self.hp = min(
+            getattr(self, self.twin_mirror_form_hp_attr(form), self.hp),
+            self.max_hp,
+        )
+        self.twin_mirror_known_active_max_hp = self.max_hp
+        self.twin_mirror_chant_timer = 0.0
+        self.twin_mirror_release_timer = 0.0
         self.color = TWIN_MIRROR_WHITE_COLOR if form == "white" else TWIN_MIRROR_BLACK_COLOR
         self.update_rect()
 
     def switch_twin_mirror_form(self, force=False):
         if not self.is_twin_mirror():
             return False
+        self.sync_twin_mirror_max_hp()
         current_form = self.twin_mirror_form
         next_form = "black" if current_form == "white" else "white"
         next_hp = getattr(self, self.twin_mirror_form_hp_attr(next_form), 0.0)
@@ -1670,13 +1724,15 @@ class Character:
     def apply_twin_mirror_background_heal(self, amount):
         if not self.is_twin_mirror() or amount <= 0:
             return 0.0
+        self.sync_twin_mirror_max_hp()
         inactive_form = "black" if self.twin_mirror_form == "white" else "white"
         hp_attr = self.twin_mirror_form_hp_attr(inactive_form)
         lock_attr = self.twin_mirror_form_lock_attr(inactive_form)
+        max_hp = getattr(self, self.twin_mirror_form_max_hp_attr(inactive_form), self.max_hp)
         previous = getattr(self, hp_attr, 0.0)
-        healed = min(TWIN_MIRROR_FORM_MAX_HP, previous + amount)
+        healed = min(max_hp, previous + amount)
         setattr(self, hp_attr, healed)
-        if getattr(self, lock_attr, False) and healed >= TWIN_MIRROR_FORM_MAX_HP * TWIN_MIRROR_UNLOCK_RATIO:
+        if getattr(self, lock_attr, False) and healed >= max_hp * TWIN_MIRROR_UNLOCK_RATIO:
             setattr(self, lock_attr, False)
         return healed - previous
 
@@ -1687,6 +1743,17 @@ class Character:
         setattr(self, self.twin_mirror_form_hp_attr(current_form), 0.0)
         setattr(self, self.twin_mirror_form_lock_attr(current_form), True)
         return self.switch_twin_mirror_form(force=True)
+
+    def finish_twin_mirror_release(self):
+        """白莲/落影释放完毕：另一形态未锁定则立即自动切换。"""
+        if not self.is_twin_mirror():
+            return False
+        self.twin_mirror_chant_timer = 0.0
+        self.twin_mirror_release_timer = 0.0
+        if self.switch_twin_mirror_form():
+            self.design_misc_timer = 0.0
+            return True
+        return False
 
     def get_soul_arbiter_chain_limit(self):
         return SOUL_ARBITER_HUNT_CHAIN_LIMIT if self.soul_arbiter_hunt_timer > 0 else 1
@@ -7997,6 +8064,8 @@ class Character:
         # 149 共鸣咏者【慈光共鸣】：把「有角色获得治疗」这一事件广播给场上的共鸣咏者
         if healed > 0:
             notify_heal_observed(self, healed)
+            if self.is_twin_mirror() and hasattr(self, "twin_mirror_form"):
+                self.apply_twin_mirror_background_heal(healed)
         return healed
 
     def gain_mp_scaled(self, amount, reason):
@@ -8006,6 +8075,8 @@ class Character:
         self.gain_mp(amount * self.max_mp / MAX_MP, reason)
 
     def gain_mp(self, amount, reason):
+        if self.is_twin_mirror() and getattr(self, "twin_mirror_chant_timer", 0.0) > 0:
+            return
         # 【增压】开启后 MP 不再积累
         if getattr(self, "mech_overdrive", False):
             return 0.0
@@ -9874,6 +9945,8 @@ class Character:
     def fire_basic_attack(self, target, game_state):
         if getattr(self, "design_powder_dying", False):
             return
+        if self.is_twin_mirror() and getattr(self, "twin_mirror_chant_timer", 0.0) > 0:
+            return
         if self.design_fear_timer > 0:
             return
         if self.disarm_timer > 0:
@@ -10362,6 +10435,8 @@ class Character:
 
     def cast_skill(self, game_state):
         if getattr(self, "design_powder_dying", False):
+            return
+        if self.is_twin_mirror() and getattr(self, "twin_mirror_chant_timer", 0.0) > 0:
             return
         if not self.alive or self.clone_mode is not None:
             return
@@ -11090,6 +11165,20 @@ class Character:
             self.design_collector_orbit_phase = (
                 self.design_collector_orbit_phase + dt * COLLECTOR_ORBIT_PHASE_SPEED
             ) % math.tau
+        if self.is_twin_mirror() and hasattr(self, "twin_mirror_form"):
+            self.sync_twin_mirror_max_hp()
+            if self.twin_mirror_chant_timer > 0:
+                self.twin_mirror_chant_timer = max(
+                    0.0, self.twin_mirror_chant_timer - dt
+                )
+                if self.twin_mirror_chant_timer <= 0:
+                    self.finish_twin_mirror_release()
+            elif self.twin_mirror_release_timer > 0:
+                self.twin_mirror_release_timer = max(
+                    0.0, self.twin_mirror_release_timer - dt
+                )
+                if self.twin_mirror_release_timer <= 0:
+                    self.finish_twin_mirror_release()
         self.apply_passive_mp(dt, game_state)
         self._design_cached_characters = game_state["characters"]
         self.design_recently_hit += dt
@@ -11965,6 +12054,10 @@ class Character:
     def update(self, dt, game_state):
         if not self.alive:
             return
+        twin_chanting_at_start = (
+            self.is_twin_mirror()
+            and getattr(self, "twin_mirror_chant_timer", 0.0) > 0
+        )
 
         if self.attack_anim_timer > 0.0:
             self.attack_anim_timer = max(0.0, self.attack_anim_timer - dt)
@@ -12081,6 +12174,10 @@ class Character:
 
         self.process_effects(dt, game_state)
         if not self.alive:
+            return
+        if twin_chanting_at_start:
+            self.vel *= 0.0
+            self.update_rect()
             return
 
         if self.held_weapon is not None:
@@ -12593,14 +12690,15 @@ class Character:
             active_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 16 - bar_lift), bar_width, bar_height)
             passive_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 10 - bar_lift), bar_width, bar_height)
             mp_rect = pygame.Rect(round(self.pos.x - bar_width / 2), round(self.pos.y - self.radius - 4 - bar_lift), bar_width, bar_height)
-            for rect, hp_value, color, locked, label in (
-                (active_rect, active_hp, self.color, active_locked, "W" if active_form == "white" else "B"),
-                (passive_rect, passive_hp, TWIN_MIRROR_BLACK_COLOR if passive_form == "black" else TWIN_MIRROR_WHITE_COLOR, passive_locked, "W" if passive_form == "white" else "B"),
+            for rect, hp_value, color, locked, label, form in (
+                (active_rect, active_hp, self.color, active_locked, "W" if active_form == "white" else "B", active_form),
+                (passive_rect, passive_hp, TWIN_MIRROR_BLACK_COLOR if passive_form == "black" else TWIN_MIRROR_WHITE_COLOR, passive_locked, "W" if passive_form == "white" else "B", passive_form),
             ):
                 pygame.draw.rect(surface, HEALTH_BG, rect, border_radius=2)
                 if hp_value > 0:
                     fill = rect.copy()
-                    fill.width = max(1, int(rect.width * (hp_value / TWIN_MIRROR_FORM_MAX_HP)))
+                    form_max_hp = max(1.0, self.get_twin_mirror_form_max_hp(form))
+                    fill.width = max(1, int(rect.width * (hp_value / form_max_hp)))
                     pygame.draw.rect(surface, color, fill, border_radius=2)
                 pygame.draw.rect(surface, (76, 76, 76) if locked else BORDER_COLOR, rect, 1, border_radius=2)
                 tag = label_font.render(label, True, BORDER_COLOR)

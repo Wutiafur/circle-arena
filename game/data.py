@@ -3653,19 +3653,31 @@ JOB_RESISTANCE_PROFILES[PHANTOM_LANCER_JOB_NAME] = {
 
 TWIN_MIRROR_JOB_NAME = "DesignRole93_twin_mirror"
 TWIN_MIRROR_FORM_MAX_HP = 650.0
-TWIN_MIRROR_UNLOCK_RATIO = 0.4
+TWIN_MIRROR_WHITE_MAX_HP = 700.0
+TWIN_MIRROR_BLACK_MAX_HP = 1000.0
+TWIN_MIRROR_UNLOCK_RATIO = 0.20
 TWIN_MIRROR_WHITE_COLOR = (244, 244, 244)
 TWIN_MIRROR_BLACK_COLOR = (128, 128, 132)
 TWIN_MIRROR_WHITE_SHIELD = 15.0
+TWIN_MIRROR_WHITE_SHIELD_RATIO = 0.05
 TWIN_MIRROR_WHITE_HEAL = 125.0
 TWIN_MIRROR_WHITE_KNOCKBACK = 50.0
 TWIN_MIRROR_BLACK_ATTACK_BONUS = 5.0
+TWIN_MIRROR_BLACK_HIT_RATIO = 0.02
+TWIN_MIRROR_BLACK_HITS = 3
 TWIN_MIRROR_BLACK_AOE_DAMAGE = 55.0
-TWIN_MIRROR_BLACK_PULL_RADIUS = 30.0
+TWIN_MIRROR_BLACK_ACTIVE_ATTACK_RATIO = 0.50
+TWIN_MIRROR_BLACK_PULL_RADIUS = 80.0
 TWIN_MIRROR_BLACK_PULL_STRENGTH = 78.0
 TWIN_MIRROR_BLACK_SLOW = 0.5
-TWIN_MIRROR_BLACK_SLOW_DURATION = 3.0
+TWIN_MIRROR_BLACK_SLOW_DURATION = 5.0
 TWIN_MIRROR_BLACK_DURATION = 3.0
+TWIN_MIRROR_BLACK_CHANT = 5.0
+TWIN_MIRROR_WHITE_LOTUS_RADIUS = 120.0
+TWIN_MIRROR_WHITE_LOTUS_DURATION = 5.0
+TWIN_MIRROR_WHITE_LOTUS_TICK = 3.0
+TWIN_MIRROR_WHITE_LOTUS_HEAL_RATIO = 0.10
+TWIN_MIRROR_WHITE_RELEASE_DURATION = 5.0
 
 SOUL_ARBITER_JOB_NAME = "DesignRole92_soul_arbiter"
 JOB_DEFS[SOUL_ARBITER_JOB_NAME] = {
@@ -4630,6 +4642,12 @@ TOKEN_DAMAGE_ROWS = {
         ("低血追猎", "普攻/技能命中当前血量最低的敌人时，额外造成 {BLOODHUNTER_SCENT_TRUE_RATIO:.0%} 攻击力真实伤害"),
         ("流血", "普攻有 {BLOODHUNTER_BLEED_CHANCE:.0%} 概率施加 1 层流血；流血每 2 秒失去 1 层，并造成目标最大生命值（流血层数×0.2%）真实伤害"),
         ("撕裂", "对最近敌人造成 {BLOODHUNTER_REND_ATTACK_RATIO:.0%} 攻击力物理伤害并施加 {BLOODHUNTER_REND_BLEED_STACKS:g} 层流血"),
+    ],
+    "twin_mirror_pulse": [
+        ("阴阳相生", "白镜700 / 黑镜1000独立生命；任一形态归零强制切到另一形态并锁定原形态；造成伤害与自身回复等量治疗后台形态；后台恢复至最大生命20%解锁；初始黑镜；最大生命提升双形态同步"),
+        ("两仪之威", "白镜普攻白莲：造成100%攻击力伤害并获5%白镜最大生命护盾；黑镜普攻黑曜：造成3次2%黑镜最大生命法术伤害"),
+        ("昭回", "白镜主动：半径120白莲持续5秒；每3秒治疗范围内自己与友方10%白镜最大生命并击飞敌人50距离"),
+        ("落影", "黑镜主动：吟诵5秒（无法普攻/移动/获得MP），最近敌人中心半径80镜面吸附；3秒后碎裂造成（55+50%攻击力）物理伤害并减速50%持续5秒；结束后另一形态未锁定则切换"),
     ],
     "soul_arbiter_bond": [
         ("司命之缚", "普攻建立持续 3 秒紫色魂链，超出 150 距离拉断；每 0.5 秒造成 50% 攻击力法术伤害，并将伤害量的 150% 转化为自身生命回复"),

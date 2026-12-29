@@ -832,9 +832,9 @@ def check_special_figure_forms():
     assert human_frame != bird_frame, "雀影附身小鸟外观与本体外观没有区别"
 
     twin = Character(twin_job, 99201, (100, 100))
-    assert twin.get_figure_variant() == "white", "双生镜灵初始形态不是白镜"
-    twin.set_twin_mirror_form("black")
-    assert twin.get_figure_variant() == "black", "双生镜灵切换黑镜后外观形态未同步"
+    assert twin.get_figure_variant() == "black", "双生镜灵初始形态不是黑镜"
+    twin.set_twin_mirror_form("white")
+    assert twin.get_figure_variant() == "white", "双生镜灵切换白镜后外观形态未同步"
 
     state = game.create_game_state(2, True)
     sparrow = Character(sparrow_job, 99203, (100, 100))
@@ -6368,6 +6368,291 @@ def check_soul_arbiter_rework():
     print("[soularbiter] 镇灵判官重做 OK（2250HP/坦克 / 魂链5法伤+150%回复 / 战功+30%+20% / 巡狩50伤+攻速3链）")
 
 
+def check_twin_mirror_rework():
+    """双生镜灵：双形态独立血条、后台恢复、黑白普攻与双大招。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole93_twin_mirror"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "双生镜灵"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远物"
+    assert abs(data["attack_damage"] - 10.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.85) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("max_hp", 0.0) - 1000.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 320.0) < 1e-6
+    assert abs(game.TWIN_MIRROR_WHITE_MAX_HP - 700.0) < 1e-6
+    assert abs(game.TWIN_MIRROR_BLACK_MAX_HP - 1000.0) < 1e-6
+    assert abs(game.TWIN_MIRROR_UNLOCK_RATIO - 0.20) < 1e-6
+    assert abs(game.TWIN_MIRROR_WHITE_SHIELD_RATIO - 0.05) < 1e-6
+    assert abs(game.TWIN_MIRROR_BLACK_HIT_RATIO - 0.02) < 1e-6
+    assert abs(game.TWIN_MIRROR_BLACK_HITS - 3) < 1e-6
+    assert abs(game.TWIN_MIRROR_WHITE_LOTUS_RADIUS - 120.0) < 1e-6
+    assert abs(game.TWIN_MIRROR_WHITE_LOTUS_DURATION - 5.0) < 1e-6
+    assert abs(game.TWIN_MIRROR_WHITE_LOTUS_TICK - 3.0) < 1e-6
+    assert abs(game.TWIN_MIRROR_WHITE_LOTUS_HEAL_RATIO - 0.10) < 1e-6
+    assert abs(game.TWIN_MIRROR_BLACK_PULL_RADIUS - 80.0) < 1e-6
+    assert abs(game.TWIN_MIRROR_BLACK_SLOW_DURATION - 5.0) < 1e-6
+    assert abs(game.TWIN_MIRROR_BLACK_CHANT - 5.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("初始以【黑镜】形态登场",
+                   "【白镜】与【黑镜】两个形态及独立血条",
+                   "任一形态生命值归零时", "强制切换到另一形态，并将当前形态锁定",
+                   "任何伤害和自身回复，都会等量转化为后台形态的生命值恢复",
+                   "最大生命值的 20% 以上时，解除锁定",
+                   "【白镜】与【黑镜】共享同一个攻击力",
+                   "最大生命值提升对【白镜】与【黑镜】同时生效",
+                   "白镜形态的普攻会发射白莲", "100%攻击力伤害",
+                   "（5%*【白镜】最大生命值）点护盾",
+                   "黑镜形态的普攻会发射黑曜",
+                   "造成 3 次（2%*【黑镜】最大生命值）点法术伤害",
+                   "半径 120 召唤绽放白莲", "每 3 秒恢复范围内自己和所有友方",
+                   "（10%*【白镜】最大生命值）点生命值",
+                   "击飞 50 距离", "持续 5 秒",
+                   "吟诵 5 秒", "吸附其半径 80 的敌人",
+                   "范围（55+50%攻击力）点物理伤害",
+                   "减速敌人 50%持续 5 秒",
+                   "若另一形态未处于封印锁定状态，则立即自动切换至该形态",
+                   "无法普攻、移动和获得 MP"):
+        assert phrase in description, "双生镜灵技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("白镜700 / 黑镜1000", "最大生命提升双形态同步",
+                   "白镜普攻白莲", "5%白镜最大生命护盾",
+                   "黑镜普攻黑曜", "3次2%黑镜最大生命法术伤害",
+                   "半径120白莲持续5秒", "每3秒治疗", "10%白镜最大生命",
+                   "击飞敌人50距离", "吟诵5秒",
+                   "无法普攻/移动/获得MP", "半径80镜面吸附",
+                   "55+50%攻击力", "减速50%持续5秒"):
+        assert phrase in rows_text, "双生镜灵技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_pos=(500, 300), target_hp=5000.0, count=1):
+        state = game.create_game_state(2, False)
+        twin = Character(job, id_base, (300, 300), owner_id=1)
+        twin.spawn_fx_timer = 0.0
+        twin.physical_resistance = 1.0
+        twin.spell_resistance = 1.0
+        targets = []
+        for index in range(count):
+            pos = target_pos if index == 0 else (target_pos[0] + 40 * index, target_pos[1])
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [twin] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, twin, targets[0] if count == 1 else targets
+
+    def advance_projectiles(state, seconds=1.6, dt=0.02):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                if projectile.alive:
+                    projectile.update(dt, state)
+            state["projectiles"] = [
+                p for p in state["projectiles"] if p.alive
+            ]
+
+    def advance_effects(state, seconds, dt=0.05):
+        for _ in range(int(round(seconds / dt))):
+            for effect in list(state["design_effects"]):
+                if effect.alive:
+                    effect.update(dt, state)
+            state["design_effects"] = [
+                effect for effect in state["design_effects"] if effect.alive
+            ]
+
+    # 初始黑镜、双独立血条，最大生命值同步全面板
+    state0, twin0, target0 = duel(99301)
+    assert twin0.twin_mirror_form == "black", "初始形态不是黑镜"
+    assert abs(twin0.hp - 1000.0) < 1e-6 and abs(twin0.max_hp - 1000.0) < 1e-6
+    assert abs(twin0.twin_mirror_white_hp - 700.0) < 1e-6
+    assert abs(twin0.twin_mirror_white_max_hp - 700.0) < 1e-6
+    assert abs(twin0.twin_mirror_black_hp - 1000.0) < 1e-6
+    assert abs(twin0.twin_mirror_black_max_hp - 1000.0) < 1e-6
+    assert twin0.color == game.TWIN_MIRROR_BLACK_COLOR
+    assert twin0.get_figure_variant() == "black"
+    twin0.set_twin_mirror_form("white")
+    assert abs(twin0.hp - 700.0) < 1e-6 and abs(twin0.max_hp - 700.0) < 1e-6
+    assert twin0.color == game.TWIN_MIRROR_WHITE_COLOR
+    twin0.set_twin_mirror_form("black")
+    assert abs(twin0.hp - 1000.0) < 1e-6 and abs(twin0.max_hp - 1000.0) < 1e-6
+
+    # 最大生命值提升对白/黑同时生效（black 1000→1200、white 700→900）
+    twin0.max_hp += 200.0
+    twin0.set_twin_mirror_form("white")
+    assert abs(twin0.twin_mirror_white_max_hp - 900.0) < 1e-6, \
+        "最大生命提升没有同步白镜"
+    assert abs(twin0.twin_mirror_black_max_hp - 1200.0) < 1e-6, \
+        "最大生命提升没有同步黑镜"
+    assert abs(twin0.max_hp - 900.0) < 1e-6
+    twin0.set_twin_mirror_form("black")
+    assert abs(twin0.max_hp - 1200.0) < 1e-6
+
+    # 致死切换、后台形态锁血、伤害/自身回复等量转后台、20%解锁
+    state1, twin1, target1 = duel(99311)
+    twin1.take_damage(
+        5000.0, source=target1, damage_type="basic_melee", game_state=state1,
+    )
+    assert twin1.alive, "黑镜归零后直接阵亡"
+    assert twin1.twin_mirror_form == "white", "黑镜归零后没有强制切换白镜"
+    assert abs(twin1.hp - 700.0) < 1e-6 and abs(twin1.max_hp - 700.0) < 1e-6
+    assert twin1.twin_mirror_black_hp == 0.0
+    assert twin1.twin_mirror_black_locked, "被切走的黑镜没有锁定"
+    twin1.hp = 400.0
+    healed = twin1.heal(50.0)
+    assert abs(healed - 50.0) < 1e-6 and abs(twin1.hp - 450.0) < 1e-6
+    assert abs(twin1.twin_mirror_black_hp - 50.0) < 1e-6, \
+        "自身回复没有等量转化为后台形态生命"
+    assert twin1.twin_mirror_black_locked, "黑镜未到20%就解除锁定"
+    target1.take_damage(
+        150.0, source=twin1, damage_type="design_physical_probe", game_state=state1,
+    )
+    assert abs(twin1.twin_mirror_black_hp - 200.0) < 1e-6, \
+        "对敌伤害没有等量转化为后台形态生命"
+    assert not twin1.twin_mirror_black_locked, \
+        "后台形态恢复到最大生命20%没有解除锁定"
+    # 白镜也归零且黑镜为0时，才真正阵亡
+    state1b, twin1b, target1b = duel(99315)
+    twin1b.take_damage(5000.0, source=target1b, damage_type="basic_melee", game_state=state1b)
+    assert twin1b.twin_mirror_form == "white"
+    twin1b.take_damage(5000.0, source=target1b, damage_type="basic_melee", game_state=state1b)
+    assert not twin1b.alive, "两个形态都归零后没有真正阵亡"
+
+    # 白镜普攻：100%攻击力(10)物理伤害 + 5%白镜最大生命护盾(35)
+    state2, twin2, target2 = duel(99321)
+    twin2.set_twin_mirror_form("white")
+    twin2.hp = 300.0
+    twin2.twin_mirror_black_hp = 100.0
+    twin2.fire_basic_attack(target2, state2)
+    assert len(state2["projectiles"]) == 1
+    advance_projectiles(state2)
+    assert abs((5000.0 - target2.hp) - 10.0) < 1e-6
+    assert abs(twin2.true_shield - 700.0 * 0.05) < 1e-6, \
+        "白莲护盾不是5%白镜最大生命=35"
+    assert abs(twin2.twin_mirror_black_hp - 110.0) < 1e-6, \
+        "白莲造成的伤害没有转化后台黑镜"
+
+    # 黑镜普攻：3次 2%黑镜最大生命(20)法术伤害 = 60
+    state3, twin3, target3 = duel(99331, target_hp=1000.0)
+    twin3.twin_mirror_white_hp = 100.0
+    twin3.fire_basic_attack(target3, state3)
+    assert len(state3["projectiles"]) == 1
+    advance_projectiles(state3)
+    assert abs((1000.0 - target3.hp) - 60.0) < 1e-6, \
+        "黑曜没有造成3次2%黑镜最大生命=20的法术伤害"
+    assert abs(twin3.true_shield) < 1e-6, "黑曜不应给护盾"
+    assert abs(twin3.twin_mirror_white_hp - 160.0) < 1e-6, \
+        "黑曜伤害没有转化后台白镜"
+
+    # 白镜主动【昭回】：半径120白莲5秒，每3秒治疗10%白镜最大生命=70并击飞50
+    state4, twin4, target4 = duel(99341, target_pos=(350, 300))
+    ally4 = Character("Knight", 99345, (360, 300), owner_id=1)
+    ally4.spawn_fx_timer = 0.0
+    ally4.max_hp = 1000.0
+    ally4.hp = 300.0
+    outside4 = Character("DesignRole79_outlaw", 99346, (600, 300), owner_id=2)
+    outside4.spawn_fx_timer = 0.0
+    outside4.max_hp = 5000.0
+    outside4.hp = 5000.0
+    outside4.physical_resistance = 1.0
+    outside4.spell_resistance = 1.0
+    state4["characters"].extend([ally4, outside4])
+    twin4.set_twin_mirror_form("white")
+    twin4.hp = 400.0
+    twin4.twin_mirror_black_hp = 100.0
+    twin4.mp = twin4.max_mp
+    twin4.cast_skill(state4)
+    lotus = [
+        effect for effect in state4["design_effects"]
+        if getattr(effect, "effect_type", None) == "twin_white_lotus"
+    ]
+    assert len(lotus) == 1, "昭回没有生成白莲"
+    assert abs(lotus[0].radius - 120.0) < 1e-6
+    assert abs(lotus[0].lifetime - 5.0) < 1e-6
+    assert abs(twin4.twin_mirror_release_timer - 5.0) < 1e-6
+    assert twin4.twin_mirror_form == "white"
+    assert abs(twin4.hp - 400.0) < 1e-6 and abs(ally4.hp - 300.0) < 1e-6, \
+        "白莲在0秒就提前治疗"
+    assert target4.pos.x == 350.0
+    advance_effects(state4, 2.9)
+    assert abs(twin4.hp - 400.0) < 1e-6 and abs(ally4.hp - 300.0) < 1e-6, \
+        "未到3秒就触发白莲治疗"
+    advance_effects(state4, 0.2)
+    assert abs((twin4.hp - 400.0) - 70.0) < 1e-6, \
+        "白莲每3秒没有治疗10%白镜最大生命=70"
+    assert abs((ally4.hp - 300.0) - 70.0) < 1e-6, "白莲没有治疗范围内友方"
+    assert abs(twin4.twin_mirror_black_hp - 170.0) < 1e-6, \
+        "白莲治疗自身没有等量转化后台黑镜"
+    assert abs(target4.pos.x - 400.0) < 1e-6, "白莲没有将附近敌人击飞50"
+    assert abs(outside4.pos.x - 600.0) < 1e-6, "白莲击飞了范围外敌人"
+    # 5秒释放完毕后，若另一形态未锁定则自动切换
+    twin4.process_effects(4.9, state4)
+    assert twin4.twin_mirror_form == "white", "白莲未释放完毕就切换形态"
+    twin4.process_effects(0.2, state4)
+    assert twin4.twin_mirror_form == "black", "白莲释放完毕后没有自动切回黑镜"
+    assert abs(twin4.hp - 170.0) < 1e-6 and abs(twin4.max_hp - 1000.0) < 1e-6
+
+    # 黑镜主动【落影】：吟诵5秒禁止普攻/移动/获得MP；半径80吸附，3秒碎裂60物理+减速50%5秒；结束后自动切白
+    state5, twin5, targets5 = duel(99351, target_pos=(500, 300), count=3)
+    target5, second5, outside5 = targets5
+    second5.pos = pg.Vector2(540, 300)
+    second5.update_rect()
+    outside5.pos = pg.Vector2(700, 300)
+    outside5.update_rect()
+    twin5.mp = twin5.max_mp
+    twin5.cast_skill(state5)
+    assert twin5.twin_mirror_form == "black", "落影施放后不应立刻切形态"
+    assert abs(twin5.twin_mirror_chant_timer - 5.0) < 1e-6, "吟诵不是5秒"
+    mirrors = [
+        effect for effect in state5["design_effects"]
+        if getattr(effect, "effect_type", None) == "mirror_void"
+    ]
+    assert len(mirrors) == 1, "落影没有生成漆黑镜面"
+    mirror = mirrors[0]
+    assert abs(mirror.radius - 80.0) < 1e-6, "镜面吸附半径不是80"
+    assert abs(mirror.data.get("damage", 0.0) - 60.0) < 1e-6, \
+        "镜面碎裂伤害不是55+50%×10=60"
+    assert abs(mirror.data.get("slow", 0.0) - 0.5) < 1e-6
+    assert abs(mirror.data.get("slow_duration", 0.0) - 5.0) < 1e-6
+    # 吟诵状态限制
+    start_pos = pg.Vector2(twin5.pos)
+    twin5.mp = 50.0
+    twin5.gain_mp(10.0, "chant_probe")
+    assert abs(twin5.mp - 50.0) < 1e-6, "吟诵期间仍能获得MP"
+    projectiles_before = len(state5["projectiles"])
+    twin5.fire_basic_attack(target5, state5)
+    assert len(state5["projectiles"]) == projectiles_before, "吟诵期间仍能普攻"
+    twin5.update(0.5, state5)
+    assert (twin5.pos - start_pos).length() < 1e-6, "吟诵期间仍能移动"
+    assert abs(twin5.twin_mirror_chant_timer - 4.5) < 1e-6
+    # 3秒后镜面碎裂：吸附范围内受伤+减速，范围外不受影响
+    advance_effects(state5, 3.1)
+    assert abs((5000.0 - target5.hp) - 60.0) < 1e-6, \
+        "镜面碎裂没有造成60物理伤害"
+    assert abs((5000.0 - second5.hp) - 60.0) < 1e-6, \
+        "半径80内被吸附敌人没有受到碎裂伤害"
+    assert abs(outside5.hp - 5000.0) < 1e-6, "半径80外敌人被误伤"
+    assert abs(target5.slow_timer - 5.0) < 1e-6 and abs(target5.slow_factor - 0.5) < 1e-6, \
+        "落影没有眩晕/减速50%持续5秒"
+    assert abs(second5.slow_timer - 5.0) < 1e-6
+    # 吟诵共5秒，结束后另一形态未锁定 → 自动切换白镜
+    twin5.process_effects(4.4, state5)
+    assert abs(twin5.twin_mirror_chant_timer - 0.1) < 1e-6
+    assert twin5.twin_mirror_form == "black", "吟诵未满5秒就切换形态"
+    twin5.process_effects(0.2, state5)
+    assert twin5.twin_mirror_form == "white", "落影吟诵结束后没有自动切换白镜"
+    assert abs(twin5.hp - 700.0) < 1e-6 and abs(twin5.max_hp - 700.0) < 1e-6
+    print("[twinmirror] 双生镜灵重做 OK（黑1000/白700 / 致死换形+后台恢复20%解锁 / 白莲35盾+黑曜3×20 / 昭回70治疗 / 落影吟诵60+50%减速）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -6461,5 +6746,6 @@ if __name__ == "__main__":
     check_acoustician_rework()
     check_collector_rework()
     check_soul_arbiter_rework()
+    check_twin_mirror_rework()
     check_boss_portraits()
     print("ALL PASS")
