@@ -5870,6 +5870,189 @@ def check_powder_keg_rework():
     print("[powderkeg] 火药桶重做 OK（2500HP/坦克 / 火焰免伤自爆 / 180自爆成长 / 10秒死亡225爆炸）")
 
 
+def check_acoustician_rework():
+    """音波大师：随机三色80音波与5圈蓄力次声波。"""
+    from unittest.mock import patch as mock_patch
+    import game.engine as engine_module
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole89_acoustician"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "音波大师"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近法"
+    assert abs(data["max_hp"] - 990.0) < 1e-6, "音波大师生命不是 990"
+    assert abs(data["attack_damage"] - 26.0) < 1e-6, "音波大师攻击不是 26"
+    assert abs(data["attack_interval"] - 0.85) < 1e-6, "音波大师攻速不是 0.85s/次"
+    assert abs(data["move_speed"] - 110.0) < 1e-6, "音波大师移速不是 110"
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(game.ACOUSTIC_PASSIVE_RADIUS - 80.0) < 1e-6
+    assert abs(game.ACOUSTIC_BASIC_SHIELD_RATIO - 0.10) < 1e-6
+    assert abs(game.ACOUSTIC_BASIC_KNOCKBACK - 10.0) < 1e-6
+    assert abs(game.ACOUSTIC_CAST_CHARGE - 2.0) < 1e-6
+    assert abs(game.ACOUSTIC_WAVE_COUNT - 5) < 1e-6
+    assert abs(game.ACOUSTIC_WAVE_INTERVAL - 2.0) < 1e-6
+    assert abs(game.ACOUSTIC_WAVE_SPEED - 200.0) < 1e-6
+    assert abs(game.ACOUSTIC_WAVE_LAST_SPEED - 160.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("普攻变为扩散 1 次音波，扩散至半径 80",
+                   "蓝色音波", "给予自身（10%最大生命值）护盾",
+                   "击退敌人 10 距离", "（20%攻击力）法术伤害",
+                   "红色音波", "（30 + 50%攻击力）法术伤害",
+                   "绿色音波", "（20 + 50%攻击力 + 0.01%最大生命值）血量",
+                   "主动-次声波", "蓄力 2 秒", "依次释放 5 圈白色音波",
+                   "每隔 2 秒释放一圈", "前 3 圈扩散速度 200", "大到半径 100",
+                   "最后一圈扩散速度 160", "扩大至半径 180",
+                   "（22 + 50%攻击力）法术伤害", "眩晕目标 1.2 秒"):
+        assert phrase in description, "音波大师技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("半径 80", "10% 最大生命值护盾", "击退敌人 10",
+                   "20% 攻击力", "30 + 50% 攻击力",
+                   "20 + 50% 攻击力 + 0.01% 最大生命值",
+                   "蓄力 2 秒", "每隔 2 秒", "共 5 圈",
+                   "速度 200", "半径 100", "速度 160", "半径 180",
+                   "22 + 50% 攻击力", "1.2 秒"):
+        assert phrase in rows_text, "音波大师技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index, pos in enumerate(((360, 300), (380, 300), (400, 300))):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = 1500.0
+            target.hp = 1500.0
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    def advance_effects(state, seconds, dt=0.05):
+        for _ in range(int(round(seconds / dt))):
+            for effect in list(state["design_effects"]):
+                if effect.alive:
+                    effect.update(dt, state)
+            state["design_effects"] = [
+                effect for effect in state["design_effects"] if effect.alive
+            ]
+
+    # 蓝色音波：10%护盾(99)、击退10、半径80内20%攻击力=5.2法伤
+    state0, caster0, targets0 = duel(98901)
+    enemy_a, enemy_b, enemy_far = targets0
+    with mock_patch.object(engine_module.random, "random", return_value=0.0):
+        caster0.fire_basic_attack(enemy_a, state0)
+    assert abs(caster0.true_shield - 990.0 * 0.10) < 1e-6, "蓝色音波护盾不是10%最大生命"
+    assert abs((1500.0 - enemy_a.hp) - 26.0 * 0.20) < 1e-6, "蓝色音波伤害不是20%攻击力"
+    assert abs((1500.0 - enemy_b.hp) - 26.0 * 0.20) < 1e-6, "蓝色音波未命中半径80内敌人"
+    assert abs(enemy_far.hp - 1500.0) < 1e-6, "蓝色音波误伤半径80外敌人"
+    assert abs(enemy_a.pos.x - 370.0) < 1e-6 and abs(enemy_b.pos.x - 390.0) < 1e-6, \
+        "蓝色音波没有击退敌人10距离"
+    basic_waves0 = [
+        effect for effect in state0["design_effects"]
+        if getattr(effect, "effect_type", None) == "sound_ring"
+    ]
+    assert len(basic_waves0) == 1, "普攻没有生成音波特效"
+    assert basic_waves0[0].data.get("visual_only") is True
+    assert basic_waves0[0].data.get("mode") == "blue"
+    assert abs(basic_waves0[0].data.get("max_radius", 0) - 80.0) < 1e-6
+    assert abs(caster0.attack_cooldown - 0.85) < 1e-6, "普攻冷却不是0.85秒"
+
+    # 红色音波：(30+50%攻击力)=43法伤
+    state1, caster1, targets1 = duel(98911)
+    enemy_a1, enemy_b1, enemy_far1 = targets1
+    with mock_patch.object(engine_module.random, "random", return_value=0.5):
+        caster1.fire_basic_attack(enemy_a1, state1)
+    assert abs((1500.0 - enemy_a1.hp) - (30.0 + 26.0 * 0.50)) < 1e-6, \
+        "红色音波伤害不是30+50%攻击力=43"
+    assert abs((1500.0 - enemy_b1.hp) - 43.0) < 1e-6
+    assert abs(enemy_far1.hp - 1500.0) < 1e-6
+    assert abs(caster1.true_shield) < 1e-6, "红色音波不应给予护盾"
+    red_waves = [e for e in state1["design_effects"] if getattr(e, "effect_type", None) == "sound_ring"]
+    assert red_waves and red_waves[0].data.get("mode") == "red"
+
+    # 绿色音波：治疗(20+50%攻击力+0.01%最大生命)=(20+13+0.099)=33.099，并造成等量法伤
+    state2, caster2, targets2 = duel(98921)
+    enemy_a2, enemy_b2, enemy_far2 = targets2
+    caster2.hp = 500.0
+    expected_heal = 20.0 + 26.0 * 0.50 + 990.0 * 0.0001
+    hp_before = caster2.hp
+    with mock_patch.object(engine_module.random, "random", return_value=0.9):
+        caster2.fire_basic_attack(enemy_a2, state2)
+    assert abs((caster2.hp - hp_before) - expected_heal) < 1e-6, \
+        "绿色音波治疗量不正确（应为20+13+0.099）"
+    assert abs((1500.0 - enemy_a2.hp) - expected_heal) < 1e-6, \
+        "绿色音波伤害与治疗量不一致"
+    assert abs((1500.0 - enemy_b2.hp) - expected_heal) < 1e-6
+    assert abs(enemy_far2.hp - 1500.0) < 1e-6
+    assert abs(caster2.true_shield) < 1e-6
+    green_waves = [e for e in state2["design_effects"] if getattr(e, "effect_type", None) == "sound_ring"]
+    assert green_waves and green_waves[0].data.get("mode") == "green"
+
+    # 次声波：蓄力2秒，5圈每2秒；35法伤/圈，命中眩晕1.2秒，无共振/施法护盾
+    state3, caster3, targets3 = duel(98931)
+    near3, far3, _unused3 = targets3
+    near3.pos = pg.Vector2(360, 300)
+    far3.pos = pg.Vector2(450, 300)
+    near3.update_rect()
+    far3.update_rect()
+    caster3.mp = caster3.max_mp
+    caster3.cast_skill(state3)
+    assert abs(caster3.mp) < 1e-6, "次声波没有消耗充能"
+    assert abs(caster3.true_shield) < 1e-6, "新版次声波不应再给施法护盾"
+    rings = [
+        effect for effect in state3["design_effects"]
+        if getattr(effect, "effect_type", None) == "sound_ring"
+        and not effect.data.get("visual_only", False)
+    ]
+    assert len(rings) == 5, "次声波没有释放5圈音波"
+    rings_sorted = sorted(rings, key=lambda effect: effect.data.get("delay", 0.0))
+    assert [round(e.data.get("delay", 0.0), 4) for e in rings_sorted] == [2.0, 4.0, 6.0, 8.0, 10.0], \
+        "次声波蓄力/间隔不是2秒"
+    assert [round(e.data.get("max_radius", 0.0), 4) for e in rings_sorted] == [100.0, 100.0, 100.0, 100.0, 180.0], \
+        "前四圈/最后一圈最大半径不正确"
+    assert [round(e.data.get("expand_speed", 0.0), 4) for e in rings_sorted] == [200.0, 200.0, 200.0, 200.0, 160.0], \
+        "前四圈/最后一圈扩散速度不正确"
+    assert all(abs(e.data.get("damage", 0.0) - (22.0 + 26.0 * 0.50)) < 1e-6 for e in rings_sorted), \
+        "每圈伤害不是22+50%攻击力=35"
+    assert all(abs(e.data.get("stun", 0.0) - 1.2) < 1e-6 for e in rings_sorted)
+    near_hp0 = near3.hp
+    far_hp0 = far3.hp
+    advance_effects(state3, 1.9)
+    assert abs(near3.hp - near_hp0) < 1e-6 and abs(far3.hp - far_hp0) < 1e-6, \
+        "蓄力未满2秒就造成伤害"
+    advance_effects(state3, 0.7)  # 2.6s：第一圈
+    assert abs((near_hp0 - near3.hp) - 35.0) < 1e-6, "第一圈命中伤害不是35"
+    assert abs(near3.stun_timer - 1.2) < 1e-6, "音波命中没有眩晕1.2秒"
+    assert abs(far3.hp - far_hp0) < 1e-6, "半径100的前段音波不应命中150距离敌人"
+    advance_effects(state3, 2.0)  # 4.6s：第二圈
+    assert abs((near_hp0 - near3.hp) - 70.0) < 1e-6
+    assert abs(far3.hp - far_hp0) < 1e-6
+    advance_effects(state3, 2.0)  # 6.6s：第三圈
+    assert abs((near_hp0 - near3.hp) - 105.0) < 1e-6
+    advance_effects(state3, 2.0)  # 8.6s：第四圈
+    assert abs((near_hp0 - near3.hp) - 140.0) < 1e-6
+    assert abs(far3.hp - far_hp0) < 1e-6
+    advance_effects(state3, 2.3)  # 10.9s：最后一圈扩散到180
+    assert abs((near_hp0 - near3.hp) - 175.0) < 1e-6, "5圈音波对近处敌人合计应为175"
+    assert abs((far_hp0 - far3.hp) - 35.0) < 1e-6, "最后一圈半径180没有命中150距离敌人"
+    assert abs(far3.stun_timer - 1.2) < 1e-6, "最后一圈没有眩晕远处敌人"
+    advance_effects(state3, 3.0)
+    assert not [e for e in state3["design_effects"] if getattr(e, "effect_type", None) == "sound_ring"], \
+        "音波结束后仍有残留音圈"
+    print("[acoustician] 音波大师重做 OK（990HP/辅助 / 随机三色80音波 / 5圈蓄力次声波35+1.2秒眩晕）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -5960,5 +6143,6 @@ if __name__ == "__main__":
     check_soulbinder_rework()
     check_frost_giant_rework()
     check_powder_keg_rework()
+    check_acoustician_rework()
     check_boss_portraits()
     print("ALL PASS")

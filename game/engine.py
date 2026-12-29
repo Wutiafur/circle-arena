@@ -2761,6 +2761,7 @@ class DesignEffect:
             start_radius = self.data.get("start_radius", 10.0)
             speed = self.data.get("expand_speed", 120.0)
             max_radius = self.data.get("max_radius", start_radius + speed)
+            previous_radius = float(self.data.get("_swept_radius", start_radius))
             current_radius = min(max_radius, start_radius + active_time * speed)
             self.radius = current_radius
             # 扩散到最大半径后，短暂停留一帧再消失
@@ -2769,26 +2770,27 @@ class DesignEffect:
                 self.data["hold_after_max"] = hold
                 if hold >= 0.05:
                     self.alive = False
+            if self.data.get("visual_only", False):
+                self.data["_swept_radius"] = current_radius
+                return
             def ring_hit(target):
                 target_id = id(target)
                 if target_id in self.hit_ids:
                     return
-                if abs((target.pos - self.pos).length() - current_radius) <= self.data.get("thickness", 14.0) + getattr(target, "radius", 0):
+                distance = (target.pos - self.pos).length()
+                band = self.data.get("thickness", 14.0) + getattr(target, "radius", 0)
+                if (
+                    distance <= current_radius + band
+                    and distance >= max(0.0, previous_radius - band)
+                ):
                     self.hit_ids.add(target_id)
                     hit_damage = self.data.get("damage", 40.0)
-                    caster = self.owner
-                    cast_id = self.data.get("cast_id")
-                    # 共振：同一轮技能内，同一目标被第 n 个音环命中时伤害递增
-                    if caster is not None and cast_id is not None and hasattr(caster, "design_acoustic_ring_hits"):
-                        key = (cast_id, target_id)
-                        count = int(caster.design_acoustic_ring_hits.get(key, 0)) + 1
-                        caster.design_acoustic_ring_hits[key] = count
-                        hit_damage *= 1.0 + ACOUSTIC_RESONANCE_STEP * (count - 1)
                     target.take_damage(hit_damage, source=self.owner, damage_type="design_spell_sound", game_state=game_state)
                     if hasattr(target, "apply_stun"):
                         target.apply_stun(self.data.get("stun", ACOUSTIC_WAVE_STUN))
 
             self.affect_targets(game_state, lambda target: True, ring_hit)
+            self.data["_swept_radius"] = current_radius
         elif self.effect_type == "aurora":
             self.pos += self.velocity * dt
             direction = self.data.get("direction")
@@ -3735,7 +3737,17 @@ class DesignEffect:
             pygame.draw.circle(overlay, inner, center, max(2, round(self.radius - 18)), 1)
         elif self.effect_type == "sound_ring":
             if self.timer >= self.data.get("delay", 0.0):
-                pygame.draw.circle(overlay, (232, 238, 244, 140), (round(self.pos.x), round(self.pos.y)), round(self.radius), 3)
+                ring_color = self.data.get("color", (232, 238, 244))
+                ring_width = max(2, round(float(self.data.get("thickness", 14.0)) * 0.25))
+                center = (round(self.pos.x), round(self.pos.y))
+                pygame.draw.circle(
+                    overlay, (*ring_color[:3], 70), center,
+                    round(self.radius), ring_width + 4,
+                )
+                pygame.draw.circle(
+                    overlay, (*ring_color[:3], 210), center,
+                    round(self.radius), ring_width,
+                )
         elif self.effect_type == "aurora":
             center = pygame.Vector2(round(self.pos.x), round(self.pos.y))
             direction = self.data.get("direction")
@@ -5076,6 +5088,12 @@ def fire_design_basic_attack(attacker, target, game_state):
                 max_range=attacker.get_current_attack_range(),
                 visual_shape="qi_sword",
             )
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
+    if role_num == 89:
+        # 89 音波大师【随身音响】：普攻变为半径80扩散音波，随机蓝/红/绿
+        attacker.acoustic_basic_wave(game_state)
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
@@ -8158,31 +8176,38 @@ def cast_design_skill(caster, game_state, token=None):
             return False
         caster.powder_keg_detonate(game_state)
     elif token == "infrasound":
-        # 共振：新一轮技能清空上一轮的命中计数
         caster.design_acoustic_ring_hits.clear()
-        cast_id = id(caster) ^ random.getrandbits(24)
-        # 施法护盾：25% 最大生命，3 秒后回收
-        shield_grant = caster.max_hp * ACOUSTIC_CAST_SHIELD_RATIO
-        caster.add_true_shield(shield_grant)
-        caster.design_acoustic_shield_left = shield_grant
-        caster.design_acoustic_shield_timer = ACOUSTIC_CAST_SHIELD_DURATION
-        for index in range(ACOUSTIC_WAVE_RINGS):
+        wave_damage = (
+            ACOUSTIC_WAVE_DAMAGE_BASE
+            + caster.get_current_basic_damage() * ACOUSTIC_WAVE_DAMAGE_RATIO
+        )
+        for index in range(ACOUSTIC_WAVE_COUNT):
+            is_last = index == ACOUSTIC_WAVE_COUNT - 1
+            speed = ACOUSTIC_WAVE_LAST_SPEED if is_last else ACOUSTIC_WAVE_SPEED
+            max_radius = (
+                ACOUSTIC_WAVE_LAST_RADIUS if is_last else ACOUSTIC_WAVE_RADIUS
+            )
+            delay = ACOUSTIC_CAST_CHARGE + index * ACOUSTIC_WAVE_INTERVAL
+            travel_time = max(
+                0.01,
+                (max_radius - ACOUSTIC_WAVE_START_RADIUS) / speed,
+            )
             add_design_effect(
                 game_state,
                 DesignEffect(
                     "sound_ring",
                     caster,
                     caster.pos,
-                    radius=18.0,
-                    start_radius=18.0,
-                    lifetime=ACOUSTIC_WAVE_DURATION + ACOUSTIC_WAVE_DELAY * index + 0.2,
-                    delay=ACOUSTIC_WAVE_DELAY * index,
-                    damage=ACOUSTIC_WAVE_DAMAGE,
+                    radius=ACOUSTIC_WAVE_START_RADIUS,
+                    start_radius=ACOUSTIC_WAVE_START_RADIUS,
+                    lifetime=delay + travel_time + 0.25,
+                    delay=delay,
+                    damage=wave_damage,
                     stun=ACOUSTIC_WAVE_STUN,
-                    expand_speed=(ACOUSTIC_WAVE_RADIUS - 18.0) / ACOUSTIC_WAVE_DURATION if index < ACOUSTIC_WAVE_RINGS - 1 else (ACOUSTIC_WAVE_LAST_RADIUS - 18.0) / ACOUSTIC_WAVE_DURATION,
-                    max_radius=ACOUSTIC_WAVE_RADIUS if index < ACOUSTIC_WAVE_RINGS - 1 else ACOUSTIC_WAVE_LAST_RADIUS,
-                    cast_id=cast_id,
+                    expand_speed=speed,
+                    max_radius=max_radius,
                     thickness=14.0,
+                    color=(250, 250, 255),
                 ),
             )
     elif token == "thunder_breath":

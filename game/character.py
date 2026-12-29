@@ -2313,6 +2313,94 @@ class Character:
                 BeamEvent(self.pos, other.pos, SOULBINDER_COLOR)
             )
 
+    def acoustic_basic_wave(self, game_state=None):
+        """89 音波大师【随身音响】：普攻扩散 80 音波，随机蓝/红/绿效果。"""
+        if (
+            self.job_name != ACOUSTIC_JOB_NAME
+            or not self.alive
+            or game_state is None
+        ):
+            return None
+        roll = random.random()
+        if roll < 1.0 / 3.0:
+            mode = "blue"
+        elif roll < 2.0 / 3.0:
+            mode = "red"
+        else:
+            mode = "green"
+        color = ACOUSTIC_BASIC_COLORS.get(mode, (232, 238, 244))
+        enemies = [
+            target for target in get_targetables(game_state)
+            if getattr(target, "alive", False)
+            and target.owner_id != self.owner_id
+            and (target.pos - self.pos).length() <= ACOUSTIC_PASSIVE_RADIUS
+        ]
+        if mode == "blue":
+            self.add_true_shield(self.max_hp * ACOUSTIC_BASIC_SHIELD_RATIO)
+            wave_damage = (
+                self.get_current_basic_damage()
+                * ACOUSTIC_BASIC_BLUE_DAMAGE_RATIO
+            )
+            for enemy in enemies:
+                direction = enemy.pos - self.pos
+                if direction.length_squared() > 0 and hasattr(enemy, "apply_knockback"):
+                    enemy.apply_knockback(direction, ACOUSTIC_BASIC_KNOCKBACK)
+                enemy.take_damage(
+                    wave_damage * self.get_target_attack_bonus(enemy),
+                    source=self,
+                    damage_type="design_spell_acoustic_basic",
+                    game_state=game_state,
+                )
+        elif mode == "red":
+            wave_damage = (
+                ACOUSTIC_BASIC_RED_BASE_DAMAGE
+                + self.get_current_basic_damage()
+                * ACOUSTIC_BASIC_RED_ATTACK_RATIO
+            )
+            for enemy in enemies:
+                enemy.take_damage(
+                    wave_damage * self.get_target_attack_bonus(enemy),
+                    source=self,
+                    damage_type="design_spell_acoustic_basic",
+                    game_state=game_state,
+                )
+        else:
+            heal_amount = (
+                ACOUSTIC_BASIC_GREEN_BASE_HEAL
+                + self.get_current_basic_damage()
+                * ACOUSTIC_BASIC_GREEN_ATTACK_RATIO
+                + self.max_hp * ACOUSTIC_BASIC_GREEN_MAX_HP_RATIO
+            )
+            self.heal(heal_amount)
+            wave_damage = heal_amount
+            for enemy in enemies:
+                enemy.take_damage(
+                    wave_damage * self.get_target_attack_bonus(enemy),
+                    source=self,
+                    damage_type="design_spell_acoustic_basic",
+                    game_state=game_state,
+                )
+        add_design_effect(
+            game_state,
+            DesignEffect(
+                "sound_ring",
+                self,
+                self.pos,
+                start_radius=10.0,
+                max_radius=ACOUSTIC_PASSIVE_RADIUS,
+                expand_speed=ACOUSTIC_BASIC_WAVE_SPEED,
+                lifetime=ACOUSTIC_BASIC_WAVE_LIFETIME,
+                delay=0.0,
+                thickness=8.0,
+                damage=0.0,
+                stun=0.0,
+                color=color,
+                mode=mode,
+                visual_only=True,
+            ),
+        )
+        return mode
+
     def powder_keg_detonate(self, game_state):
         """88 火药桶【自爆开关】：引爆自身并扣血、提升最大生命值。"""
         if (
