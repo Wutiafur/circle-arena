@@ -5709,13 +5709,14 @@ def check_powder_keg_rework():
     config = game.JOB_DEFS[job]
     assert data.get("display_name") == "火药桶"
     assert data.get("category") == "坦克"
-    assert data.get("display_attack_type") == "远程"
-    assert data.get("display_attack_tag") == "远物"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
     assert abs(data["max_hp"] - 2500.0) < 1e-6, "火药桶生命不是 2500"
     assert abs(data["attack_damage"] - 8.0) < 1e-6, "火药桶攻击不是 8"
     assert abs(data["attack_interval"] - 1.0) < 1e-6, "火药桶攻速不是 1s/次"
     assert abs(data["move_speed"] - 90.0) < 1e-6, "火药桶移速不是 90"
-    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert config.get("attack_type") == "melee", "火药桶攻击类型不是近战"
+    assert abs(config.get("attack_range", 0.0) - 20.0) < 1e-6, "火药桶攻击距离不是20"
     assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
     assert abs(game.POWDER_KEG_ACTIVE_RADIUS - 180.0) < 1e-6
     assert abs(game.POWDER_KEG_DEATH_RADIUS - 150.0) < 1e-6
