@@ -261,7 +261,7 @@ ROLE_CONFIG_OVERRIDES = {
    100: {"skill_token": "xuanwu_bulwark", "attack_interval": 2.6},
     101: {"skill_token": "tiger_roar", "mp_mode": "attack_count", "mp_rate": 10.0},
     102: {"skill_token": "dragon_sweep", "mp_mode": "death_count", "mp_rate": 25.0, "attack_interval": 1.0},
-    103: {"skill_token": "susanoo_ominous_raijin", "basic_damage_kind": "spell"},
+   103: {"skill_token": "susanoo_ominous_raijin", "basic_damage_kind": "spell", "attack_interval": 0.8},
     104: {"skill_token": "ghost_fear", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 10.0},
     105: {"skill_token": "flame_wheel", "basic_damage_kind": "physical", "mp_mode": "damage_dealt_scaled", "mp_rate": 0.8},
     106: {"skill_token": "abyss_eye", "basic_damage_kind": "spell", "mp_mode": "damage_taken_scaled", "mp_rate": 1.0},

@@ -979,6 +979,8 @@ class Character:
         self.design_aurora_burn_timer = 0.0
         self.design_aurora_burn_source = None
         self.design_susanoo_prowl = 0
+        self.design_susanoo_chant_timer = 0.0
+        self.design_susanoo_pending_target = None
         self.design_ranger_mark = 0
         self.design_ranger_speed_timer = 0.0
         self.design_ranger_lock_target_id = None
@@ -2035,6 +2037,77 @@ class Character:
 
     def is_susanoo(self):
         return self.job_name == SUSANOO_JOB_NAME
+
+    def resolve_susanoo_raijin(self, game_state):
+        """103 须佐之男【八雷神·霆临】：吟唱结束后降雷并引爆神威。"""
+        if (
+            not self.is_susanoo()
+            or game_state is None
+            or not self.alive
+        ):
+            return
+        living = [
+            enemy for enemy in game_state.get("characters", [])
+            if getattr(enemy, "alive", False)
+            and enemy.owner_id != self.owner_id
+        ]
+        if not living:
+            self.design_susanoo_pending_target = None
+            self.design_susanoo_chant_timer = 0.0
+            return
+        target = max(
+            living,
+            key=lambda enemy: (
+                int(getattr(enemy, "design_susanoo_prowl", 0)),
+                -(enemy.pos - self.pos).length_squared(),
+            ),
+        )
+        prowl_before = min(
+            SUSANOO_PROWL_MAX,
+            int(getattr(target, "design_susanoo_prowl", 0)),
+        )
+        bolt_damage = self.base_attack_damage * SUSANOO_BOLT_ATTACK_RATIO
+        explode_damage = (
+            self.base_attack_damage * SUSANOO_PROWL_EXPLODE_ATTACK_RATIO
+        )
+        for _ in range(SUSANOO_RAIJIN_BOLTS):
+            if not target.alive:
+                break
+            game_state["beam_events"].append(
+                BeamEvent(
+                    target.pos + pygame.Vector2(0, -120),
+                    target.pos,
+                    SUSANOO_THUNDER_COLOR,
+                )
+            )
+            target.take_damage(
+                bolt_damage, source=self,
+                damage_type="design_spell_susanoo_bolt",
+                game_state=game_state,
+            )
+        for _ in range(prowl_before):
+            if not target.alive:
+                break
+            game_state["beam_events"].append(
+                BeamEvent(
+                    target.pos + pygame.Vector2(0, -90),
+                    target.pos,
+                    SUSANOO_ARC_COLOR,
+                )
+            )
+            target.take_damage(
+                explode_damage, source=self,
+                damage_type="design_spell_susanoo_explode",
+                game_state=game_state,
+            )
+        prep_pos = pygame.Vector2(target.pos)
+        target.design_susanoo_prowl = 0
+        spawn_attack_impact(
+            game_state, prep_pos, SUSANOO_THUNDER_COLOR,
+            radius=18, thickness=3, burst_count=12,
+        )
+        self.design_susanoo_chant_timer = 0.0
+        self.design_susanoo_pending_target = None
 
     def get_dragon_breath(self, form=None):
         form = form or self.design_dragon_form
@@ -8930,17 +9003,32 @@ class Character:
             and not is_true_damage
         ):
             damage *= DESIGN_AURORA_RESIST
-        if source_character is not None and source_character.is_susanoo() and "susanoo" in str(damage_type) and not is_true_damage:
-            if self.design_susanoo_prowl > 0:
-                damage *= 1.0 + SUSANOO_PROWL_BONUS_PER_STACK * min(SUSANOO_PROWL_MAX, self.design_susanoo_prowl)
-            if "arc" not in str(damage_type):
-                arc_candidates = [
-                    c for c in (game_state["characters"] if game_state is not None else [])
-                    if c.alive and c is not self and getattr(c, "owner_id", None) != source_character.owner_id
-                ]
-                if arc_candidates:
-                    arc_target = min(arc_candidates, key=lambda c: (c.pos - self.pos).length_squared())
-                    arc_target.take_damage(damage * SUSANOO_ARC_RATIO, source=source_character, damage_type="design_spell_susanoo_arc", game_state=game_state)
+        if self.design_susanoo_prowl > 0:
+            damage *= 1.0 + SUSANOO_PROWL_BONUS_PER_STACK * min(
+                SUSANOO_PROWL_MAX, self.design_susanoo_prowl
+            )
+        if (
+            source_character is not None
+            and source_character.is_susanoo()
+            and self.design_susanoo_prowl > 0
+            and game_state is not None
+            and "arc" not in str(damage_type)
+        ):
+            arc_candidates = [
+                c for c in game_state["characters"]
+                if c.alive and c is not self
+                and getattr(c, "owner_id", None) != source_character.owner_id
+            ]
+            arc_candidates.sort(
+                key=lambda c: (c.pos - self.pos).length_squared()
+            )
+            for arc_target in arc_candidates[:SUSANOO_ARC_TARGETS]:
+                arc_target.take_damage(
+                    damage * SUSANOO_ARC_RATIO,
+                    source=source_character,
+                    damage_type="design_spell_susanoo_arc",
+                    game_state=game_state,
+                )
         if source_character is not None and source_character.is_ghost_priest() and self.design_dread > 0 and not is_true_damage:
             damage *= 1.0 + GHOST_DREAD_DAMAGE_BONUS_PER_STACK * min(GHOST_DREAD_MAX, self.design_dread)
         if source_character is not None and source_character.is_abyssal_watcher() and self.design_gaze > 0:
@@ -12080,6 +12168,13 @@ class Character:
                 if self.design_tiger_undying_timer <= 1e-9:
                     self.design_tiger_undying_timer = 0.0
                 self.hp = 1.0
+        if self.is_susanoo() and self.design_susanoo_chant_timer > 0:
+            self.design_susanoo_chant_timer = max(
+                0.0, self.design_susanoo_chant_timer - dt
+            )
+            if self.design_susanoo_chant_timer <= 1e-9:
+                self.design_susanoo_chant_timer = 0.0
+                self.resolve_susanoo_raijin(game_state)
         if self.is_dragon():
             if self.design_dragon_sweep_cooldown > 0:
                 self.design_dragon_sweep_cooldown = max(0.0, self.design_dragon_sweep_cooldown - dt)

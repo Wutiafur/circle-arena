@@ -7626,6 +7626,195 @@ def check_dragon_rework():
     print("[dragon] 青龙重做 OK（2700HP/坦克 / 雷48真伤+30%攻速+20%减伤 / 木427.5射程+54回复 / 龙吟100+冷却减半 / 云龙100距离）")
 
 
+def check_susanoo_rework():
+    """须佐之男：神威全伤增幅、双目标霆光电弧与吟唱八雷神。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole103_susanoo"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "须佐之男"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 940.0) < 1e-6, "须佐之男生命不是 940"
+    assert abs(data["attack_damage"] - 22.0) < 1e-6, "须佐之男攻击不是 22"
+    assert abs(data["attack_interval"] - 0.8) < 1e-6, "须佐之男攻速不是 0.8s/次"
+    assert abs(data["move_speed"] - 115.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 275.0) < 1e-6
+    assert abs(game.SUSANOO_PROWL_MAX - 5) < 1e-6
+    assert abs(game.SUSANOO_PROWL_BONUS_PER_STACK - 0.10) < 1e-6
+    assert abs(game.SUSANOO_PROWL_APPLY_ON_HIT - 1) < 1e-6
+    assert abs(game.SUSANOO_ARC_RATIO - 0.30) < 1e-6
+    assert abs(game.SUSANOO_ARC_TARGETS - 2) < 1e-6
+    assert abs(game.SUSANOO_BOLT_ATTACK_RATIO - 3.0) < 1e-6
+    assert abs(game.SUSANOO_PROWL_EXPLODE_ATTACK_RATIO - 1.5) < 1e-6
+    assert abs(game.SUSANOO_CAST_INVULN - 2.0) < 1e-6
+    assert abs(game.SUSANOO_CHANT_TIME - 0.6) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每次普攻时，命中敌人令敌人获得 1 层【神威】",
+                   "敌人每层【神威】使其受到的所有伤害 +10%（上限 5 层，即 +50%）",
+                   "追加一道 30% 法术伤害的链式电弧",
+                   "跳向最近的 2 名其他敌人",
+                   "电弧本身不会再次引发电弧",
+                   "吟唱 0.6 秒后", "锁定【神威】层数最高的敌人",
+                   "降下 5 道神雷", "每道 3*攻击力雷系伤害",
+                   "每层造成 1.5*攻击力雷系伤害",
+                   "技能期间自身获得 2 秒无敌"):
+        assert phrase in description, "须佐之男技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("普攻命中叠1层（上限5层）",
+                   "每层使目标受到的所有伤害+10%，5层+50%",
+                   "追加30%法术伤害的链式电弧",
+                   "跳向最近2名其他敌人", "电弧不再次引发电弧",
+                   "吟唱0.6秒", "锁定神威层数最高的敌人",
+                   "5道神雷每道3×攻击力雷系伤害",
+                   "每层神威引爆造成1.5×攻击力雷系伤害",
+                   "施法期间自身获得2秒无敌"):
+        assert phrase in rows_text, "须佐之男技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_positions=((500, 300),), target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index, pos in enumerate(target_positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    def advance_projectiles(state, seconds=1.6, dt=0.02):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                if projectile.alive:
+                    projectile.update(dt, state)
+            state["projectiles"] = [
+                p for p in state["projectiles"] if p.alive
+            ]
+
+    # 普攻命中叠1层神威（旧版2层），上限5层
+    state0, caster0, targets0 = duel(103001)
+    target0 = targets0[0]
+    caster0.fire_basic_attack(target0, state0)
+    advance_projectiles(state0)
+    assert target0.design_susanoo_prowl == 1, "普攻命中没有叠加1层神威"
+    assert abs((5000.0 - target0.hp) - 22.0) < 1e-6
+    target0.design_susanoo_prowl = 4
+    caster0.fire_basic_attack(target0, state0)
+    advance_projectiles(state0)
+    assert target0.design_susanoo_prowl == 5, "神威没有叠到5层"
+    target_hp_before = target0.hp
+    caster0.fire_basic_attack(target0, state0)
+    advance_projectiles(state0)
+    assert target0.design_susanoo_prowl == 5, "神威超过5层上限"
+    assert abs((target_hp_before - target0.hp) - 22.0 * 1.5) < 1e-6, \
+        "5层神威没有使普攻伤害+50%（33）"
+
+    # 神威使目标受到的所有伤害+10%/层（含其他来源与真实伤害）
+    state1, caster1, targets1 = duel(103011, target_positions=((500, 300), (540, 300)))
+    target1, bystander1 = targets1
+    ally1 = Character("Knight", 103013, (360, 300), owner_id=1)
+    ally1.spawn_fx_timer = 0.0
+    state1["characters"].append(ally1)
+    target1.design_susanoo_prowl = 3
+    bystander_before = bystander1.hp
+    target1.take_damage(
+        100.0, source=ally1, damage_type="design_physical_probe", game_state=state1,
+    )
+    assert abs((5000.0 - target1.hp) - 130.0) < 1e-6, \
+        "3层神威没有使其他来源伤害+30%"
+    assert abs(bystander1.hp - bystander_before) < 1e-6, "非须佐来源伤害误触发电弧"
+    target1.hp = 5000.0
+    target1.take_damage(
+        100.0, source=ally1, damage_type="true_design_probe", game_state=state1,
+    )
+    assert abs((5000.0 - target1.hp) - 130.0) < 1e-6, \
+        "3层神威没有提高真实伤害"
+
+    # 霆光：30%法术伤害电弧跳向最近2名其他敌人；电弧不再连锁
+    state2, caster2, targets2 = duel(
+        103021,
+        target_positions=((500, 300), (540, 300), (560, 300), (800, 300)),
+    )
+    primary2, near_a2, near_b2, far_c2 = targets2
+    primary2.design_susanoo_prowl = 2
+    near_a2.design_susanoo_prowl = 1
+    primary2.take_damage(
+        100.0, source=caster2, damage_type="design_spell_probe", game_state=state2,
+    )
+    assert abs((5000.0 - primary2.hp) - 120.0) < 1e-6, \
+        "2层神威没有使100伤害变为120"
+    arc_base = 120.0 * game.SUSANOO_ARC_RATIO
+    assert abs((5000.0 - near_a2.hp) - arc_base * 1.1) < 1e-6, \
+        "近处第1名敌人电弧伤害不正确（自身神威再增幅）"
+    assert abs((5000.0 - near_b2.hp) - arc_base) < 1e-6, \
+        "近处第2名敌人电弧伤害不正确"
+    assert abs(far_c2.hp - 5000.0) < 1e-6, \
+        "电弧跳向超过2名敌人或电弧再次连锁"
+
+    # 八雷神·霆临：0.6秒吟唱、2秒无敌、5×3×攻击=66雷伤、每层1.5×攻击=33雷伤
+    state3, caster3, targets3 = duel(103031)
+    prey3 = targets3[0]
+    prey3.design_susanoo_prowl = 3
+    caster3.hp = 1000.0
+    caster3.mp = caster3.max_mp
+    caster3.cast_skill(state3)
+    assert abs(prey3.hp - 5000.0) < 1e-6, "吟唱未结束就造成伤害"
+    assert abs(caster3.design_susanoo_chant_timer - 0.6) < 1e-6
+    assert abs(caster3.design_untargetable_timer - 2.0) < 1e-6, \
+        "八雷神没有给予2秒无敌"
+    assert caster3.design_susanoo_pending_target is prey3
+    # 无敌期间免疫伤害
+    assert caster3.take_damage(
+        9999.0, source=prey3, damage_type="design_physical_probe",
+        game_state=state3,
+    ) == 0.0
+    assert caster3.alive and abs(caster3.hp - 1000.0) < 1e-6
+    caster3.process_effects(0.5, state3)
+    assert abs(caster3.design_susanoo_chant_timer - 0.1) < 1e-6
+    assert abs(prey3.hp - 5000.0) < 1e-6, "吟唱0.5秒时提前造成伤害"
+    caster3.process_effects(0.2, state3)
+    assert abs(caster3.design_susanoo_chant_timer) < 1e-6
+    expected_bolt = 22.0 * 3.0 * 1.3
+    expected_explode = 22.0 * 1.5 * 1.3
+    expected_total = expected_bolt * 5 + expected_explode * 3
+    assert abs((5000.0 - prey3.hp) - expected_total) < 1e-4, \
+        "八雷神5道66与3层33（3层神威增幅）总伤害不正确"
+    assert prey3.design_susanoo_prowl == 0, "八雷神没有引爆并清空神威"
+
+    # 吟唱后神雷/引爆逐次触发电弧到最近2名其他敌人，且电弧不再连锁
+    state4, caster4, targets4 = duel(
+        103041, target_positions=((500, 300), (540, 300), (560, 300)),
+    )
+    prey4, near_a4, near_b4 = targets4
+    prey4.design_susanoo_prowl = 1
+    caster4.mp = caster4.max_mp
+    caster4.cast_skill(state4)
+    caster4.process_effects(0.61, state4)
+    bolt4 = 22.0 * 3.0 * 1.1
+    explode4 = 22.0 * 1.5 * 1.1
+    assert abs((5000.0 - prey4.hp) - (bolt4 * 5 + explode4)) < 1e-4
+    arc_per_target4 = (bolt4 * 0.3) * 5 + (explode4 * 0.3)
+    assert abs((5000.0 - near_a4.hp) - arc_per_target4) < 1e-4, \
+        "八雷神电弧对最近第1名敌人伤害不正确"
+    assert abs((5000.0 - near_b4.hp) - arc_per_target4) < 1e-4, \
+        "八雷神电弧对最近第2名敌人伤害不正确"
+    assert prey4.design_susanoo_prowl == 0
+    print("[susanoo] 须佐之男重做 OK（940HP/22攻/0.8攻速 / 每层神威全伤+10% / 2目标电弧 / 吟唱0.6+2秒无敌 / 5×66+层×33）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -7725,5 +7914,6 @@ if __name__ == "__main__":
     check_xuanwu_rework()
     check_tiger_rework()
     check_dragon_rework()
+    check_susanoo_rework()
     check_boss_portraits()
     print("ALL PASS")

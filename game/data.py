@@ -1005,13 +1005,17 @@ DRAGON_THUNDER_COLOR = (244, 200, 72)
 DRAGON_WOOD_COLOR = (92, 214, 120)
 SUSANOO_JOB_NAME = "DesignRole103_susanoo"
 SUSANOO_PROWL_MAX = 5
-SUSANOO_PROWL_BONUS_PER_STACK = 0.04
-SUSANOO_PROWL_APPLY_ON_HIT = 2
+SUSANOO_PROWL_BONUS_PER_STACK = 0.10
+SUSANOO_PROWL_APPLY_ON_HIT = 1
 SUSANOO_RAIJIN_BOLTS = 5
 SUSANOO_BOLT_DAMAGE = 30.0
+SUSANOO_BOLT_ATTACK_RATIO = 3.0
 SUSANOO_PROWL_EXPLODE_DAMAGE = 15.0
-SUSANOO_CAST_INVULN = 1.5
+SUSANOO_PROWL_EXPLODE_ATTACK_RATIO = 1.5
+SUSANOO_CAST_INVULN = 2.0
+SUSANOO_CHANT_TIME = 0.6
 SUSANOO_ARC_RATIO = 0.3
+SUSANOO_ARC_TARGETS = 2
 SUSANOO_THUNDER_COLOR = (176, 132, 255)
 SUSANOO_ARC_COLOR = (214, 178, 255)
 # 104 幽灵祭司
@@ -4442,8 +4446,11 @@ TOKEN_DAMAGE_ROWS = {
     "flame_wheel": [("火轮伤害", "{FLAME_WHEEL_DAMAGE:g}（法术）")],
     "rift_slash": [("裂隙伤害", "{RIFT_DASH_DAMAGE:g}（法术）")],
     "dragon_sweep": [("横扫伤害", "{DRAGON_SWEEP_DAMAGE:g}")],
-    "susanoo_ominous_raijin": [("雷击伤害", "{SUSANOO_BOLT_DAMAGE:g}"),
-                               ("伏击爆炸", "{SUSANOO_PROWL_EXPLODE_DAMAGE:g}")],
+    "susanoo_ominous_raijin": [
+        ("神威", "普攻命中叠1层（上限5层）；每层使目标受到的所有伤害+10%，5层+50%"),
+        ("霆光", "须佐之男的伤害命中带神威目标时，追加30%法术伤害的链式电弧，跳向最近2名其他敌人；电弧不再次引发电弧"),
+        ("八雷神·霆临", "吟唱0.6秒后锁定神威层数最高的敌人：5道神雷每道3×攻击力雷系伤害；随后每层神威引爆造成1.5×攻击力雷系伤害；施法期间自身获得2秒无敌"),
+    ],
     "xuanwu_bulwark": [
         ("玄甲", "每次受到伤害+1层，基础上限10层；每次击杀或助攻上限+5层；每层减伤2%并提升5%最大生命；每第5次任意伤害消耗2层免疫并冷却8秒，每消耗1层获得20%最大生命护盾"),
         ("蛇龟共生", "每3秒触发一次；每5层玄甲召唤蛇影反击最近最多2个敌人，造成（20+5×层数）法术伤害并减速30%持续1秒，随后消耗5层"),

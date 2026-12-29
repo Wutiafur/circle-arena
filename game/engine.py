@@ -6257,7 +6257,7 @@ def fire_design_basic_attack(attacker, target, game_state):
                     on_hit=(
                         ranger_basic_on_hit if role_num == 59
                         else (lambda proj, tgt, dealt, hgs: apply_design_hit_effects(attacker, tgt, hgs, False))
-                        if role_num in {104, 106, 108} else None
+                        if role_num in {103, 104, 106, 108} else None
                     ),
                 )
         attacker.design_sentinel_lock = False
@@ -7175,23 +7175,23 @@ def cast_design_skill(caster, game_state, token=None):
             caster.dragon_switch(game_state, breath_before)
     elif token == "susanoo_ominous_raijin":
         living = [enemy for enemy in enemies if enemy.alive and isinstance(enemy, Character)]
-        if living:
-            prey = max(living, key=lambda e: (int(getattr(e, "design_susanoo_prowl", 0)), -((e.pos - caster.pos).length_squared())))
-            caster.design_untargetable_timer = max(caster.design_untargetable_timer, SUSANOO_CAST_INVULN)
-            prowl_before = prey.design_susanoo_prowl
-            for _ in range(SUSANOO_RAIJIN_BOLTS):
-                if not prey.alive:
-                    break
-                game_state["beam_events"].append(BeamEvent(prey.pos + pygame.Vector2(0, -120), prey.pos, SUSANOO_THUNDER_COLOR))
-                prey.take_damage(SUSANOO_BOLT_DAMAGE, source=caster, damage_type="design_spell_susanoo_bolt", game_state=game_state)
-            for _ in range(prowl_before):
-                if not prey.alive:
-                    break
-                game_state["beam_events"].append(BeamEvent(prey.pos + pygame.Vector2(0, -90), prey.pos, SUSANOO_ARC_COLOR))
-                prey.take_damage(SUSANOO_PROWL_EXPLODE_DAMAGE, source=caster, damage_type="design_spell_susanoo_explode", game_state=game_state)
-            prep_pos = pygame.Vector2(prey.pos)
-            prey.design_susanoo_prowl = 0
-            spawn_attack_impact(game_state, prep_pos, SUSANOO_THUNDER_COLOR, radius=18, thickness=3, burst_count=12)
+        if not living:
+            return False
+        prey = max(
+            living,
+            key=lambda e: (
+                int(getattr(e, "design_susanoo_prowl", 0)),
+                -((e.pos - caster.pos).length_squared()),
+            ),
+        )
+        caster.design_susanoo_pending_target = prey
+        caster.design_susanoo_chant_timer = SUSANOO_CHANT_TIME
+        caster.design_untargetable_timer = max(
+            caster.design_untargetable_timer, SUSANOO_CAST_INVULN
+        )
+        game_state["beam_events"].append(
+            BeamEvent(caster.pos, prey.pos, SUSANOO_THUNDER_COLOR)
+        )
     elif token == "ghost_fear":
         living = [enemy for enemy in enemies if enemy.alive and isinstance(enemy, Character)]
         for enemy in living:
