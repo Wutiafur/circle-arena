@@ -1020,17 +1020,21 @@ SUSANOO_THUNDER_COLOR = (176, 132, 255)
 SUSANOO_ARC_COLOR = (214, 178, 255)
 # 104 幽灵祭司
 GHOST_PRIEST_JOB = "DesignRole104_ghost_priest"
-GHOST_DREAD_MAX = 5
+GHOST_DREAD_MAX = 8
 GHOST_DREAD_DURATION = 6.0
 GHOST_DREAD_SLOW_PER_STACK = 0.04
 GHOST_DREAD_DAMAGE_BONUS_PER_STACK = 0.08
+GHOST_DREAD_AURA_INTERVAL = 3.0
+GHOST_DREAD_AURA_RADIUS = 80.0
 GHOST_WHISPER_INTERVAL = 5.0
 GHOST_WHISPER_DAMAGE = 25.0
-GHOST_WHISPER_FEAR = 0.5
+GHOST_WHISPER_FEAR = 1.5
+GHOST_WHISPER_RANGE = 250.0
 GHOST_BARAGE_RADIUS = 55.0
 GHOST_BARAGE_BASE = 50.0
 GHOST_BARAGE_PER_STACK = 10.0
 GHOST_BARAGE_FEAR = 1.2
+GHOST_BARAGE_FEAR_STACKS = 5
 GHOST_FEAR_DISTANCE = 90.0
 GHOST_FEAR_TEAL = (112, 214, 214)
 # 105 炎舞姬
@@ -4469,7 +4473,11 @@ TOKEN_DAMAGE_ROWS = {
         ("血肉标记·回复", "{CULTIST_FLESH_HEAL_BASE:g} + {CULTIST_FLESH_HEAL_HP_RATIO:.0%} 自身最大生命值"),
     ],
     "mind_steal": [("伤害来源", "窃取目标当前攻击力，按其 100% 结算")],
-    "ghost_fear": [("机制", "范围恐吓并造成法术伤害")],
+    "ghost_fear": [
+        ("惧意", "每3秒给予80范围内敌人1层，最多8层、持续6秒刷新；每层移速-4%；拥有惧意者受到幽灵祭司技能伤害+8%"),
+        ("亡魂低语", "每5秒对250范围内最近一名带惧意敌人造成25法术伤害并恐惧1.5秒"),
+        ("百鬼夜行", "半径55内带惧意敌人受到（50+10×层数）法术伤害；满5层额外恐惧1.2秒并清除全部惧意"),
+    ],
     "ironvow_taunt": [("嘲讽半径", "{IRONVOW_TAUNT_RADIUS:g}"),
                       ("持续", "{IRONVOW_TAUNT_DURATION:g} 秒")],
     "crimson_frenzy": [("癫狂持续", "{CRIMSON_FRENZY_DURATION:g} 秒"),

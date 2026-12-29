@@ -936,6 +936,7 @@ class Character:
         self.design_fear_source_id = None
         self.design_fear_source_pos = None
         self.design_fear_speed_mult = 1.0
+        self.design_ghost_aura_timer = 0.0
         # 105 炎舞姬
         self.design_ember = 0
         self.design_ember_timer = 0.0
@@ -9030,7 +9031,7 @@ class Character:
                     game_state=game_state,
                 )
         if source_character is not None and source_character.is_ghost_priest() and self.design_dread > 0 and not is_true_damage:
-            damage *= 1.0 + GHOST_DREAD_DAMAGE_BONUS_PER_STACK * min(GHOST_DREAD_MAX, self.design_dread)
+            damage *= 1.0 + GHOST_DREAD_DAMAGE_BONUS_PER_STACK
         if source_character is not None and source_character.is_abyssal_watcher() and self.design_gaze > 0:
             if is_true_damage:
                 damage *= 1.0 + GAZE_TRUE_BONUS_PER_STACK * min(GAZE_MAX, self.design_gaze)
@@ -12036,17 +12037,39 @@ class Character:
                 game_state=game_state,
             )
         if self.is_ghost_priest() and game_state is not None:
+            self.design_ghost_aura_timer += dt
+            while self.design_ghost_aura_timer >= GHOST_DREAD_AURA_INTERVAL:
+                self.design_ghost_aura_timer -= GHOST_DREAD_AURA_INTERVAL
+                for aura_enemy in get_targetables(game_state):
+                    if (
+                        aura_enemy.alive
+                        and aura_enemy.owner_id != self.owner_id
+                        and (aura_enemy.pos - self.pos).length()
+                        <= GHOST_DREAD_AURA_RADIUS
+                    ):
+                        apply_dread = getattr(aura_enemy, "apply_dread", None)
+                        if apply_dread is not None:
+                            apply_dread(1)
             self.design_misc_timer += dt
             while self.design_misc_timer >= GHOST_WHISPER_INTERVAL:
                 self.design_misc_timer -= GHOST_WHISPER_INTERVAL
                 whisper_target = None
                 for candidate in get_targetables(game_state):
-                    if candidate.alive and candidate.owner_id != self.owner_id and int(getattr(candidate, "design_dread", 0)) > 0:
+                    if (
+                        candidate.alive
+                        and candidate.owner_id != self.owner_id
+                        and int(getattr(candidate, "design_dread", 0)) > 0
+                        and (candidate.pos - self.pos).length()
+                        <= GHOST_WHISPER_RANGE
+                    ):
                         if whisper_target is None or (candidate.pos - self.pos).length_squared() < (whisper_target.pos - self.pos).length_squared():
                             whisper_target = candidate
                 if whisper_target is not None:
                     whisper_target.take_damage(GHOST_WHISPER_DAMAGE, source=self, damage_type="design_spell_ghost_whisper", game_state=game_state)
-                    whisper_target.apply_fear(GHOST_WHISPER_FEAR, self.owner_id)
+                    whisper_target.apply_fear(
+                        GHOST_WHISPER_FEAR, self.owner_id,
+                        source_pos=self.pos,
+                    )
                     spawn_attack_impact(game_state, whisper_target.pos, GHOST_FEAR_TEAL, radius=12, thickness=2, burst_count=8)
         if self.is_abyssal_watcher() and game_state is not None:
             for candidate in get_targetables(game_state):

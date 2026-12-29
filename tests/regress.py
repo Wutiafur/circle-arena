@@ -7815,6 +7815,201 @@ def check_susanoo_rework():
     print("[susanoo] 须佐之男重做 OK（940HP/22攻/0.8攻速 / 每层神威全伤+10% / 2目标电弧 / 吟唱0.6+2秒无敌 / 5×66+层×33）")
 
 
+def check_ghost_priest_rework():
+    """幽灵祭司：周期惧意、250范围低语与带惧意目标的百鬼夜行。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole104_ghost_priest"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "幽灵祭司"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 780.0) < 1e-6
+    assert abs(data["attack_damage"] - 11.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 115.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(game.GHOST_DREAD_MAX - 8) < 1e-6
+    assert abs(game.GHOST_DREAD_DURATION - 6.0) < 1e-6
+    assert abs(game.GHOST_DREAD_SLOW_PER_STACK - 0.04) < 1e-6
+    assert abs(game.GHOST_DREAD_DAMAGE_BONUS_PER_STACK - 0.08) < 1e-6
+    assert abs(game.GHOST_DREAD_AURA_INTERVAL - 3.0) < 1e-6
+    assert abs(game.GHOST_DREAD_AURA_RADIUS - 80.0) < 1e-6
+    assert abs(game.GHOST_WHISPER_INTERVAL - 5.0) < 1e-6
+    assert abs(game.GHOST_WHISPER_DAMAGE - 25.0) < 1e-6
+    assert abs(game.GHOST_WHISPER_FEAR - 1.5) < 1e-6
+    assert abs(game.GHOST_WHISPER_RANGE - 250.0) < 1e-6
+    assert abs(game.GHOST_BARAGE_FEAR_STACKS - 5) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每3秒给予距离自身80的敌人1层【惧意】",
+                   "敌人每层【惧意】(最多 8 层)使其移速 -4%",
+                   "拥有【惧意】的敌人受到幽灵祭司的技能伤害 +8%",
+                   "每 5 秒对250距离内最近一名带【惧意】的敌人低语",
+                   "造成 25 法术伤害并施加 1.5 秒恐惧",
+                   "以自身为中心半径 55 内",
+                   "所有带【惧意】的敌人受到(50+10×层数)法术伤害",
+                   "【惧意】满 5 层的敌人额外恐惧 1.2 秒并清除全部【惧意】"):
+        assert phrase in description, "幽灵祭司技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每3秒给予80范围内敌人1层，最多8层、持续6秒刷新",
+                   "每层移速-4%", "拥有惧意者受到幽灵祭司技能伤害+8%",
+                   "每5秒对250范围内最近一名带惧意敌人造成25法术伤害并恐惧1.5秒",
+                   "半径55内带惧意敌人受到（50+10×层数）法术伤害",
+                   "满5层额外恐惧1.2秒并清除全部惧意"):
+        assert phrase in rows_text, "幽灵祭司技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, positions=((350, 300),), target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index, pos in enumerate(positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    def advance_projectiles(state, seconds=1.6, dt=0.02):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                if projectile.alive:
+                    projectile.update(dt, state)
+            state["projectiles"] = [
+                p for p in state["projectiles"] if p.alive
+            ]
+
+    # 每3秒给予80内所有敌人1层惧意；80外不获得
+    state0, caster0, targets0 = duel(
+        104001,
+        positions=((350, 300), (380, 300), (400, 300)),
+    )
+    near_a0, near_b0, far0 = targets0
+    near_b0.pos = pg.Vector2(300, 360)  # 距离60
+    near_b0.update_rect()
+    caster0.process_effects(3.0, state0)
+    assert near_a0.design_dread == 1, "80内敌人没有获得第1层惧意"
+    assert near_b0.design_dread == 1, "80内第2名敌人没有获得惧意"
+    assert far0.design_dread == 0, "80外敌人被施加惧意"
+    caster0.process_effects(3.0, state0)
+    assert near_a0.design_dread == 2, "每3秒没有继续叠加惧意"
+    near_a0.apply_dread(99)
+    assert near_a0.design_dread == 8, "惧意上限不是8层"
+    near_a0.design_dread = 2
+    near_a0.design_dread_timer = 6.0
+    assert abs(near_a0.get_speed_modifier() - 0.92) < 1e-6, \
+        "2层惧意没有减速8%"
+    near_a0.design_dread = 8
+    assert abs(near_a0.get_speed_modifier() - 0.68) < 1e-6, \
+        "8层惧意没有减速32%"
+
+    # 普攻不再施加惧意
+    state1, caster1, targets1 = duel(104011, positions=((400, 300),))
+    target1 = targets1[0]
+    caster1.fire_basic_attack(target1, state1)
+    advance_projectiles(state1)
+    assert target1.design_dread == 0, "普攻仍错误施加惧意"
+    assert abs((5000.0 - target1.hp) - 11.0) < 1e-6
+
+    # 拥有惧意时受到的幽灵祭司技能伤害固定+8%（不随层数叠加）
+    state2, caster2, targets2 = duel(104021)
+    target2 = targets2[0]
+    target2.design_dread = 2
+    target2.design_dread_timer = 6.0
+    target2.take_damage(
+        100.0, source=caster2, damage_type="design_spell_probe",
+        game_state=state2,
+    )
+    assert abs((5000.0 - target2.hp) - 108.0) < 1e-6, \
+        "2层惧意应固定+8%而不是+16%"
+    target2.hp = 5000.0
+    target2.design_dread = 1
+    target2.take_damage(
+        100.0, source=caster2, damage_type="design_spell_probe",
+        game_state=state2,
+    )
+    assert abs((5000.0 - target2.hp) - 108.0) < 1e-6, \
+        "1层惧意没有+8%技能伤害"
+    target2.hp = 5000.0
+    target2.design_dread = 0
+    target2.take_damage(
+        100.0, source=caster2, damage_type="design_spell_probe",
+        game_state=state2,
+    )
+    assert abs((5000.0 - target2.hp) - 100.0) < 1e-6
+
+    # 亡魂低语：只选250内最近带惧意目标，25法伤（有惧意+8%=27），恐惧1.5秒
+    state3, caster3, targets3 = duel(104031, positions=((600, 300),))
+    far3 = targets3[0]
+    far3.design_dread = 3
+    far3.design_dread_timer = 6.0
+    caster3.process_effects(5.0, state3)
+    assert far3.hp == 5000.0 and far3.design_fear_timer == 0.0, \
+        "250外的带惧意敌人被低语命中"
+    state4, caster4, targets4 = duel(
+        104041, positions=((450, 300), (500, 300), (600, 300)),
+    )
+    near4, mid4, far4 = targets4
+    for target, stacks in ((near4, 2), (mid4, 3), (far4, 4)):
+        target.design_dread = stacks
+        target.design_dread_timer = 6.0
+    caster4.process_effects(5.0, state4)
+    assert abs((5000.0 - near4.hp) - 27.0) < 1e-6, \
+        "低语没有对最近带惧意目标造成25×1.08=27"
+    assert abs(near4.design_fear_timer - 1.5) < 1e-6, \
+        "低语恐惧不是1.5秒"
+    assert near4.design_fear_source_id == 1
+    assert mid4.hp == 5000.0 and far4.hp == 5000.0, \
+        "低语没有只选择最近一名带惧意敌人"
+    assert mid4.design_fear_timer == 0.0 and far4.design_fear_timer == 0.0
+
+    # 百鬼夜行：仅命中半径55内带惧意敌人；满5层恐惧1.2秒并清空
+    state5, caster5, targets5 = duel(
+        104051,
+        positions=((340, 300), (350, 300), (360, 300), (330, 300), (500, 300)),
+    )
+    mark2, mark5, mark8, unmarked, outside = targets5
+    mark2.design_dread = 2
+    mark5.design_dread = 5
+    mark8.design_dread = 8
+    outside.design_dread = 5
+    for target in (mark2, mark5, mark8, outside):
+        target.design_dread_timer = 6.0
+    caster5.mp = caster5.max_mp
+    caster5.cast_skill(state5)
+    assert abs((5000.0 - mark2.hp) - 70.0 * 1.08) < 1e-6, \
+        "百鬼夜行2层伤害不是(50+10×2)×1.08=75.6"
+    assert mark2.design_dread == 2 and mark2.design_fear_timer == 0.0, \
+        "不满5层不应恐惧或清除惧意"
+    assert abs((5000.0 - mark5.hp) - 100.0 * 1.08) < 1e-6, \
+        "百鬼夜行5层伤害不是100×1.08=108"
+    assert abs(mark5.design_fear_timer - 1.2) < 1e-6, \
+        "满5层没有恐惧1.2秒"
+    assert mark5.design_dread == 0 and mark5.design_dread_timer == 0.0, \
+        "满5层没有清除全部惧意"
+    assert abs((5000.0 - mark8.hp) - 130.0 * 1.08) < 1e-6, \
+        "百鬼夜行8层伤害不是130×1.08=140.4"
+    assert abs(mark8.design_fear_timer - 1.2) < 1e-6
+    assert mark8.design_dread == 0
+    assert unmarked.hp == 5000.0 and unmarked.design_fear_timer == 0.0, \
+        "没有惧意的敌人被百鬼夜行命中"
+    assert outside.hp == 5000.0 and outside.design_dread == 5, \
+        "半径55外的带惧意敌人被百鬼夜行命中"
+    print("[ghostpriest] 幽灵祭司重做 OK（3秒80范围惧意至8层 / 每层-4%移速+满惧意8%技能增伤 / 250范围低语恐惧1.5 / 百鬼满5层恐惧清空）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -7915,5 +8110,6 @@ if __name__ == "__main__":
     check_tiger_rework()
     check_dragon_rework()
     check_susanoo_rework()
+    check_ghost_priest_rework()
     check_boss_portraits()
     print("ALL PASS")

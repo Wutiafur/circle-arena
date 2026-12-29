@@ -4950,8 +4950,6 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
         call_target_method(target, "apply_cold", 1)
     if role_num == 64 and random.random() < 0.01:
         call_target_method(target, "apply_sleep", 5.0)
-    if role_num == 104:
-        call_target_method(target, "apply_dread", 1)
     if role_num == 105:
         target.design_ember = min(FLAME_EMBER_MAX, target.design_ember + 1)
         target.design_ember_timer = FLAME_EMBER_DURATION
@@ -7197,14 +7195,19 @@ def cast_design_skill(caster, game_state, token=None):
         for enemy in living:
             if (enemy.pos - caster.pos).length() <= GHOST_BARAGE_RADIUS + getattr(enemy, "radius", 0):
                 dread = min(GHOST_DREAD_MAX, int(getattr(enemy, "design_dread", 0)))
+                if dread <= 0:
+                    continue
                 dealt = enemy.take_damage(
                     GHOST_BARAGE_BASE + GHOST_BARAGE_PER_STACK * dread,
                     source=caster,
                     damage_type="design_spell_ghost_fear",
                     game_state=game_state,
                 )
-                if dread >= GHOST_DREAD_MAX:
-                    enemy.apply_fear(GHOST_BARAGE_FEAR, caster.owner_id)
+                if dread >= GHOST_BARAGE_FEAR_STACKS:
+                    enemy.apply_fear(
+                        GHOST_BARAGE_FEAR, caster.owner_id,
+                        source_pos=caster.pos,
+                    )
                     enemy.design_dread = 0
                     enemy.design_dread_timer = 0.0
         spawn_attack_impact(game_state, caster.pos, GHOST_FEAR_TEAL, radius=30, thickness=3, burst_count=14)
