@@ -2072,7 +2072,10 @@ class Banner(_TargetableProps):
     def take_damage(self, amount, source=None, damage_type="basic", game_state=None, ignore_shields=False, ignore_equilibrium_thresholds=False, ignore_physical_resistance=False):
         if not self.alive or amount <= 0:
             return 0.0
-        self.hp -= amount
+        if source is not None and getattr(source, "owner_id", None) == self.owner_id:
+            return 0.0
+        # 战旗耐久按“攻击次数”计算：每次敌方命中消耗1点耐久
+        self.hp -= 1.0
         if self.hp <= 0:
             self.hp = 0
             self.alive = False
@@ -2090,8 +2093,7 @@ class Banner(_TargetableProps):
                 continue
             if (ally.pos - self.pos).length() <= BANNER_RADIUS + getattr(ally, "radius", 0):
                 ally.design_banner_zone_timer = 0.6
-                if self.lifesteal_timer > 0:
-                    ally.design_banner_lifesteal_timer = 0.6
+                ally.design_banner_lifesteal_timer = 0.6
 
     def draw(self, surface, label_font=None):
         center = (round(self.pos.x), round(self.pos.y))
@@ -6654,20 +6656,23 @@ def cast_design_skill(caster, game_state, token=None):
         caster.add_true_shield(60.0)
     elif role_num == 112 or role_num == 113 or role_num == 114:
         if role_num == 112:
-            if token == "banner_valor":
-                for flag in game_state.get("banners", []):
-                    if flag.owner_id == caster.owner_id and flag.alive:
-                        flag.lifesteal_timer = BANNER_LIFESTEAL_DURATION
-                return True
-            target = select_nearest_enemy(caster, game_state["characters"])
             my_banner = next((flag for flag in game_state.get("banners", []) if flag.owner_id == caster.owner_id and flag.alive), None)
+            if (
+                my_banner is None
+                and caster.design_banner_respawn_timer > 0
+            ):
+                return False
+            if caster.mp + 1e-6 < BANNER_MP_COST:
+                return False
             if my_banner is None:
                 my_banner = Banner(caster, pygame.Vector2(caster.pos))
                 game_state["banners"].append(my_banner)
-            if target is None:
-                return False
-            my_banner.pos = pygame.Vector2(target.pos) + random_unit_vector() * 20.0
-            my_banner.rect.center = (round(my_banner.pos.x), round(my_banner.pos.y))
+            else:
+                my_banner.pos = pygame.Vector2(caster.pos)
+                my_banner.rect.center = (round(my_banner.pos.x), round(my_banner.pos.y))
+                my_banner.hp = my_banner.max_hp
+            caster.design_banner_ever_placed = True
+            caster.design_banner_respawn_timer = 0.0
             spawn_attack_impact(game_state, my_banner.pos, BANNER_COLOR, radius=14, thickness=3, burst_count=8)
             return True
         if role_num == 113:

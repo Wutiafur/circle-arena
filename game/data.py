@@ -1171,9 +1171,10 @@ BANNER_JOB_NAME = "DesignRole112_bannerbearer"
 BANNER_RADIUS = 140.0
 BANNER_HP = 3.0
 BANNER_RESPAWN_DELAY = 20.0
+BANNER_MP_COST = 110.0
 BANNER_HASTE_BONUS = 0.15
 BANNER_REDUCTION = 0.10
-BANNER_LIFESTEAL = 0.08
+BANNER_LIFESTEAL = 0.20
 BANNER_LIFESTEAL_DURATION = 5.0
 BANNER_COLOR = (120, 170, 90)
 # 113 灵魂药剂师
@@ -4554,6 +4555,9 @@ TOKEN_DAMAGE_ROWS = {
         ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
         ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
     ],
+    "banner_throw": [
+        ("军旗", "消耗110MP，在自身位置插一面半径140光环战旗：同队攻速+15%、受伤-10%、攻击吸血20%；耐久3次攻击，可被敌方拆除；被拆20秒后重生并重新插在自己脚下"),
+    ],
     "rail_train": [
         ("铁轨过境", "锁定最近敌人方向，0.5秒后从屏幕外驶入长420宽44列车，沿线铺1.2秒虚线铁轨警示；车体扫过的敌人受（2.5×攻击力=60）物理伤害、垂直撞飞80距离并眩晕0.8秒（同一敌人仅撞飞一次）；被车体压住的敌人每0.5秒再受（0.1×攻击力=2.4）物理碾伤；列车驶出另一侧屏幕外后消失"),
     ],
@@ -7103,6 +7107,7 @@ MP_CAP_ROLE_OVERRIDES = {
     "Mech Armor": 400.0,
     "DesignRole84_hive_mind": 200.0,
     "DesignRole106_abyssal_watcher": 140.0,
+    "DesignRole112_bannerbearer": 110.0,
     # 150 电弧织者：以偷蓝为核心，自身池子不宜过大，否则会被同类克制得过弱
     "DesignRole150_arcweaver": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽

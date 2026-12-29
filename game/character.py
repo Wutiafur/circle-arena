@@ -357,6 +357,7 @@ class Character:
         self.design_banner_zone_timer = 0.0
         self.design_banner_lifesteal_timer = 0.0
         self.design_banner_respawn_timer = 0.0
+        self.design_banner_ever_placed = False
         self.design_potion_haste_timer = 0.0
         self.design_potion_cooldown_timer = POTION_INTERVAL
         self.design_wild_brew_timer = 0.0
@@ -11473,7 +11474,11 @@ class Character:
                     )
         if self.job_name == BANNER_JOB_NAME:
             my_banners = [ban for ban in game_state.get("banners", []) if ban.owner_id == self.owner_id and ban.alive]
-            if not my_banners and self.design_banner_respawn_timer <= 0:
+            if (
+                not my_banners
+                and self.design_banner_respawn_timer <= 0
+                and getattr(self, "design_banner_ever_placed", False)
+            ):
                 game_state.setdefault("banners", []).append(Banner(self, pygame.Vector2(self.pos)))
         elif self.job_name == ALCHEMIST_JOB_NAME:
             self.design_potion_cooldown_timer -= dt

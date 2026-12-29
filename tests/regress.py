@@ -9115,6 +9115,139 @@ def check_railhog_rework():
     print("[railhog] 铁轨狂徒重做 OK（420×44列车 / 0.5秒入场+1.2秒警示 / 撞伤60+击飞80眩晕0.8 / 碾伤2.4每0.5秒）")
 
 
+def check_bannerbearer_rework():
+    """战旗守护者：110MP军旗、20%吸血光环、3次耐久与20秒脚下重生。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole112_bannerbearer"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "战旗守护者"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1200.0) < 1e-6
+    assert abs(data["attack_damage"] - 16.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.85) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 110.0) < 1e-6, \
+        "战旗守护者MP上限不是110"
+    assert abs(game.BANNER_MP_COST - 110.0) < 1e-6
+    assert abs(game.BANNER_RADIUS - 140.0) < 1e-6
+    assert abs(game.BANNER_HASTE_BONUS - 0.15) < 1e-6
+    assert abs(game.BANNER_REDUCTION - 0.10) < 1e-6
+    assert abs(game.BANNER_LIFESTEAL - 0.20) < 1e-6
+    assert abs(game.BANNER_HP - 3.0) < 1e-6
+    assert abs(game.BANNER_RESPAWN_DELAY - 20.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("主动-军旗110mp",
+                   "在自身位置插一面战旗（半径 140 光环）",
+                   "同队角色在旗区内攻速 +15%、受伤 -10%，攻击吸血 20%",
+                   "战旗耐久 3 次攻击可被敌方拆除",
+                   "被拆后 20 秒重生并重新插在自己脚下"):
+        assert phrase in description, "战旗守护者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("消耗110MP", "在自身位置插一面半径140光环战旗",
+                   "同队攻速+15%、受伤-10%、攻击吸血20%",
+                   "耐久3次攻击", "可被敌方拆除",
+                   "被拆20秒后重生并重新插在自己脚下"):
+        assert phrase in rows_text, "战旗守护者技能伤害展示缺少: %s" % phrase
+
+    state = game.create_game_state(2, False)
+    caster = Character(job, 112001, (300, 300), owner_id=1)
+    ally = Character("DesignRole79_outlaw", 112002, (330, 300), owner_id=1)
+    far_ally = Character("DesignRole79_outlaw", 112003, (500, 300), owner_id=1)
+    enemy = Character("DesignRole79_outlaw", 112004, (600, 300), owner_id=2)
+    for character in (caster, ally, far_ally, enemy):
+        character.spawn_fx_timer = 0.0
+        character.physical_resistance = 1.0
+        character.spell_resistance = 1.0
+        character.max_hp = 5000.0
+        character.hp = 5000.0
+    state["characters"] = [caster, ally, far_ally, enemy]
+    state["weapon_orbs"] = []
+    state["elapsed_time"] = 10.0
+
+    # 主动军旗：无初始自动战旗；不足110MP不施放；110MP在自身位置插旗
+    assert not state.get("banners"), "开局不应自动插旗"
+    caster.process_effects(0.1, state)
+    assert not state.get("banners"), "未施放主动时仍自动生成战旗"
+    caster.mp = 100.0
+    caster.cast_skill(state)
+    assert not state.get("banners"), "不足110MP仍释放军旗"
+    caster.design_cast_retry_cooldown = 0.0
+    caster.mp = caster.max_mp
+    caster.cast_skill(state)
+    assert abs(caster.mp) < 1e-6, "军旗没有消耗110MP"
+    banners = state.get("banners", [])
+    assert len(banners) == 1 and banners[0].alive
+    banner = banners[0]
+    assert abs(banner.pos.x - 300.0) < 1e-6 and abs(banner.pos.y - 300.0) < 1e-6, \
+        "军旗没有插在自身位置"
+    assert abs(banner.hp - 3.0) < 1e-6 and abs(banner.max_hp - 3.0) < 1e-6
+
+    # 光环：140内同队攻速+15%、受伤-10%、攻击吸血20%；140外无效
+    banner.update(0.1, state)
+    assert abs(caster.design_banner_zone_timer - 0.6) < 1e-6
+    assert abs(ally.design_banner_zone_timer - 0.6) < 1e-6
+    assert abs(ally.design_banner_lifesteal_timer - 0.6) < 1e-6
+    assert abs(far_ally.design_banner_zone_timer) < 1e-6, \
+        "旗区140外同队获得了增益"
+    assert abs(caster.get_attack_interval_multiplier() - 1.0 / 1.15) < 1e-6, \
+        "旗区攻速不是+15%"
+    assert abs(caster.get_basic_attack_cooldown() - 0.85 / 1.15) < 1e-6
+    caster.hp = 5000.0
+    caster.take_damage(
+        100.0, source=enemy, damage_type="design_physical_probe",
+        game_state=state,
+    )
+    assert abs(caster.hp - 4910.0) < 1e-6, "旗区受伤-10%未生效"
+    ally.hp = 500.0
+    enemy.hp = 5000.0
+    enemy.take_damage(
+        100.0, source=ally, damage_type="design_physical_probe",
+        game_state=state,
+    )
+    assert abs(ally.hp - 520.0) < 1e-6, "旗区攻击吸血不是20%"
+    assert abs((5000.0 - enemy.hp) - 100.0) < 1e-6
+
+    # 耐久3次攻击；友方攻击不拆旗
+    banner.update(0.1, state)
+    assert abs(banner.hp - 3.0) < 1e-6, "战旗提前掉耐久"
+    ally_hit = ally
+    banner.take_damage(16.0, source=ally_hit, damage_type="design_physical_probe", game_state=state)
+    assert abs(banner.hp - 3.0) < 1e-6, "友方攻击错误拆除战旗"
+    banner.take_damage(16.0, source=enemy, damage_type="design_physical_probe", game_state=state)
+    assert abs(banner.hp - 2.0) < 1e-6, "第1次攻击没有消耗1点耐久"
+    assert banner.alive
+    banner.take_damage(999.0, source=enemy, damage_type="design_physical_probe", game_state=state)
+    assert abs(banner.hp - 1.0) < 1e-6, "第2次攻击没有消耗1点耐久"
+    assert banner.alive
+    banner.take_damage(1.0, source=enemy, damage_type="design_physical_probe", game_state=state)
+    assert not banner.alive and abs(banner.hp) < 1e-6, \
+        "第3次攻击没有拆除战旗"
+    assert abs(caster.design_banner_respawn_timer - 20.0) < 1e-6, \
+        "被拆后重生计时不是20秒"
+
+    # 被拆后20秒在施法者脚下重生
+    caster.pos = pg.Vector2(400, 300)
+    caster.update_rect()
+    caster.process_effects(19.9, state)
+    assert not [flag for flag in state.get("banners", []) if flag.alive], \
+        "战旗未到20秒就重生"
+    caster.process_effects(0.2, state)
+    alive_banners = [flag for flag in state.get("banners", []) if flag.alive]
+    assert len(alive_banners) == 1, "战旗20秒后没有重生"
+    reborn = alive_banners[0]
+    assert abs(reborn.pos.x - 400.0) < 1e-6 and abs(reborn.pos.y - 300.0) < 1e-6, \
+        "重生战旗没有插在自己脚下"
+    assert abs(reborn.hp - 3.0) < 1e-6
+    print("[bannerbearer] 战旗守护者重做 OK（110MP军旗 / 140光环攻速+15%受伤-10%吸血20% / 3次耐久 / 20秒脚下重生）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -9222,5 +9355,6 @@ if __name__ == "__main__":
     check_soul_casket_rework()
     check_soul_moth_rework()
     check_railhog_rework()
+    check_bannerbearer_rework()
     check_boss_portraits()
     print("ALL PASS")
