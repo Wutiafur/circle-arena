@@ -292,6 +292,7 @@ class Character:
         self.grudge_self_timer = 0.0
         self.grudge_ally_timer = 0.0
         self.grudge_spree_cd = 0.0
+        self.grudge_self_applies = 0
         self.grudge_fortress_done = False
         # 燃烧层数（通用）：每2秒造成层数×2伤害，每5秒衰减1层
         self.burn_stacks = 0
@@ -3080,6 +3081,8 @@ class Character:
             return
         if self.grudge_self_timer > 0:
             self.grudge_self_timer = max(0.0, self.grudge_self_timer - dt)
+            if self.grudge_self_timer <= 0.0:
+                self.grudge_self_applies = 0
         if self.grudge_ally_timer > 0:
             self.grudge_ally_timer = max(0.0, self.grudge_ally_timer - dt)
         if self.grudge_spree_cd > 0:
@@ -9523,6 +9526,9 @@ class Character:
                 if self is grudge_blade:
                     if grudge_blade.grudge_self_timer <= 0.0:
                         grudge_blade.grudge_self_timer = GRUDGE_SELF_APPLY_CD
+                        grudge_blade.grudge_self_applies = 0
+                    if grudge_blade.grudge_self_applies < GRUDGE_SELF_APPLY_MAX:
+                        grudge_blade.grudge_self_applies += 1
                         source_character.envy_grudge = getattr(source_character, "envy_grudge", 0) + 1
                 elif self is not grudge_blade and grudge_blade.grudge_ally_timer <= 0.0:
                     grudge_blade.grudge_ally_timer = GRUDGE_ALLY_APPLY_CD
@@ -9540,8 +9546,16 @@ class Character:
                 self._grudge_last_counter = game_state.get("elapsed_time", 0.0)
                 envy_count = sum(1 for c in game_state["characters"] if c.alive and c.owner_id == self.owner_id and getattr(c, "faction_tag", None) == "嫉妒")
                 if envy_count >= GRUDGE_FACTION_REQUIRED:
-                    # 铭刻于心：2×普攻×(1+复仇记录%/层) + 4流血 + 击退20
-                    counter_damage = GRUDGE_ENGRAVE_DAMAGE_MULT * self.get_current_basic_damage() * (1.0 + self.grudge_memories * GRUDGE_MEMORY_DAMAGE_PER)
+                    # 铭刻于心：2×攻击力×(1+复仇记录×5%/层) + 4流血 + 击退20
+                    counter_damage = (
+                        GRUDGE_ENGRAVE_DAMAGE_MULT
+                        * self.base_attack_damage
+                        * (
+                            1.0
+                            + self.grudge_memories
+                            * GRUDGE_MEMORY_DAMAGE_PER
+                        )
+                    )
                     source_character.take_damage(counter_damage, source=self, damage_type="design_physical_grudge_counter", game_state=game_state)
                     if isinstance(source_character, Character):
                         source_character.apply_bleed(GRUDGE_ENGRAVE_BLEED)
@@ -9549,10 +9563,12 @@ class Character:
                         if knock.length_squared() > 0:
                             source_character.apply_knockback(knock.normalize(), GRUDGE_ENGRAVE_KNOCKBACK)
                 elif self.grudge_spree_cd <= 0.0:
-                    # 大闹一场：护盾(已失去体力30%) + 1×普攻 + 2流血
+                    # 大闹一场：护盾(已失去体力35%) + 2×攻击力 + 2流血
                     self.grudge_spree_cd = GRUDGE_SPREE_CD
                     self.add_true_shield(max(0.0, self.max_hp - self.hp) * GRUDGE_SPREE_SHIELD_RATIO)
-                    counter_damage = GRUDGE_SPREE_DAMAGE_MULT * self.get_current_basic_damage()
+                    counter_damage = (
+                        GRUDGE_SPREE_DAMAGE_MULT * self.base_attack_damage
+                    )
                     source_character.take_damage(counter_damage, source=self, damage_type="design_physical_grudge_counter", game_state=game_state)
                     if isinstance(source_character, Character):
                         source_character.apply_bleed(GRUDGE_SPREE_BLEED)

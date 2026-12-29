@@ -11092,6 +11092,194 @@ def check_loyalguard_rework():
     print("[loyal] 忠印卫士重做 OK（3200HP / 纹身4%减伤×5 / 2秒报复标记 / 6秒反击27+3流血 / 保护4.2秒）")
 
 
+def check_grudge_blade_rework():
+    """怨仇刃卫：1300HP/26攻、复仇对象5秒2次、大闹/铭刻反击与加倍奉还。"""
+    from game.character import Character
+
+    job = "DesignRole125_grudge_blade"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "怨仇刃卫"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1300.0) < 1e-6
+    assert abs(data["attack_damage"] - 26.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 110.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert abs(game.GRUDGE_SELF_APPLY_CD - 5.0) < 1e-6
+    assert abs(game.GRUDGE_SELF_APPLY_MAX - 2) < 1e-6
+    assert abs(game.GRUDGE_ALLY_APPLY_CD - 6.0) < 1e-6
+    assert abs(game.GRUDGE_SPREE_CD - 10.0) < 1e-6
+    assert abs(game.GRUDGE_SPREE_SHIELD_RATIO - 0.35) < 1e-6
+    assert abs(game.GRUDGE_SPREE_DAMAGE_MULT - 2.0) < 1e-6
+    assert abs(game.GRUDGE_SPREE_BLEED - 2) < 1e-6
+    assert abs(game.GRUDGE_ENGRAVE_DAMAGE_MULT - 2.0) < 1e-6
+    assert abs(game.GRUDGE_ENGRAVE_BLEED - 4) < 1e-6
+    assert abs(game.GRUDGE_ENGRAVE_KNOCKBACK - 20.0) < 1e-6
+    assert abs(game.GRUDGE_MEMORY_DAMAGE_PER - 0.05) < 1e-6
+    assert abs(game.GRUDGE_FORT_REDUCTION - 0.15) < 1e-6
+    assert abs(game.GRUDGE_ULT_DAMAGE_BASE - 20.0) < 1e-6
+    assert abs(game.GRUDGE_ULT_ATTACK - 1.0) < 1e-6
+    assert abs(game.GRUDGE_ULT_BLEED - 2) < 1e-6
+    assert abs(game.GRUDGE_ULT_KNOCKBACK - 40.0) < 1e-6
+    assert abs(game.GRUDGE_ULT_BLEED_THRESHOLD - 6) < 1e-6
+    assert abs(game.GRUDGE_ULT_BLEED_BONUS - 0.20) < 1e-6
+    assert abs(game.GRUDGE_FACTION_REQUIRED - 3) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每 5 秒最多 2 次",
+                   "受到所有伤害 -15%（整场常驻）",
+                   "冷却 10 秒",
+                   "获得已失去体力 35% 的护盾并立即反击 2×攻击力 + 2 层流血",
+                   "造成的反击伤害 +5%",
+                   "立即反击 2×攻击力 + 4 层流血并击退 20",
+                   "造成 20+1×攻击力 物理伤害"):
+        assert phrase in description, "怨仇刃卫技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("自身受敌方攻击时给攻击者+1层复仇对象（每5秒最多2次）",
+                   "战斗开始时使现存体力比例最低1名友方受伤-15%（整场常驻）",
+                   "冷却10秒", "获得已失去体力35%的护盾",
+                   "立即反击（2×攻击力+2层流血）",
+                   "自身每有1层复仇记录，造成的反击伤害+5%",
+                   "立即反击2×攻击力物理伤害+4层流血并击退20距离",
+                   "对最近一名敌人造成（20+1×攻击力=46）物理伤害",
+                   "目标流血层数≥6时威力+20%"):
+        assert phrase in rows_text, "怨仇刃卫技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, enemy_positions=((500, 300),), allies=(), caster_hp=1300.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 1300.0
+        caster.hp = caster_hp
+        caster.faction_tag = "嫉妒"
+        team = [caster]
+        for index, spec in enumerate(allies):
+            ally_job, ally_max_hp, ally_hp = spec
+            ally = Character(ally_job, id_base + 30 + index, (600 + index * 40, 300), owner_id=1)
+            ally.spawn_fx_timer = 0.0
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.max_hp = float(ally_max_hp)
+            ally.hp = float(ally_hp)
+            team.append(ally)
+        enemies = []
+        for index, pos in enumerate(enemy_positions):
+            enemy = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            enemy.spawn_fx_timer = 0.0
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.max_hp = 5000.0
+            enemy.hp = 5000.0
+            enemies.append(enemy)
+        state["characters"] = team + enemies
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, team[1:], enemies
+
+    # 复仇对象：自身受敌攻每5秒最多叠2次
+    state0, caster0, _, enemies0 = duel(125001)
+    enemy0 = enemies0[0]
+    for _ in range(3):
+        caster0.take_damage(
+            10.0, source=enemy0, damage_type="design_physical_probe",
+            game_state=state0,
+        )
+    assert enemy0.envy_grudge == 2, \
+        "自身受敌攻5秒内没有最多叠2层复仇对象"
+    caster0.update_grudge_blade(5.1, state0)
+    caster0.take_damage(
+        10.0, source=enemy0, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert enemy0.envy_grudge == 3, "5秒后没有重新获得复仇对象层数"
+
+    # 开场给体力比例最低友方常驻受伤-15%
+    state1, caster1, allies1, enemies1 = duel(
+        125011, allies=(("DesignRole79_outlaw", 1000, 500),),
+    )
+    low1 = allies1[0]
+    caster1.update_grudge_blade(0.01, state1)
+    assert low1.envy_fortress, "开场没有给体力比例最低友方常驻减伤"
+    low1.take_damage(
+        100.0, source=enemies1[0], damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert abs((500.0 - low1.hp) - 85.0) < 1e-6, \
+        "常驻减伤不是15%（100→85）"
+
+    # 普攻命中消耗目标全部复仇对象：目标获得记录本、自己获得复仇记录
+    state2, caster2, _, enemies2 = duel(125021, enemy_positions=((330, 300),))
+    enemy2 = enemies2[0]
+    enemy2.envy_grudge = 3
+    caster2.attack_cooldown = 0.0
+    caster2.fire_basic_attack(enemy2, state2)
+    assert enemy2.envy_grudge == 0, "普攻命中没有消耗全部复仇对象"
+    assert enemy2.envy_notebook == 3, "目标没有获得同量记录本"
+    assert caster2.grudge_memories == 3, "自己没有获得同量复仇记录"
+
+    # 大闹一场（嫉妒<3）：护盾已失体力35%、反击2×26=52、2层流血、冷却10秒
+    state3, caster3, _, enemies3 = duel(
+        125031, enemy_positions=((330, 300),), caster_hp=800.0,
+    )
+    enemy3 = enemies3[0]
+    caster3.take_damage(
+        100.0, source=enemy3, damage_type="design_physical_probe",
+        game_state=state3,
+    )
+    assert abs(caster3.true_shield - 600.0 * 0.35) < 1e-6, \
+        "大闹一场没有获得已失体力35%的护盾"
+    assert caster3.grudge_spree_cd == 10.0, "大闹一场冷却不是10秒"
+    assert abs((5000.0 - enemy3.hp) - (2.0 * 26.0)) < 1e-6, \
+        "大闹一场反击伤害不是2×26=52"
+    assert enemy3.bleed_stacks == 2, "大闹一场没有施加2层流血"
+
+    # 同队嫉妒≥3：改为铭刻于心；5层复仇记录使2×26反击伤害+25%=65；4层流血+击退20
+    state4, caster4, allies4, enemies4 = duel(
+        125041,
+        enemy_positions=((330, 300),),
+        allies=(("DesignRole123_envy_priest", 1500, 1500), ("DesignRole124_loyalguard", 3200, 3200)),
+    )
+    allies4[0].faction_tag = "嫉妒"
+    allies4[1].faction_tag = "嫉妒"
+    enemy4 = enemies4[0]
+    caster4.grudge_memories = 5
+    caster4.take_damage(
+        100.0, source=enemy4, damage_type="design_physical_probe",
+        game_state=state4,
+    )
+    assert abs((5000.0 - enemy4.hp) - (2.0 * 26.0 * 1.25)) < 1e-6, \
+        "铭刻于心2×26、5层记录+25%伤害不正确"
+    assert enemy4.bleed_stacks == 4, "铭刻于心没有施加4层流血"
+    assert enemy4.pos.x > 330.0, "铭刻于心没有击退20距离"
+    assert caster4.grudge_spree_cd == 0.0, "嫉妒≥3仍使用了有冷却的大闹一场"
+    assert caster4.true_shield == 0.0, "嫉妒≥3不应获得大闹一场护盾"
+
+    # 加倍奉还：20+1×26=46；额外2层流血并击退40；目标流血≥6时+20%
+    state5, caster5, _, enemies5 = duel(125051, enemy_positions=((330, 300),))
+    enemy5 = enemies5[0]
+    caster5.mp = caster5.max_mp
+    caster5.cast_skill(state5)
+    assert abs((5000.0 - enemy5.hp) - (20.0 + 26.0)) < 1e-6, \
+        "加倍奉还伤害不是20+26=46"
+    assert enemy5.bleed_stacks == 2, "加倍奉还没有额外施加2层流血"
+    assert enemy5.pos.x > 330.0, "加倍奉还没有击退40距离"
+    state6, caster6, _, enemies6 = duel(125061, enemy_positions=((330, 300),))
+    enemy6 = enemies6[0]
+    enemy6.bleed_stacks = 6
+    caster6.mp = caster6.max_mp
+    caster6.cast_skill(state6)
+    assert abs((5000.0 - enemy6.hp) - (20.0 + 26.0) * 1.20) < 1e-6, \
+        "流血≥6时威力+20%不正确"
+    assert enemy6.bleed_stacks == 8
+    print("[grudge] 怨仇刃卫重做 OK（1300HP/26攻 / 复仇5秒2次 / 大闹35%盾+52+2流血 / 铭刻记忆+5% / 加倍46+2流血+20%）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -11211,5 +11399,6 @@ if __name__ == "__main__":
     check_zashiki_rework()
     check_envy_priest_rework()
     check_loyalguard_rework()
+    check_grudge_blade_rework()
     check_boss_portraits()
     print("ALL PASS")

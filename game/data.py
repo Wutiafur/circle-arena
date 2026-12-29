@@ -1395,16 +1395,17 @@ LOYAL_COLOR = (120, 110, 170)
 # 怨仇刃卫 125 复仇对象 / 复仇记录 / 双形态反击 / 主动
 GRUDGE_JOB_NAME = "DesignRole125_grudge_blade"
 GRUDGE_SELF_APPLY_CD = 5.0
+GRUDGE_SELF_APPLY_MAX = 2
 GRUDGE_ALLY_APPLY_CD = 6.0
-GRUDGE_SPREE_CD = 12.0
-GRUDGE_SPREE_SHIELD_RATIO = 0.30
-GRUDGE_SPREE_DAMAGE_MULT = 1.0
+GRUDGE_SPREE_CD = 10.0
+GRUDGE_SPREE_SHIELD_RATIO = 0.35
+GRUDGE_SPREE_DAMAGE_MULT = 2.0
 GRUDGE_SPREE_BLEED = 2
 GRUDGE_ENGRAVE_DAMAGE_MULT = 2.0
 GRUDGE_ENGRAVE_BLEED = 4
 GRUDGE_ENGRAVE_KNOCKBACK = 20.0
-GRUDGE_MEMORY_DAMAGE_PER = 0.01
-GRUDGE_FORT_REDUCTION = 0.10
+GRUDGE_MEMORY_DAMAGE_PER = 0.05
+GRUDGE_FORT_REDUCTION = 0.15
 GRUDGE_ULT_DAMAGE_BASE = 20.0
 GRUDGE_ULT_ATTACK = 1.0
 GRUDGE_ULT_BLEED = 2
@@ -4688,7 +4689,13 @@ TOKEN_DAMAGE_ROWS = {
         ("六段首段", "{THUNDER_SIX_FIRST_DAMAGE:g}"),
         ("六段末段", "{THUNDER_SIX_FINAL_DAMAGE:g}"),
     ],
-    "grudge_ult": [("怨恨基础伤害", "{GRUDGE_ULT_DAMAGE_BASE:g}")],
+    "grudge_ult": [
+        ("嫉妒纹身", "自身受敌方攻击时给攻击者+1层复仇对象（每5秒最多2次）；其他友方受敌攻时攻击者+1层（每6秒最多1次）；自己普攻/反击命中后消耗目标全部复仇对象——目标获得同量记录本、自己获得同量复仇记录；战斗开始时使现存体力比例最低1名友方受伤-15%（整场常驻）"),
+        ("大闹一场", "冷却10秒：受攻击范围内敌人攻击时，获得已失去体力35%的护盾并立即反击（2×攻击力+2层流血）；同队嫉妒阵营角色≥3时反击改为铭刻于心"),
+        ("铭刻于心", "自身每有1层复仇记录，造成的反击伤害+5%；受攻击范围内敌人攻击时立即反击2×攻击力物理伤害+4层流血并击退20距离"),
+        ("加倍奉还", "充能满释放：对最近一名敌人造成（20+1×攻击力=46）物理伤害，额外+2层流血并击退40；目标流血层数≥6时威力+20%"),
+        ("怨恨基础伤害", "{GRUDGE_ULT_DAMAGE_BASE:g}"),
+    ],
     "prelate_ult": [("第四段伤害", "{PRELATE_EXE_FOURTH_DAMAGE:g}"),
                     ("大招每段", "{PRELATE_ULT_DAMAGE:g}")],
     "loyal_vanguard": [

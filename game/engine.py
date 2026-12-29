@@ -8712,10 +8712,14 @@ def cast_design_skill(caster, game_state, token=None):
             caster.update_rect()
         return True
     elif token == "grudge_ult":
-        # 加倍奉还：最近敌人 20+1×普攻 + 2流血 + 击退40，流血≥6时威力+20%
+    # 加倍奉还：最近敌人 20+1×攻击力 + 2流血 + 击退40，流血≥6时威力+20%
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
-            ult_damage = GRUDGE_ULT_DAMAGE_BASE + GRUDGE_ULT_ATTACK * caster.get_current_basic_damage()
+            ult_damage = (
+                GRUDGE_ULT_DAMAGE_BASE
+                + GRUDGE_ULT_ATTACK
+                * caster.base_attack_damage
+            )
             if int(getattr(target, "bleed_stacks", 0)) >= GRUDGE_ULT_BLEED_THRESHOLD:
                 ult_damage *= 1.0 + GRUDGE_ULT_BLEED_BONUS
             target.take_damage(ult_damage, source=caster, damage_type="design_physical_grudge_ult", game_state=game_state)
