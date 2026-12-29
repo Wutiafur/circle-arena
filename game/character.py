@@ -2009,13 +2009,23 @@ class Character:
             multiplier /= 1.0 + self.windstorm_qi_stacks * WINDSTORM_FOX_ATTACK_SPEED_BONUS_PER_QI
         if self.job_name == "Bloodwraith" and self.bloodwraith_rage_active:
             multiplier /= BLOODWRAITH_RAGE_ATTACK_SPEED_MULTIPLIER
-        if self.job_name == "DesignRole87_frost_giant":
-            nearby_enemy = any(
-                other.alive and other.owner_id != self.owner_id and (other.pos - self.pos).length() <= 60 + getattr(other, "radius", 0)
-                for other in getattr(self, "_design_cached_characters", [])
-            )
-            if nearby_enemy:
-                multiplier *= 1.3
+        # 87 霜甲巨神【极寒光环】：自身周围 80 内所有敌人攻速降低 40%
+        aura_characters = getattr(self, "_design_cached_characters", None)
+        if aura_characters is None:
+            live_state = runtime._LIVE_GAME_STATE
+            if live_state is not None:
+                aura_characters = live_state.get("characters", [])
+        if aura_characters:
+            for other in aura_characters:
+                if other is self or not getattr(other, "alive", False):
+                    continue
+                if other.owner_id == self.owner_id:
+                    continue
+                if getattr(other, "job_name", None) != FROST_GIANT_JOB_NAME:
+                    continue
+                if (other.pos - self.pos).length() <= FROST_GIANT_AURA_RADIUS:
+                    multiplier *= 1.0 / (1.0 - FROST_GIANT_AURA_ATTACK_SPEED_SLOW)
+                    break
         if self.is_dragon() and self.design_dragon_form == "thunder":
             multiplier *= 1.0 - DRAGON_THUNDER_ATTACK_SPEED_BONUS
         if self.design_banner_zone_timer > 0:

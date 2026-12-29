@@ -3901,7 +3901,12 @@ class DesignEffect:
 
     def draw_foreground(self, surface):
         """陨石等需要盖在角色之上的前景特效。"""
-        if not self.alive or self.effect_type != "meteor":
+        if not self.alive:
+            return
+        if self.effect_type == "glacier_spikes":
+            self._draw_glacier_spikes(surface)
+            return
+        if self.effect_type != "meteor":
             return
         total = float(self.data.get("lifetime", self.lifetime + self.timer))
         if total <= 0.001:
@@ -3974,6 +3979,102 @@ class DesignEffect:
                 local(self.pos), ring_radius, 2,
             )
         surface.blit(overlay, (min_x, min_y))
+
+    def _draw_glacier_spikes(self, surface):
+        """87 霜甲巨神【冰川震击】：全图三层冰刺前景动画。"""
+        if not self.alive:
+            return
+        duration = max(
+            0.01, float(self.data.get("duration", GLACIER_SHOCK_SPIKES_DURATION))
+        )
+        progress = clamp(self.timer / duration, 0.0, 1.0)
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+
+        flash_alpha = int(64 * max(0.0, 1.0 - progress * 1.6))
+        if flash_alpha > 0:
+            pygame.draw.rect(overlay, (164, 222, 255, flash_alpha), ARENA_RECT)
+            pygame.draw.rect(overlay, (214, 244, 255, min(180, flash_alpha * 3)), ARENA_RECT, 3)
+
+        spikes = self.data.get("_spike_records")
+        if spikes is None:
+            rng = random.Random(int(self.data.get("seed", 1)))
+            spike_count = 72
+            pulses = max(1, int(self.data.get("pulses", GLACIER_SHOCK_HITS)))
+            spikes = []
+            for wave in range(pulses):
+                for _ in range(spike_count):
+                    x = rng.uniform(ARENA_RECT.left + 14, ARENA_RECT.right - 14)
+                    y = rng.uniform(ARENA_RECT.top + 24, ARENA_RECT.bottom - 10)
+                    height = rng.uniform(36.0, 88.0)
+                    width = rng.uniform(11.0, 23.0)
+                    lean = rng.uniform(-0.42, 0.42)
+                    delay = wave * 0.24 + rng.uniform(0.0, 0.07)
+                    spikes.append((x, y, height, width, lean, delay))
+            self.data["_spike_records"] = spikes
+
+        for x, y, height, width, lean, delay in spikes:
+            local = (self.timer - delay) / 0.26
+            if local <= 0.0 or local >= 1.0:
+                continue
+            rise = math.sin(math.pi * clamp(local, 0.0, 1.0)) ** 0.62
+            if rise <= 0.04:
+                continue
+            tip_x = x + lean * height * rise
+            tip_y = y - height * rise
+            base_left = (x - width * 0.55, y + 5.0)
+            base_right = (x + width * 0.55, y + 5.0)
+            shadow_rect = pygame.Rect(
+                round(x - width * 1.15), round(y - 4),
+                round(width * 2.3), 12,
+            )
+            pygame.draw.ellipse(
+                overlay, (20, 56, 88, int(95 * rise)), shadow_rect,
+            )
+            back_point = (x + width * 0.12, y - height * 0.56 * rise)
+            pygame.draw.polygon(
+                overlay, (76, 158, 212, int(170 * rise)),
+                [base_left, back_point, base_right],
+            )
+            front = [base_left, (tip_x, tip_y), base_right]
+            pygame.draw.polygon(overlay, (198, 238, 255, int(238 * rise)), front)
+            pygame.draw.lines(
+                overlay, (64, 140, 194, int(236 * rise)), True, front, 2,
+            )
+            pygame.draw.line(
+                overlay, (250, 255, 255, int(210 * rise)),
+                (round(x), round(y + 1)), (round(tip_x), round(tip_y)),
+                max(1, round(width * 0.17)),
+            )
+            side_x = x + width * 0.46
+            side_tip = (
+                side_x + lean * height * 0.4 + width * 0.33,
+                y - height * 0.42 * rise,
+            )
+            pygame.draw.polygon(
+                overlay, (160, 222, 250, int(205 * rise)),
+                [(side_x - width * 0.30, y + 4.0), side_tip, (side_x + width * 0.22, y + 4.0)],
+            )
+            if rise > 0.7:
+                pygame.draw.circle(
+                    overlay, (255, 255, 255, int(190 * rise)),
+                    (round(tip_x), round(tip_y)), max(2, round(width * 0.22)),
+                )
+
+        pulse_strength = max(0.0, math.sin(progress * math.pi))
+        for index in range(34):
+            angle = index * 2.399963
+            radius_x = ARENA_RECT.width * 0.45 * (0.28 + 0.72 * ((index * 37) % 100) / 100.0)
+            radius_y = ARENA_RECT.height * 0.45 * (0.28 + 0.72 * ((index * 53) % 100) / 100.0)
+            px = ARENA_RECT.centerx + math.cos(angle) * radius_x
+            py = ARENA_RECT.centery + math.sin(angle) * radius_y
+            alpha = int(90 * pulse_strength)
+            if alpha > 0:
+                pygame.draw.circle(
+                    overlay, (226, 247, 255, alpha),
+                    (round(px), round(py)), 2,
+                )
+
+        surface.blit(overlay, (0, 0))
 
 
 class DesignSummon(_TargetableProps):
@@ -8014,9 +8115,40 @@ def cast_design_skill(caster, game_state, token=None):
                 radius=24, thickness=3, burst_count=12,
             )
     elif token == "glacier_shock":
+        add_design_effect(
+            game_state,
+            DesignEffect(
+                "glacier_spikes",
+                caster,
+                pygame.Vector2(ARENA_RECT.center),
+                lifetime=GLACIER_SHOCK_SPIKES_DURATION,
+                duration=GLACIER_SHOCK_SPIKES_DURATION,
+                pulses=GLACIER_SHOCK_HITS,
+                seed=random.randint(1, 999999),
+            ),
+        )
+        glacier_hit = (
+            GLACIER_SHOCK_BASE_DAMAGE
+            + caster.get_current_basic_damage() * GLACIER_SHOCK_ATTACK_RATIO
+        )
         for enemy in enemies:
-            if getattr(enemy, "vel", pygame.Vector2()).length() <= 20.0:
-                enemy.take_damage(25.0, source=caster, damage_type="design_spell_glacier", game_state=game_state)
+            if not getattr(enemy, "alive", False):
+                continue
+            velocity = getattr(enemy, "vel", None)
+            if velocity is not None and velocity.length() > GLACIER_SHOCK_STATIONARY_SPEED:
+                continue
+            for _ in range(GLACIER_SHOCK_HITS):
+                if not getattr(enemy, "alive", False):
+                    break
+                enemy.take_damage(
+                    glacier_hit, source=caster,
+                    damage_type="design_spell_glacier",
+                    game_state=game_state,
+                )
+            spawn_attack_impact(
+                game_state, enemy.pos, GLACIER_SHOCK_SPIKES_COLOR,
+                radius=20, thickness=3, burst_count=12,
+            )
     elif token == "powder_blast":
         apply_aoe_damage(caster.pos, 120.0, 400.0, caster.owner_id, game_state, source=caster, damage_type="design_physical_powder")
         caster.take_damage(max(1.0, caster.hp * 0.3), source=caster, damage_type="true_design_powder_cost", game_state=game_state)

@@ -5576,6 +5576,129 @@ def check_soulbinder_rework():
     print("[soulbinder] 缚魂者重做 OK（1500HP/辅助 / 印记5层+加印2层可叠 / 10%+每层5%分摊）")
 
 
+def check_frost_giant_rework():
+    """霜甲巨神：80光环降40%攻速与全图三层冰刺震击。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole87_frost_giant"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "霜甲巨神"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近法"
+    assert abs(data["max_hp"] - 2000.0) < 1e-6, "霜甲巨神生命不是 2000"
+    assert abs(data["attack_damage"] - 18.0) < 1e-6, "霜甲巨神攻击不是 18"
+    assert abs(data["attack_interval"] - 2.0) < 1e-6, "霜甲巨神攻速不是 2s/次"
+    assert abs(data["move_speed"] - 60.0) < 1e-6, "霜甲巨神移速不是 60"
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(game.FROST_GIANT_AURA_RADIUS - 80.0) < 1e-6
+    assert abs(game.FROST_GIANT_AURA_ATTACK_SPEED_SLOW - 0.40) < 1e-6
+    assert abs(game.GLACIER_SHOCK_BASE_DAMAGE - 50.0) < 1e-6
+    assert abs(game.GLACIER_SHOCK_ATTACK_RATIO - 0.80) < 1e-6
+    assert abs(game.GLACIER_SHOCK_HITS - 3) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("自身周围半径 80 内所有敌人攻速降低 40%",
+                   "锤击地面全图冰刺", "对未移动状态敌人造成 3 次",
+                   "（50 + 80%攻击力）法术伤害", "增加全图冰刺特效"):
+        assert phrase in description, "霜甲巨神技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("半径 80", "攻击速度降低 40%", "全图冰刺",
+                   "3 次", "50 + 80% 攻击力", "三层冰刺特效"):
+        assert phrase in rows_text, "霜甲巨神技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_count=1):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index in range(target_count):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 1 + index,
+                (400 + 80 * index, 300), owner_id=2,
+            )
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = 1500.0
+            target.hp = 1500.0
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 极寒光环：半径80内敌人攻击间隔 ×1/(1-0.4)；自身不受影响
+    state0, caster0, targets0 = duel(98701)
+    enemy0 = targets0[0]
+    enemy0.pos = pg.Vector2(360, 300)
+    enemy0.update_rect()
+    enemy0.process_effects(0.01, state0)
+    caster0.process_effects(0.01, state0)
+    assert abs(caster0.get_attack_interval_multiplier() - 1.0) < 1e-6, \
+        "霜甲巨神不应再降低自身攻速"
+    expected_slow_multiplier = 1.0 / (1.0 - game.FROST_GIANT_AURA_ATTACK_SPEED_SLOW)
+    assert abs(enemy0.get_attack_interval_multiplier() - expected_slow_multiplier) < 1e-6, \
+        "80内敌人攻速没有降低40%"
+    assert abs(enemy0.get_basic_attack_cooldown() - 1.0 * expected_slow_multiplier) < 1e-6, \
+        "被光环减速后的普攻冷却不是 1/0.6 倍"
+    enemy0.pos = pg.Vector2(380, 300)
+    enemy0.update_rect()
+    enemy0.process_effects(0.01, state0)
+    assert abs(enemy0.get_attack_interval_multiplier() - expected_slow_multiplier) < 1e-6, \
+        "80边界上的敌人应受到极寒光环"
+    enemy0.pos = pg.Vector2(381, 300)
+    enemy0.update_rect()
+    enemy0.process_effects(0.01, state0)
+    assert abs(enemy0.get_attack_interval_multiplier() - 1.0) < 1e-6, \
+        "80范围外敌人不应被极寒光环减速"
+
+    # 冰川震击：全图未移动敌人各受3次（50+80%×18=64.4）法术伤害
+    state1, caster1, targets1 = duel(98711, 3)
+    stationary_near, stationary_far, moving = targets1
+    stationary_near.pos = pg.Vector2(400, 300)
+    stationary_far.pos = pg.Vector2(740, 600)
+    moving.pos = pg.Vector2(520, 300)
+    stationary_near.vel = pg.Vector2(0, 0)
+    stationary_far.vel = pg.Vector2(0, 0)
+    moving.vel = pg.Vector2(120, 0)
+    stationary_far.spell_resistance = 0.5
+    for target in targets1:
+        target.update_rect()
+    caster1.mp = caster1.max_mp
+    hp_near = stationary_near.hp
+    hp_far = stationary_far.hp
+    hp_moving = moving.hp
+    caster1.cast_skill(state1)
+    per_hit = 50.0 + 18.0 * 0.80
+    assert abs((hp_near - stationary_near.hp) - per_hit * 3.0) < 1e-6, \
+        "近处静止敌人未受到3次（50+80%攻击力）法伤"
+    assert abs((hp_far - stationary_far.hp) - per_hit * 3.0 * 0.5) < 1e-6, \
+        "全图远处静止敌人未受到震击/法术抗性结算不正确"
+    assert abs(hp_moving - moving.hp) < 1e-6, "移动中的敌人不应受到冰川震击"
+    assert abs(caster1.mp) < 1e-6, "冰川震击没有消耗充能"
+    spike_effects = [
+        effect for effect in state1["design_effects"]
+        if getattr(effect, "effect_type", None) == "glacier_spikes"
+    ]
+    assert len(spike_effects) == 1, "冰川震击没有生成全图冰刺特效"
+    spikes_fx = spike_effects[0]
+    assert abs(spikes_fx.lifetime - game.GLACIER_SHOCK_SPIKES_DURATION) < 1e-6
+    assert int(spikes_fx.data.get("pulses", 0)) == game.GLACIER_SHOCK_HITS
+    # 冰刺前景绘制与生命周期
+    spikes_fx.update(0.20, state1)
+    render_surface = pg.Surface((game.SCREEN_WIDTH, game.SCREEN_HEIGHT))
+    render_surface.fill((8, 12, 20))
+    spikes_fx.draw_foreground(render_surface)
+    spikes_fx.update(0.80, state1)
+    assert not spikes_fx.alive, "全图冰刺特效未在持续结束后消失"
+    print("[frostgiant] 霜甲巨神重做 OK（2000HP/坦克 / 80内降40%攻速 / 全图3×64.4法伤+三层冰刺）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -5664,5 +5787,6 @@ if __name__ == "__main__":
     check_hive_mind_rework()
     check_sword_spirit_rework()
     check_soulbinder_rework()
+    check_frost_giant_rework()
     check_boss_portraits()
     print("ALL PASS")
