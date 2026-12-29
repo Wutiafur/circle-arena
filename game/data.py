@@ -1203,7 +1203,8 @@ COMMANDER_COLOR = (96, 130, 220)
 # 115 虚空放逐者
 BANISH_JOB_NAME = "DesignRole115_void_banisher"
 BANISH_MARKS_REQUIRED = 4
-BANISH_SKILL_DAMAGE = 30.0
+BANISH_SKILL_DAMAGE = 36.0
+BANISH_SKILL_ATTACK_RATIO = 3.0
 BANISH_TICK_INTERVAL = 5.0
 BANISH_TICK_RATIO = 0.10
 BANISH_ROLL_INTERVAL = 3.0
@@ -4554,6 +4555,11 @@ TOKEN_DAMAGE_ROWS = {
         ("季风骤雨", "全屏大雨持续 {DESIGN_RAIN_DURATION:g} 秒；每 {DESIGN_RAIN_INTERVAL:g} 秒造成 {DESIGN_RAIN_ATTACK_RATIO:.0%} 攻击力法术伤害"),
         ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
         ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
+    ],
+    "void_banish": [
+        ("逐出咒", "虚空惩戒每次命中同一敌人+1层放逐印记；累计4层时目标被放逐、印记清空，可再次累计"),
+        ("虚空惩戒", "对最近敌人造成（3×攻击力=36）法术伤害并叠加1层放逐印记"),
+        ("放逐状态", "无法被任何角色选中（不能作为普攻/技能/加成目标）；自身可普攻但技能失效、MP充能暂停；每5秒受到10%最大生命真实伤害；每3秒掷2~6点，累计20解除放逐并重新计数"),
     ],
     "potion_burst": [
         ("药箱", "每8秒自动生成1瓶随机药剂投给最近同队角色：蓝色=攻速+25%持续3秒；绿色=回复6%最大生命；金色=获得10%最大生命护盾"),

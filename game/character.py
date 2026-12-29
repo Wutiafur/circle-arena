@@ -8392,7 +8392,12 @@ class Character:
             self.update_rect()
 
     def throw_potion(self, target, game_state=None):
-        if not self.alive or target is None or not getattr(target, "alive", False):
+        if (
+            not self.alive
+            or target is None
+            or not getattr(target, "alive", False)
+            or getattr(target, "design_banished", False)
+        ):
             return
         roll = random.random()
         if roll < 0.34:
@@ -8407,7 +8412,13 @@ class Character:
             spawn_attack_impact(game_state, target.pos, ALCHEMIST_COLOR, radius=10, thickness=2, burst_count=6)
 
     def throw_potion_to_nearest_ally(self, game_state):
-        allies = [c for c in game_state.get("characters", []) if c.alive and c.owner_id == self.owner_id and c is not self]
+        allies = [
+            c for c in game_state.get("characters", [])
+            if c.alive
+            and c.owner_id == self.owner_id
+            and c is not self
+            and not getattr(c, "design_banished", False)
+        ]
         if not allies:
             return
         nearest = min(allies, key=lambda c: (c.pos - self.pos).length_squared())

@@ -9359,6 +9359,174 @@ def check_soul_alchemist_rework():
     print("[soulalchemist] 灵魂药剂师重做 OK（8秒最近队友三色药剂 / 群发全体同队1瓶随机 / 旧狂野配方移除）")
 
 
+def check_void_banisher_rework():
+    """虚空放逐者：3×攻击惩戒、4层放逐、选中/技能/MP限制与掷点解除。"""
+    from game.character import Character
+    from game.engine import select_nearest_enemy
+    from unittest.mock import patch as mock_patch
+    import pygame as pg
+
+    job = "DesignRole115_void_banisher"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "虚空放逐者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1000.0) < 1e-6
+    assert abs(data["attack_damage"] - 12.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.85) < 1e-6
+    assert abs(data["move_speed"] - 110.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(game.BANISH_MARKS_REQUIRED - 4) < 1e-6
+    assert abs(game.BANISH_SKILL_ATTACK_RATIO - 3.0) < 1e-6
+    assert abs(game.BANISH_SKILL_DAMAGE - 36.0) < 1e-6
+    assert abs(game.BANISH_TICK_INTERVAL - 5.0) < 1e-6
+    assert abs(game.BANISH_TICK_RATIO - 0.10) < 1e-6
+    assert abs(game.BANISH_ROLL_INTERVAL - 3.0) < 1e-6
+    assert abs(game.BANISH_ROLL_MIN - 2) < 1e-6
+    assert abs(game.BANISH_ROLL_MAX - 6) < 1e-6
+    assert abs(game.BANISH_POINTS_THRESHOLD - 20) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("被动-逐出咒：【虚空惩戒】每次命中同一敌人叠加 1 层放逐印记",
+                   "累计 4 层时目标被【放逐】（印记清空，可再次累计）",
+                   "主动-虚空惩戒：对最近敌人造成 3*攻击力 法术伤害并叠加 1 层放逐印记",
+                   "目标无法被任何角色选中",
+                   "自身可普攻但技能失效、MP 充能暂停",
+                   "每 5 秒受到 10% 最大生命真实伤害",
+                   "每 3 秒掷一次 2~6 的点数",
+                   "点数累计达到 20 时解除放逐（印记计数重新开始）"):
+        assert phrase in description, "虚空放逐者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每次命中同一敌人+1层放逐印记",
+                   "累计4层时目标被放逐、印记清空，可再次累计",
+                   "对最近敌人造成（3×攻击力=36）法术伤害并叠加1层放逐印记",
+                   "无法被任何角色选中（不能作为普攻/技能/加成目标）",
+                   "自身可普攻但技能失效、MP充能暂停",
+                   "每5秒受到10%最大生命真实伤害",
+                   "每3秒掷2~6点，累计20解除放逐并重新计数"):
+        assert phrase in rows_text, "虚空放逐者技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, positions=((500, 300), (700, 300))):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 5000.0
+        caster.hp = 5000.0
+        targets = []
+        for index, pos in enumerate(positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = 5000.0
+            target.hp = 5000.0
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    def advance_projectiles(state, seconds=1.6, dt=0.02):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                if projectile.alive:
+                    projectile.update(dt, state)
+            state["projectiles"] = [
+                p for p in state["projectiles"] if p.alive
+            ]
+
+    # 虚空惩戒：3×12=36法伤、每次命中+1层；4层后放逐并清空印记
+    state0, caster0, targets0 = duel(115001)
+    target0, target_other0 = targets0
+    for expected_mark in (1, 2, 3):
+        caster0.mp = caster0.max_mp
+        caster0.cast_skill(state0)
+        assert target0.design_banish_mark == expected_mark, \
+            "虚空惩戒没有逐次叠加放逐印记"
+    assert abs((5000.0 - target0.hp) - 36.0 * 3) < 1e-6, \
+        "虚空惩戒伤害不是3×12=36"
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    assert target0.design_banished, "4层印记没有放逐目标"
+    assert target0.design_banish_mark == 0, "进入放逐没有清空印记"
+    assert abs(target0.design_banish_points) < 1e-6
+    assert abs(target0.design_banish_tick_timer - 5.0) < 1e-6
+    assert abs(target0.design_banish_roll_timer - 3.0) < 1e-6
+    assert abs((5000.0 - target0.hp) - 36.0 * 4) < 1e-6
+    # 被放逐后不能被选为目标
+    assert target0 not in game.get_targetables(state0), \
+        "被放逐目标仍在可选列表中"
+    assert select_nearest_enemy(caster0, state0["characters"]) is target_other0, \
+        "被放逐目标仍被选为最近敌人"
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    assert target_other0.design_banish_mark == 1, \
+        "放逐期间没有转向最近的另一名敌人"
+    assert abs((5000.0 - target_other0.hp) - 36.0) < 1e-6
+    assert abs((5000.0 - target0.hp) - 36.0 * 4) < 1e-6, \
+        "被放逐目标被虚空惩戒再次命中"
+
+    # 放逐自身可普攻，但技能失效、MP充能暂停
+    target0.mp = 50.0
+    target0.cast_skill(state0)
+    assert abs(target0.mp - 50.0) < 1e-6, "放逐期间仍能施放技能"
+    target0.gain_mp(20.0, "banish_test")
+    assert abs(target0.mp - 50.0) < 1e-6, "放逐期间MP仍在充能"
+    target0.attack_cooldown = 0.0
+    caster0.hp = 5000.0
+    target0.fire_basic_attack(caster0, state0)
+    advance_projectiles(state0)
+    assert caster0.hp < 5000.0, "放逐期间自身无法普攻"
+
+    # 每5秒受10%最大生命真实伤害
+    hp_before_tick = target0.hp
+    target0.process_effects(4.9, state0)
+    assert abs(target0.hp - hp_before_tick) < 1e-6, "未到5秒就触发放逐真伤"
+    target0.process_effects(0.2, state0)
+    assert abs((hp_before_tick - target0.hp) - 500.0) < 1e-6, \
+        "放逐每5秒没有造成10%最大生命=500真实伤害"
+
+    # 每3秒掷2~6点，累计20解除放逐并重新计数
+    target0.design_banish_points = 0
+    target0.design_banish_roll_timer = 3.0
+    target0.design_banish_tick_timer = 5.0
+    with mock_patch(
+        "game.character.random.randint",
+        side_effect=[6, 6, 6, 6],
+    ):
+        target0.process_effects(12.0, state0)
+    assert not target0.design_banished, "点数累计达到20没有解除放逐"
+    assert target0.design_banish_points == 0, "解除放逐后点数没有清零"
+    assert target0.design_banish_mark == 0, "解除放逐后印记没有重新开始"
+    assert target0 in game.get_targetables(state0), \
+        "解除放逐后仍无法被选中"
+
+    # 被放逐目标不能成为友方药剂等加成目标（跳过被放逐队友）
+    support_state = game.create_game_state(2, False)
+    alchemist = Character("DesignRole113_soul_alchemist", 115101, (300, 300), owner_id=1)
+    banished_ally = Character("DesignRole79_outlaw", 115102, (320, 300), owner_id=1)
+    normal_ally = Character("DesignRole79_outlaw", 115103, (400, 300), owner_id=1)
+    for character in (alchemist, banished_ally, normal_ally):
+        character.spawn_fx_timer = 0.0
+        character.max_hp = 5000.0
+        character.hp = 5000.0
+    banished_ally.design_banished = True
+    support_state["characters"] = [alchemist, banished_ally, normal_ally]
+    support_state["weapon_orbs"] = []
+    support_state["elapsed_time"] = 10.0
+    with mock_patch("game.character.random.random", return_value=0.1):
+        alchemist.throw_potion_to_nearest_ally(support_state)
+    assert banished_ally.design_potion_haste_timer == 0.0, \
+        "被放逐队友仍成为药箱加成目标"
+    assert abs(normal_ally.design_potion_haste_timer - 3.0) < 1e-6, \
+        "药箱没有跳过被放逐队友投给下一名队友"
+    print("[voidbanisher] 虚空放逐者重做 OK（3×攻击36 / 4层放逐 / 禁选禁技禁蓝 / 每5秒10%真伤 / 每3秒2~6累计20解除）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -9468,5 +9636,6 @@ if __name__ == "__main__":
     check_railhog_rework()
     check_bannerbearer_rework()
     check_soul_alchemist_rework()
+    check_void_banisher_rework()
     check_boss_portraits()
     print("ALL PASS")

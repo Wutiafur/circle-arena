@@ -2089,7 +2089,11 @@ class Banner(_TargetableProps):
         if self.lifesteal_timer > 0:
             self.lifesteal_timer = max(0.0, self.lifesteal_timer - dt)
         for ally in game_state.get("characters", []):
-            if not ally.alive or ally.owner_id != self.owner_id:
+            if (
+                not ally.alive
+                or ally.owner_id != self.owner_id
+                or getattr(ally, "design_banished", False)
+            ):
                 continue
             if (ally.pos - self.pos).length() <= BANNER_RADIUS + getattr(ally, "radius", 0):
                 ally.design_banner_zone_timer = 0.6
@@ -6678,7 +6682,13 @@ def cast_design_skill(caster, game_state, token=None):
         if role_num == 113:
             if token == "potion_wild":
                 return False
-            allies = [c for c in game_state.get("characters", []) if c.alive and c.owner_id == caster.owner_id and c is not caster]
+            allies = [
+                c for c in game_state.get("characters", [])
+                if c.alive
+                and c.owner_id == caster.owner_id
+                and c is not caster
+                and not getattr(c, "design_banished", False)
+            ]
             if not allies:
                 return False
             for ally in allies:
@@ -6824,7 +6834,12 @@ def cast_design_skill(caster, game_state, token=None):
             return False
         # 虚空惩戒特效：暗紫光束从施法者射向目标（含命中闪烁）
         game_state["beam_events"].append(BeamEvent(caster.pos, target.pos, BANISH_COLOR))
-        dealt = target.take_damage(BANISH_SKILL_DAMAGE, source=caster, damage_type="design_spell_void_banish", game_state=game_state)
+        dealt = target.take_damage(
+            caster.base_attack_damage * BANISH_SKILL_ATTACK_RATIO,
+            source=caster,
+            damage_type="design_spell_void_banish",
+            game_state=game_state,
+        )
         if dealt > 0:
             target.design_banish_mark += 1
             spawn_attack_impact(game_state, target.pos, BANISH_COLOR, radius=14, thickness=3, burst_count=10)
