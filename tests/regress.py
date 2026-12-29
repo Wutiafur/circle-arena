@@ -10455,6 +10455,197 @@ def check_thunderblade_rework():
     print("[thunderblade] 迅雷剑豪重做 OK（200+120+120冲刺 / 雷印4层强化+8% / 普攻25% / 六连3×+2×+6%已损）")
 
 
+def check_zashiki_rework():
+    """座敷童子：1600HP/18攻输出、鬼火5.5秒消退、攻击力公式与双被动。"""
+    from game.character import Character
+
+    job = "DesignRole122_zashiki"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "座敷童子"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1600.0) < 1e-6
+    assert abs(data["attack_damage"] - 18.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.5) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 275.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 120.0) < 1e-6
+    assert abs(game.SOUL_FIRE_MAX - 6) < 1e-6
+    assert abs(game.SOUL_FIRE_REDUCTION_PER - 0.04) < 1e-6
+    assert abs(game.SOUL_FIRE_THRESHOLD_PCT - 15.0) < 1e-6
+    assert abs(game.SOUL_FIRE_DECAY_INTERVAL - 5.5) < 1e-6
+    assert abs(game.SOUL_FIRE_DECAY_HEAL_BASE - 5.0) < 1e-6
+    assert abs(game.SOUL_FIRE_DECAY_HEAL_ATTACK_RATIO - 0.8) < 1e-6
+    assert abs(game.ZASHIKI_WARDEN_CD - 10.0) < 1e-6
+    assert abs(game.ZASHIKI_WARDEN_DELAY - 0.5) < 1e-6
+    assert abs(game.ZASHIKI_WARDEN_RADIUS - 50.0) < 1e-6
+    assert abs(game.ZASHIKI_WARDEN_DAMAGE_BASE - 50.0) < 1e-6
+    assert abs(game.ZASHIKI_WARDEN_LOST_RATIO - 0.1) < 1e-6
+    assert abs(game.ZASHIKI_WARDEN_ATTACK_PER_FIRE - 6.0) < 1e-6
+    assert abs(game.ZASHIKI_WARDEN_ATTACK_LOST_RATIO - 2.25) < 1e-6
+    assert abs(game.ZASHIKI_WARDEN_LIFESTEAL_CAP_BASE - 30.0) < 1e-6
+    assert abs(game.ZASHIKI_WARDEN_LIFESTEAL_CAP_ATTACK - 5.0) < 1e-6
+    assert abs(game.ZASHIKI_LUCK_CD - 20.0) < 1e-6
+    assert abs(game.ZASHIKI_LUCK_DURATION - 4.0) < 1e-6
+    assert abs(game.ZASHIKI_LUCK_SHIELD_BASE - 10.0) < 1e-6
+    assert abs(game.ZASHIKI_LUCK_SHIELD_ATTACK - 0.18) < 1e-6
+    assert abs(game.ZASHIKI_LUCK_SHIELD_LOST - 0.5) < 1e-6
+    assert abs(game.ZASHIKI_LUCK_SHIELD_CONVERT - 0.4) < 1e-6
+    assert abs(game.ZASHIKI_ULT_DAMAGE_BASE - 50.0) < 1e-6
+    assert abs(game.ZASHIKI_ULT_ATTACK_RATIO - 0.65) < 1e-6
+    assert abs(game.ZASHIKI_ULT_MAXHP_RATIO - 0.1) < 1e-6
+    assert abs(game.ZASHIKI_ULT_EXECUTE_CAP - 0.4) < 1e-6
+    assert abs(game.ZASHIKI_ULT_FIRE_GAIN - 2) < 1e-6
+    description = data.get("display_skill_description", "")
+    assert "5 秒未受伤害" not in description
+    for phrase in ("鬼火每 5.5 秒消退 1 颗，每消退 1 颗回复 5+0.8×攻击力 生命",
+                   "上限 30+5×攻击力",
+                   "10+18%攻击力+0.5×已损失生命值 护盾",
+                   "50+65%攻击力+0.1×最大生命值 法术伤害",
+                   "目标每缺失 1% 生命伤害 +1%（上限 40%）",
+                   "命中敌方角色直接获得 2 颗鬼火"):
+        assert phrase in description, "座敷童子技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每损失15%最大生命获得1颗鬼火（上限6颗，每颗4%伤害抵抗）",
+                   "鬼火每5.5秒消退1颗并回复（5+0.8×攻击力）生命",
+                   "每颗鬼火使普攻伤害+（6+2.25×已损生命比例）",
+                   "上限30+5×攻击力",
+                   "获得（10+18%攻击力+0.5×已损生命）护盾",
+                   "造成（50+65%攻击力+0.1×最大生命）法术伤害",
+                   "目标每缺失1%生命伤害+1%（上限40%）",
+                   "每命中一名敌方角色+2鬼火"):
+        assert phrase in rows_text, "座敷童子技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, caster_hp=1600.0, target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 1600.0
+        caster.hp = caster_hp
+        target = Character("DesignRole79_outlaw", id_base + 1, (330, 300), owner_id=2)
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = 1.0
+        target.max_hp = 5000.0
+        target.hp = target_hp
+        state["characters"] = [caster, target]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, target
+
+    # 每损失15%最大生命获得1鬼火；每颗鬼火提供4%伤害抵抗
+    state0, caster0, target0 = duel(122001)
+    caster0.take_damage(
+        240.0, source=target0, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert abs((1600.0 - caster0.hp) - 240.0) < 1e-6
+    assert caster0.soul_fire == 1, "损失15%最大生命没有获得1颗鬼火"
+    caster0.hp = 1600.0
+    caster0.soul_fire = 2
+    caster0.soul_fire_thresholds = {15, 30, 45, 60, 75, 90}
+    caster0.take_damage(
+        100.0, source=target0, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert abs((1600.0 - caster0.hp) - 92.0) < 1e-6, \
+        "2颗鬼火没有提供8%伤害抵抗（100→92）"
+
+    # 鬼火每5.5秒消退1颗，与是否受击无关；回复(5+0.8×攻击力)
+    state1, caster1, target1 = duel(122011, caster_hp=1000.0)
+    caster1.soul_fire = 2
+    caster1.soul_fire_decay_tick = 0.0
+    caster1.soul_fire_warden_cd = 999.0
+    caster1.soul_fire_luck_cd = 999.0
+    caster1.design_recently_hit = 0.0
+    caster1.update_soul_fire(5.4, state1)
+    assert caster1.soul_fire == 2, "未到5.5秒就消退鬼火"
+    caster1.update_soul_fire(0.2, state1)
+    assert caster1.soul_fire == 1, "鬼火没有每5.5秒消退1颗"
+    # 5.4+0.2秒回复：生命成长回复 + 消退治疗19.4
+    expected_hp1 = 1000.0
+    for dt_step in (5.4, 0.2):
+        rate = 0.01 + 0.005 * (1600.0 - expected_hp1)
+        expected_hp1 += rate * dt_step
+        if dt_step == 0.2:
+            expected_hp1 += 5.0 + 0.8 * 18.0
+    assert abs(caster1.hp - expected_hp1) < 1e-4, \
+        "鬼火消退回复没有按5+0.8×攻击力=19.4计算"
+
+    # 宅内厄除：110法伤，命中角色+1鬼火并回复30%（上限120）；6火时减速30%/攻速-20%
+    state2, caster2, target2 = duel(122021, caster_hp=1000.0)
+    caster2.soul_fire = 5
+    caster2.soul_fire_thresholds = {15, 30, 45, 60, 75, 90}
+    caster2.release_soul_fire_warden(state2)
+    assert abs((5000.0 - target2.hp) - (50.0 + 0.1 * 600.0)) < 1e-6, \
+        "宅内厄除伤害不是50+0.1×已损生命=110"
+    assert caster2.soul_fire == 6, "宅内厄除命中角色没有+1鬼火"
+    assert abs(caster2.hp - 1033.0) < 1e-6, \
+        "宅内厄除回复不是伤害量30%=33（未超过上限120）"
+    assert target2.slow_factor == 0.0 and target2.attack_slow_timer == 0.0, \
+        "5颗鬼火时不应触发满6火减速/降攻速"
+    target2.hp = 5000.0
+    caster2.hp = 1000.0
+    caster2.release_soul_fire_warden(state2)
+    assert abs(target2.slow_factor - 0.3) < 1e-6 and abs(target2.slow_timer - 1.2) < 1e-6
+    assert abs(target2.attack_slow_timer - 5.0) < 1e-6
+    # 每颗鬼火使普攻伤害+6+2.25×已损失比例（2火、50%已损：18+2×7.125=32.25）
+    caster2.hp = 800.0
+    caster2.soul_fire = 2
+    caster2.soul_fire_luck_timer = 0.0
+    assert abs(caster2.get_current_basic_damage() - (18.0 + 2.0 * (6.0 + 2.25 * 0.5))) < 1e-4, \
+        "鬼火普攻加成公式不正确"
+
+    # 福运昌隆：护盾按攻击力18计算；结束后剩余护盾40%转最大生命
+    state3, caster3, target3 = duel(122031, caster_hp=1000.0)
+    caster3.soul_fire = 1
+    caster3.soul_fire_thresholds = {15, 30, 45, 60, 75, 90}
+    caster3.soul_fire_warden_cd = 999.0
+    caster3.soul_fire_luck_cd = 999.0
+    caster3.soul_fire_luck_timer = 4.0
+    caster3.soul_fire_luck_consume_tick = 2.99
+    caster3.soul_fire_luck_fire_tick = 0.0
+    caster3.update_soul_fire(0.01, state3)
+    lost_for_shield = 1600.0 - caster3.hp
+    expected_shield = 10.0 + 0.18 * 18.0 + 0.5 * lost_for_shield
+    assert abs(caster3.soul_fire_shield - expected_shield) < 1e-4, \
+        "福守护盾未按10+18%攻击力+0.5×已损生命计算"
+    assert caster3.soul_fire == 0
+    state4, caster4, target4 = duel(122041, caster_hp=1000.0)
+    caster4.soul_fire_shield = 100.0
+    caster4.soul_fire_luck_timer = 0.01
+    caster4.soul_fire_luck_cd = 999.0
+    caster4.update_soul_fire(0.02, state4)
+    assert abs(caster4.max_hp - (1600.0 + 40.0)) < 1e-6, \
+        "福守结束剩余护盾没有40%转最大生命"
+    assert caster4.soul_fire_shield == 0.0
+
+    # 主动祸福相生：消耗8%当前生命；伤害按50+65%攻击力+10%最大生命；命中角色+2鬼火
+    state5, caster5, target5 = duel(122051)
+    caster5.soul_fire = 3
+    caster5.mp = caster5.max_mp
+    caster5.cast_skill(state5)
+    expected_base = 50.0 + 0.65 * 18.0 + 0.10 * 1600.0
+    assert abs((1600.0 - caster5.hp) - 1600.0 * 0.08) < 1e-6, \
+        "祸福相生没有消耗8%当前生命"
+    assert abs((5000.0 - target5.hp) - expected_base) < 1e-6, \
+        "祸福相生伤害不是50+65%×18+10%×1600=221.7"
+    assert caster5.soul_fire == 5, "祸福相生命中角色没有+2鬼火"
+    # 目标缺失50%生命：伤害+40%上限
+    state6, caster6, target6 = duel(122061, target_hp=2500.0)
+    caster6.mp = caster6.max_mp
+    caster6.cast_skill(state6)
+    assert abs((2500.0 - target6.hp) - expected_base * 1.4) < 1e-4, \
+        "祸福相生缺失生命增伤/40%上限不正确"
+    assert caster6.soul_fire == 2, "祸福相生命中角色没有直接获得2颗鬼火"
+    print("[zashiki] 座敷童子重做 OK（1600HP/18攻输出 / 鬼火5.5秒消退 / 攻击力公式 / 宅内+福守+祸福）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -10571,5 +10762,6 @@ if __name__ == "__main__":
     check_bloodsucker_rework()
     check_kenshi_rework()
     check_thunderblade_rework()
+    check_zashiki_rework()
     check_boss_portraits()
     print("ALL PASS")

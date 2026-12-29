@@ -8784,7 +8784,14 @@ def cast_design_skill(caster, game_state, token=None):
         caster.take_damage(caster.hp * 0.08, source=caster, damage_type="true_zashiki_cost", game_state=game_state)
         for enemy in enemies:
             if enemy.alive and (enemy.pos - caster.pos).length() <= ZASHIKI_ULT_RADIUS + getattr(enemy, "radius", 0):
-                base = ZASHIKI_ULT_DAMAGE_BASE + ZASHIKI_ULT_ATTACK_RATIO * caster.get_current_basic_damage() + ZASHIKI_ULT_MAXHP_RATIO * caster.max_hp
+                base = (
+                    ZASHIKI_ULT_DAMAGE_BASE
+                    + ZASHIKI_ULT_ATTACK_RATIO
+                    * caster.base_attack_damage
+                    + ZASHIKI_ULT_MAXHP_RATIO * caster.max_hp
+                )
+                if caster.soul_fire_luck_timer > 0:
+                    base *= 1.0 + ZASHIKI_LUCK_DAMAGE_BONUS
                 missing_pct = max(0.0, enemy.max_hp - enemy.hp) / max(1.0, enemy.max_hp) * 100.0
                 execute_bonus = min(ZASHIKI_ULT_EXECUTE_CAP, missing_pct * 0.01)
                 dealt = enemy.take_damage(base * (1.0 + execute_bonus), source=caster, damage_type="design_spell_zashiki_ult", game_state=game_state)

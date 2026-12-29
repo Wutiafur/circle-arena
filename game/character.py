@@ -2880,13 +2880,17 @@ class Character:
         self.soul_fire_spin_angle += 1.5 * dt  # 鬼火独立缓慢公转
         regen = SOUL_FIRE_REGEN_BASE + SOUL_FIRE_REGEN_LOST_RATIO * max(0.0, self.max_hp - self.hp)
         self.heal(regen * dt)
-        # 特质：5 秒未受伤害后，鬼火每 1.5 秒消退 1 颗并回血
-        if self.design_recently_hit >= SOUL_FIRE_DECAY_IDLE and self.soul_fire > 0:
+        # 特质：鬼火每 5.5 秒消退 1 颗并回血
+        if self.soul_fire > 0:
             self.soul_fire_decay_tick += dt
             while self.soul_fire_decay_tick >= SOUL_FIRE_DECAY_INTERVAL and self.soul_fire > 0:
                 self.soul_fire_decay_tick -= SOUL_FIRE_DECAY_INTERVAL
                 self.soul_fire -= 1
-                self.heal(SOUL_FIRE_DECAY_HEAL_BASE + SOUL_FIRE_DECAY_HEAL_ATTACK_RATIO * self.get_current_basic_damage())
+                self.heal(
+                    SOUL_FIRE_DECAY_HEAL_BASE
+                    + SOUL_FIRE_DECAY_HEAL_ATTACK_RATIO
+                    * self.base_attack_damage
+                )
         else:
             self.soul_fire_decay_tick = 0.0
         # 宅内厄除（冷却 10 秒，消耗 3% 当前生命，0.5 秒延迟后 AoE）
@@ -2916,7 +2920,8 @@ class Character:
                     self.soul_fire -= 1
                     self.soul_fire_shield += (
                         ZASHIKI_LUCK_SHIELD_BASE
-                        + ZASHIKI_LUCK_SHIELD_ATTACK * self.get_current_basic_damage()
+                        + ZASHIKI_LUCK_SHIELD_ATTACK
+                        * self.base_attack_damage
                         + ZASHIKI_LUCK_SHIELD_LOST * max(0.0, self.max_hp - self.hp)
                     )
             if self.soul_fire_luck_timer == 0.0:
@@ -2938,13 +2943,30 @@ class Character:
         for enemy in get_targetables(game_state):
             if enemy.alive and enemy.owner_id != self.owner_id and (enemy.pos - self.pos).length() <= ZASHIKI_WARDEN_RADIUS + getattr(enemy, "radius", 0):
                 lost = max(0.0, self.max_hp - self.hp)
-                dealt = enemy.take_damage(ZASHIKI_WARDEN_DAMAGE_BASE + ZASHIKI_WARDEN_LOST_RATIO * lost, source=self, damage_type="design_spell_zashiki_warden", game_state=game_state)
+                warden_damage = (
+                    ZASHIKI_WARDEN_DAMAGE_BASE
+                    + ZASHIKI_WARDEN_LOST_RATIO * lost
+                )
+                if self.soul_fire_luck_timer > 0:
+                    warden_damage *= (
+                        1.0 + ZASHIKI_LUCK_DAMAGE_BONUS
+                    )
+                dealt = enemy.take_damage(
+                    warden_damage,
+                    source=self,
+                    damage_type="design_spell_zashiki_warden",
+                    game_state=game_state,
+                )
                 if isinstance(enemy, Character) and dealt > 0:
                     if max_fire:
                         enemy.apply_slow(ZASHIKI_WARDEN_SLOW, ZASHIKI_WARDEN_SLOW_DURATION)
                         enemy.attack_slow_timer = max(enemy.attack_slow_timer, ZASHIKI_WARDEN_AS_SLOW_DURATION)
                     self.soul_fire = min(SOUL_FIRE_MAX, self.soul_fire + 1)
-                    cap = ZASHIKI_WARDEN_LIFESTEAL_CAP_BASE + ZASHIKI_WARDEN_LIFESTEAL_CAP_ATTACK * self.get_current_basic_damage()
+                    cap = (
+                        ZASHIKI_WARDEN_LIFESTEAL_CAP_BASE
+                        + ZASHIKI_WARDEN_LIFESTEAL_CAP_ATTACK
+                        * self.base_attack_damage
+                    )
                     self.heal(min(cap, dealt * ZASHIKI_WARDEN_LIFESTEAL))
         spawn_attack_impact(game_state, self.pos, ZASHIKI_COLOR, radius=ZASHIKI_WARDEN_RADIUS, thickness=2, burst_count=12)
 

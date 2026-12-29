@@ -1318,7 +1318,7 @@ SOUL_FIRE_THRESHOLD_PCT = 15.0
 SOUL_FIRE_REGEN_BASE = 0.01
 SOUL_FIRE_REGEN_LOST_RATIO = 0.005
 SOUL_FIRE_DECAY_IDLE = 5.0
-SOUL_FIRE_DECAY_INTERVAL = 1.5
+SOUL_FIRE_DECAY_INTERVAL = 5.5
 SOUL_FIRE_DECAY_HEAL_BASE = 5.0
 SOUL_FIRE_DECAY_HEAL_ATTACK_RATIO = 0.8
 ZASHIKI_WARDEN_CD = 10.0
@@ -4690,7 +4690,13 @@ TOKEN_DAMAGE_ROWS = {
     "prelate_ult": [("第四段伤害", "{PRELATE_EXE_FOURTH_DAMAGE:g}"),
                     ("大招每段", "{PRELATE_ULT_DAMAGE:g}")],
     "loyal_vanguard": [("大招基础伤害", "{LOYAL_ULT_DAMAGE_BASE:g}")],
-    "zashiki": [("大招基础伤害", "{ZASHIKI_ULT_DAMAGE_BASE:g}")],
+    "zashiki": [
+        ("特质魂之火", "每损失15%最大生命获得1颗鬼火（上限6颗，每颗4%伤害抵抗）；生命回复随已损失生命成长（每秒0.01+0.005×已损生命）；鬼火每5.5秒消退1颗并回复（5+0.8×攻击力）生命"),
+        ("宅内厄除", "冷却10秒，消耗3%当前生命；0.5秒后半径50敌人受（50+0.1×已损生命）法术伤害；每颗鬼火使普攻伤害+（6+2.25×已损生命比例）；6颗鬼火时额外减速30%持续1.2秒、攻速-20%持续5秒；命中敌方角色+1鬼火并回复伤害量30%生命（上限30+5×攻击力）"),
+        ("福运昌隆", "冷却20秒，消耗4%当前生命；立刻+1鬼火、移速+20%、福守4秒（伤害+12%、抗性+25%）；每2秒生成1鬼火，每3秒消耗1鬼火获得（10+18%攻击力+0.5×已损生命）护盾；结束后剩余护盾40%转化为最大生命"),
+        ("祸福相生", "消耗8%当前生命；半径100鬼火爆发，造成（50+65%攻击力+0.1×最大生命）法术伤害；目标每缺失1%生命伤害+1%（上限40%）；每命中一名敌方角色+2鬼火"),
+        ("大招基础伤害", "{ZASHIKI_ULT_DAMAGE_BASE:g}"),
+    ],
     "bullet_storm": [
         ("亡命之徒", "普通攻击有 {OUTLAW_TRIPLE_SHOT_CHANCE:.0%} 概率连发 {OUTLAW_TRIPLE_SHOT_COUNT:g} 次（3 发，每发 100% 攻击力物理伤害）"),
         ("枪林弹雨", "朝最近敌人方向，在 {OUTLAW_BULLET_STORM_SPREAD_DEG:g}° 扇形范围内随机角度射出 {OUTLAW_BULLET_STORM_COUNT:g} 发子弹，每发 {OUTLAW_BULLET_STORM_DAMAGE_RATIO:.0%} 攻击力物理伤害"),
@@ -5960,7 +5966,7 @@ POKEDEX_CATEGORY_SUPPORT = [
     "DesignRole200_spring_acolyte",
     "Paladin", "Druid", "DesignRole56_oracle", "DesignRole89_acoustician",
     "DesignRole104_ghost_priest", "DesignRole112_bannerbearer", "DesignRole113_soul_alchemist",
-    "DesignRole114_squad_commander", "DesignRole118_tide_sprite", "DesignRole122_zashiki",
+    "DesignRole114_squad_commander", "DesignRole118_tide_sprite",
     "DesignRole62_lich",
     "DesignRole64_dreamweaver",
     "DesignRole123_envy_priest", "DesignRole126_envy_prelate", "DesignRole128_lightweaver",
