@@ -6054,6 +6054,119 @@ def check_acoustician_rework():
     print("[acoustician] 音波大师重做 OK（990HP/辅助 / 随机三色80音波 / 5圈蓄力次声波35+1.2秒眩晕）")
 
 
+def check_collector_rework():
+    """收藏家：狂热攻速、随机环绕武器与倾囊而出。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole90_collector"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "收藏家"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远物"
+    assert abs(data["max_hp"] - 1000.0) < 1e-6
+    assert abs(data["attack_damage"] - 14.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.85) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(game.COLLECTOR_FERVOR_PER_STACK - 0.20) < 1e-6
+    assert abs(game.COLLECTOR_FERVOR_CAP - 10) < 1e-6
+    assert abs(game.COLLECTOR_WEAPON_CAP - 10) < 1e-6
+    assert abs(game.COLLECTOR_ACTIVE_BASE_DAMAGE - 20.0) < 1e-6
+    assert abs(game.COLLECTOR_ACTIVE_ATTACK_RATIO - 1.50) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("被动-狂热收藏", "普攻时命中敌人使自身攻击速度+20%",
+                   "上限+200%", "每次普攻随机获得1把武器环绕自身周围",
+                   "并随普攻一同攻击", "上限10把", "主动-倾囊而出",
+                   "将所有武器像飞镖一样掷出", "（20 + 150%攻击力）物理伤害",
+                   "彻底销毁"):
+        assert phrase in description, "收藏家技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("攻击速度 +20%", "上限 +200%", "随机获得 1 把武器",
+                   "最多 10 把", "随普攻一同攻击", "20 + 150% 攻击力", "彻底销毁"):
+        assert phrase in rows_text, "收藏家技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_hp=10**9):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        target = Character("DesignRole79_outlaw", id_base + 1, (500, 300), owner_id=2)
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = 1.0
+        target.max_hp = float(target_hp)
+        target.hp = float(target_hp)
+        state["characters"] = [caster, target]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, target
+
+    def advance_projectiles(state, seconds=1.2, dt=0.02):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                if projectile.alive:
+                    projectile.update(dt, state)
+            state["projectiles"] = [
+                projectile for projectile in state["projectiles"] if projectile.alive
+            ]
+
+    # 首次普攻：获得1把环绕武器，主弹+环绕武器各造成14物理伤害
+    state0, caster0, target0 = duel(99001)
+    caster0.fire_basic_attack(target0, state0)
+    assert len(caster0.design_collector_weapons) == 1, "首次普攻没有获得1把环绕武器"
+    assert caster0.design_collector_weapons[0] in game.WEAPON_ORB_POOL
+    assert len(state0["projectiles"]) == 2, "首次普攻应发射主弹与1把环绕武器"
+    advance_projectiles(state0)
+    assert abs((10**9 - target0.hp) - 28.0) < 1e-6, "普攻主弹+环绕武器应各造成14伤害"
+    assert caster0.design_collect_fervor == 1, "普攻命中后狂热层数应为1（环绕武器不叠层）"
+    assert abs(caster0.get_attack_interval_multiplier() - 1.0 / 1.2) < 1e-6, \
+        "1层狂热攻速应为+20%（间隔/1.2）"
+    assert abs(caster0.get_current_basic_damage() - 14.0) < 1e-6, \
+        "狂热不应再提高普攻伤害"
+
+    # 继续普攻至10层与10把武器；第11次不再增长
+    for _ in range(9):
+        caster0.fire_basic_attack(target0, state0)
+        advance_projectiles(state0)
+    assert caster0.design_collect_fervor == 10, "狂热层数上限不是10（+200%）"
+    assert len(caster0.design_collector_weapons) == 10, "环绕武器上限不是10把"
+    assert abs(caster0.get_attack_interval_multiplier() - 1.0 / 3.0) < 1e-6, \
+        "10层狂热攻速应为+200%（间隔/3）"
+    assert abs(caster0.get_current_basic_damage() - 14.0) < 1e-6
+    projectiles_before = len(state0["projectiles"])
+    assert projectiles_before == 0, "前10次普攻后弹道未清理"
+    caster0.fire_basic_attack(target0, state0)
+    assert len(caster0.design_collector_weapons) == 10, "环绕武器超过10把上限"
+    assert caster0.design_collect_fervor == 10
+    assert len(state0["projectiles"]) == 11, "满10把武器时普攻应发射主弹+10把环绕武器"
+    advance_projectiles(state0)
+    assert caster0.design_collect_fervor == 10, "满层后狂热仍继续增长"
+
+    # 倾囊而出：将所有武器作为飞镖掷出，每把(20+150%×14)=41物理伤害，随后全部销毁
+    state1, caster1, target1 = duel(99011, target_hp=1500.0)
+    for _ in range(3):
+        assert caster1.collector_gain_random_weapon() is not None
+    assert len(caster1.design_collector_weapons) == 3
+    caster1.mp = caster1.max_mp
+    caster1.cast_skill(state1)
+    assert not caster1.design_collector_weapons, "倾囊而出后武器没有彻底销毁"
+    assert abs(caster1.mp) < 1e-6, "倾囊而出没有消耗充能"
+    assert len(state1["projectiles"]) == 3, "3把武器应掷出3枚飞镖"
+    advance_projectiles(state1)
+    assert abs((1500.0 - target1.hp) - 41.0 * 3.0) < 1e-6, \
+        "每把飞镖伤害应为20+150%×14=41"
+    assert caster1.design_collect_fervor == 0, "飞镖伤害不应叠加狂热"
+    # 清空后再次普攻重新获得1把环绕武器
+    caster1.fire_basic_attack(target1, state1)
+    assert len(caster1.design_collector_weapons) == 1, "武器销毁后普攻应重新开始收集"
+    print("[collector] 收藏家重做 OK（1000HP/输出 / 狂热10层+200%攻速 / 最多10把环绕武器 / 倾囊3×41）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -6145,5 +6258,6 @@ if __name__ == "__main__":
     check_frost_giant_rework()
     check_powder_keg_rework()
     check_acoustician_rework()
+    check_collector_rework()
     check_boss_portraits()
     print("ALL PASS")

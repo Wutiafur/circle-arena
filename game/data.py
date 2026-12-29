@@ -1765,6 +1765,17 @@ ACOUSTIC_WAVE_START_RADIUS = 18.0
 ACOUSTIC_WAVE_DAMAGE_BASE = 22.0
 ACOUSTIC_WAVE_DAMAGE_RATIO = 0.50
 ACOUSTIC_JOB_NAME = "DesignRole89_acoustician"
+COLLECTOR_JOB_NAME = "DesignRole90_collector"
+COLLECTOR_FERVOR_PER_STACK = 0.20
+COLLECTOR_FERVOR_CAP = 10
+COLLECTOR_WEAPON_CAP = 10
+COLLECTOR_ORBIT_PHASE_SPEED = 2.2
+COLLECTOR_ORBIT_BASIC_RATIO = 1.0
+COLLECTOR_ACTIVE_BASE_DAMAGE = 20.0
+COLLECTOR_ACTIVE_ATTACK_RATIO = 1.50
+COLLECTOR_THROW_SPEED = 420.0
+COLLECTOR_THROW_RANGE = 900.0
+COLLECTOR_COLOR = (240, 210, 140)
 DESIGN_IRONCLAD_HIT_CAP = 0.04
 DESIGN_ORACLE_LINK_DURATION = 8.0
 DESIGN_ORACLE_LINK_SHARE = 1.0
@@ -4609,6 +4620,11 @@ TOKEN_DAMAGE_ROWS = {
         ("低血追猎", "普攻/技能命中当前血量最低的敌人时，额外造成 {BLOODHUNTER_SCENT_TRUE_RATIO:.0%} 攻击力真实伤害"),
         ("流血", "普攻有 {BLOODHUNTER_BLEED_CHANCE:.0%} 概率施加 1 层流血；流血每 2 秒失去 1 层，并造成目标最大生命值（流血层数×0.2%）真实伤害"),
         ("撕裂", "对最近敌人造成 {BLOODHUNTER_REND_ATTACK_RATIO:.0%} 攻击力物理伤害并施加 {BLOODHUNTER_REND_BLEED_STACKS:g} 层流血"),
+    ],
+    "throw_arsenal": [
+        ("狂热收藏", "普攻命中敌人使自身攻击速度 +20%，上限 +200%（10 层）"),
+        ("随身武器", "每次普攻随机获得 1 把武器环绕自身，最多 10 把；环绕武器会随普攻一同攻击"),
+        ("倾囊而出", "将所有武器像飞镖一样掷出，每把造成（20 + 150% 攻击力）物理伤害后彻底销毁"),
     ],
     "glacier_shock": [
         ("极寒光环", "自身周围半径 {FROST_GIANT_AURA_RADIUS:g} 内所有敌人攻击速度降低 {FROST_GIANT_AURA_ATTACK_SPEED_SLOW:.0%}".format(

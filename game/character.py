@@ -883,6 +883,8 @@ class Character:
         self._architect_constructs = []
         self.design_recently_hit = 0.0
         self.design_collect_fervor = 0
+        self.design_collector_weapons = []
+        self.design_collector_orbit_phase = 0.0
         self.design_charge_random_timer = self.config.get("mp_interval", 3.0)
         self.design_effects = []
         self.design_damage_reduction = 0.0
@@ -1566,7 +1568,6 @@ class Character:
         if self.design_crit_multiplier > 1.0:
             damage *= self.design_crit_multiplier
             self.design_crit_multiplier = 1.0
-        damage *= 1.0 + self.design_collect_fervor * 0.2
         if self.killstreak_buff_level > 0:
             damage *= 1.0 + KILLSTREAK_GAIN_DAMAGE.get(self.killstreak_buff_level, 0.0)
         if getattr(self, "hammer_faction_damage_bonus", 0.0) > 0:
@@ -2007,6 +2008,12 @@ class Character:
             multiplier *= 1.0 + min(0.8, self.cold_stacks * 0.02)
         if self.design_bonus_attack_speed > 0:
             multiplier /= 1.0 + self.design_bonus_attack_speed
+        # 90 收藏家【狂热收藏】：每层普攻命中 +20% 攻速，上限 +200%（10层）
+        if self.job_name == COLLECTOR_JOB_NAME and self.design_collect_fervor > 0:
+            collect_stacks = min(
+                COLLECTOR_FERVOR_CAP, int(self.design_collect_fervor)
+            )
+            multiplier /= 1.0 + collect_stacks * COLLECTOR_FERVOR_PER_STACK
         # 133 赤刃血姬【血刃疾袭】：每层普攻后 +2% 攻速（上限 150 层）
         if self.job_name == CRIMSON_JOB_NAME and self.design_crimson_stacks > 0:
             multiplier /= 1.0 + min(CRIMSON_AS_STACK_MAX, self.design_crimson_stacks) * CRIMSON_AS_PER_STACK
@@ -2312,6 +2319,74 @@ class Character:
             game_state["beam_events"].append(
                 BeamEvent(self.pos, other.pos, SOULBINDER_COLOR)
             )
+
+    def collector_gain_random_weapon(self):
+        """90 收藏家【狂热收藏】：普攻随机获得一把环绕武器（上限10）。"""
+        if self.job_name != COLLECTOR_JOB_NAME:
+            return None
+        if len(self.design_collector_weapons) >= COLLECTOR_WEAPON_CAP:
+            return None
+        if not WEAPON_ORB_POOL:
+            return None
+        weapon_id = random.choice(WEAPON_ORB_POOL)
+        self.design_collector_weapons.append(weapon_id)
+        return weapon_id
+
+    def collector_fire_orbiting_weapons(self, target, game_state):
+        """90 收藏家：环绕武器随普攻一同攻击当前目标。"""
+        if (
+            self.job_name != COLLECTOR_JOB_NAME
+            or not self.alive
+            or game_state is None
+            or target is None
+            or not getattr(target, "alive", False)
+            or not self.design_collector_weapons
+        ):
+            return 0
+        direction = target.pos - self.pos
+        if direction.length_squared() <= 1e-9:
+            direction = pygame.Vector2(1.0, 0.0)
+        direction = direction.normalize()
+        orb_damage = (
+            self.get_current_basic_damage()
+            * COLLECTOR_ORBIT_BASIC_RATIO
+            * self.get_target_attack_bonus(target)
+        )
+        fired = 0
+        for weapon_id in list(self.design_collector_weapons):
+            weapon_def = WEAPON_DEFS.get(weapon_id, {})
+            color = weapon_def.get("projectile_color", COLLECTOR_COLOR)
+            spawn_design_projectile(
+                self,
+                game_state,
+                direction,
+                orb_damage,
+                "design_physical_collector_orb",
+                color,
+                speed=max(float(self.config.get("projectile_speed", 310.0)), 340.0),
+                max_range=self.get_current_attack_range(),
+            )
+            fired += 1
+        return fired
+
+    def draw_collector_weapons(self, surface, label_font):
+        """90 收藏家：环绕自身旋转的收藏武器。"""
+        if self.job_name != COLLECTOR_JOB_NAME or not self.design_collector_weapons:
+            return
+        count = len(self.design_collector_weapons)
+        orbit_radius = self.radius + 21.0
+        for index, weapon_id in enumerate(self.design_collector_weapons):
+            angle = self.design_collector_orbit_phase + index * (2.0 * math.pi / count)
+            wx = self.pos.x + math.cos(angle) * orbit_radius
+            wy = self.pos.y + math.sin(angle) * orbit_radius
+            weapon_def = WEAPON_DEFS.get(weapon_id, {})
+            color = weapon_def.get("projectile_color", COLLECTOR_COLOR)
+            center = (round(wx), round(wy))
+            pygame.draw.circle(surface, (28, 24, 20), center, 10)
+            pygame.draw.circle(surface, color, center, 10, 2)
+            label = str(weapon_def.get("label", "?"))
+            text = label_font.render(label, True, color)
+            surface.blit(text, text.get_rect(center=center))
 
     def acoustic_basic_wave(self, game_state=None):
         """89 音波大师【随身音响】：普攻扩散 80 音波，随机蓝/红/绿效果。"""
@@ -7585,8 +7660,18 @@ class Character:
             self.add_true_shield(damage * SOUL_ARBITER_SHIELD_RATIO)
         if self.job_name == "Bloodwraith" and self.bloodwraith_shield_timer > 0 and self.bloodwraith_shield_hp > 0 and str(damage_type).startswith("basic"):
             self.heal(damage * BLOODWRAITH_LIFESTEAL_RATIO)
-        if self.job_name == "DesignRole90_collector":
-            self.design_collect_fervor = min(8, self.design_collect_fervor + 1)
+        collector_hit_type = str(damage_type)
+        collector_basic_hit = (
+            collector_hit_type.startswith("basic")
+            or collector_hit_type.endswith("_basic")
+            or "_basic_" in collector_hit_type
+        )
+        if self.job_name == COLLECTOR_JOB_NAME and (
+            collector_basic_hit or collector_hit_type.startswith("weapon_")
+        ):
+            self.design_collect_fervor = min(
+                COLLECTOR_FERVOR_CAP, self.design_collect_fervor + 1
+            )
         if self.is_design_role() and self.design_meta.get("role_num") == 98:
             self.add_design_xp(damage)
 
@@ -10170,6 +10255,8 @@ class Character:
     def fire_equipped_weapon(self, target, game_state):
         if self.held_weapon is None:
             return
+        if self.job_name == COLLECTOR_JOB_NAME:
+            self.collector_gain_random_weapon()
         self.attack_anim_timer = ATTACK_ANIM_DURATION
 
         weapon_def = WEAPON_DEFS[self.held_weapon["weapon_id"]]
@@ -10251,6 +10338,8 @@ class Character:
 
         cooldown = self.get_weapon_attack_cooldown(weapon_def["fire_interval"])
         self.attack_cooldown = cooldown
+        if self.job_name == COLLECTOR_JOB_NAME:
+            self.collector_fire_orbiting_weapons(target, game_state)
         self.on_attack_committed()
         # 冷锋枪(spear_thrust)分支可能在上面 clear_weapon() 把 held_weapon 置 None，
         # 故弹药结算需在冷却/提交之后、并以 None 守卫包裹，避免 AttributeError。
@@ -10987,6 +11076,10 @@ class Character:
             if self.design_powder_death_timer <= 1e-9:
                 self.powder_keg_death_explode(game_state)
             return
+        if self.job_name == COLLECTOR_JOB_NAME:
+            self.design_collector_orbit_phase = (
+                self.design_collector_orbit_phase + dt * COLLECTOR_ORBIT_PHASE_SPEED
+            ) % math.tau
         self.apply_passive_mp(dt, game_state)
         self._design_cached_characters = game_state["characters"]
         self.design_recently_hit += dt
@@ -13364,6 +13457,7 @@ class Character:
             return
         self.draw_spawn_fx(surface)
         self.draw_shape(surface)
+        self.draw_collector_weapons(surface, label_font)
         self.draw_bars(surface, label_font)
         self.draw_status_row(surface)
         if getattr(self, "is_bounty_target", False):

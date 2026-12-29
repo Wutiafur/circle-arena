@@ -5097,6 +5097,25 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
+    if role_num == 90:
+        # 90 收藏家【狂热收藏】：随机获得环绕武器，并让所有环绕武器随普攻攻击
+        attacker.collector_gain_random_weapon()
+        direction = target.pos - attacker.pos
+        if direction.length_squared() == 0:
+            direction = random_unit_vector()
+        direction = direction.normalize()
+        spawn_design_projectile(
+            attacker,
+            game_state,
+            direction,
+            attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target),
+            attacker.get_design_damage_type("basic"),
+            max_range=attacker.get_current_attack_range(),
+        )
+        attacker.collector_fire_orbiting_weapons(target, game_state)
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     repeats = max(1, int(attacker.config.get("attack_repeat", 1)))
     damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target)
     if role_num == 52 and getattr(attacker, "gravekeeper_empowered_hits", 0) > 0:
@@ -8347,9 +8366,37 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, ZASHIKI_COLOR, radius=ZASHIKI_ULT_RADIUS, thickness=3, burst_count=20)
         return True
     elif token == "throw_arsenal":
-        target = select_nearest_enemy(caster, game_state["characters"])
-        if target is not None:
-            spawn_design_projectile(caster, game_state, target.pos - caster.pos, 100.0, "design_physical_throw", (244, 220, 176), speed=360.0, max_range=320.0)
+        weapon_ids = list(getattr(caster, "design_collector_weapons", []))
+        if caster.held_weapon is not None:
+            weapon_ids.append(caster.held_weapon.get("weapon_id"))
+        throw_damage = (
+            COLLECTOR_ACTIVE_BASE_DAMAGE
+            + caster.get_current_basic_damage() * COLLECTOR_ACTIVE_ATTACK_RATIO
+        )
+        target = (
+            select_nearest_enemy(caster, game_state["characters"])
+            if weapon_ids else None
+        )
+        if target is not None and target.alive:
+            direction = target.pos - caster.pos
+            if direction.length_squared() <= 1e-9:
+                direction = random_unit_vector()
+            direction = direction.normalize()
+            for weapon_id in weapon_ids:
+                weapon_def = WEAPON_DEFS.get(weapon_id, {}) if weapon_id else {}
+                color = weapon_def.get("projectile_color", COLLECTOR_COLOR)
+                spawn_design_projectile(
+                    caster,
+                    game_state,
+                    direction,
+                    throw_damage * caster.get_target_attack_bonus(target),
+                    "design_physical_throw",
+                    color,
+                    speed=COLLECTOR_THROW_SPEED,
+                    max_range=COLLECTOR_THROW_RANGE,
+                )
+        if hasattr(caster, "design_collector_weapons"):
+            caster.design_collector_weapons.clear()
         caster.clear_weapon()
     elif token == "hammerman_smite":
         # 钉锤工【裁决钉击】：对最近敌人 3 次 (40+5×钉子) 物理伤害；
