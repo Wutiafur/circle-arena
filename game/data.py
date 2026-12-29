@@ -975,6 +975,7 @@ DRAGON_THUNDER_ATTACK_SPEED_BONUS = 0.3
 DRAGON_THUNDER_DAMAGE_REDUCTION = 0.2
 DRAGON_THUNDER_ZAP_INTERVAL = 3.0
 DRAGON_THUNDER_ZAP_DAMAGE = 35.0
+DRAGON_THUNDER_ZAP_ATTACK_RATIO = 4.0
 DRAGON_WOOD_HEAL_INTERVAL = 4.0
 DRAGON_WOOD_HEAL_RATIO = 0.02
 DRAGON_WOOD_RANGE_BASE = 285.0
@@ -985,17 +986,19 @@ DRAGON_SWITCH_DAMAGE_PER_BREATH = 6.0
 DRAGON_ROAR_RADIUS = 35.0
 DRAGON_ROAR_BASE = 40.0
 DRAGON_ROAR_PER_BREATH = 10.0
+DRAGON_ROAR_ATTACK_RATIO = 5.0
 DRAGON_SWEEP_RANGE = 200.0
 DRAGON_SWEEP_PATH_WIDTH = 30.0
 DRAGON_SWEEP_DAMAGE = 120.0
+DRAGON_SWEEP_ATTACK_RATIO = 3.0
 DRAGON_SWEEP_COOLDOWN = 8.0
 DRAGON_SWEEP_COOLDOWN_RETURN = 0.5
-DRAGON_MOVE_BONUS_DISTANCE = 200.0
+DRAGON_MOVE_BONUS_DISTANCE = 100.0
 DRAGON_MOVE_BONUS_BASE = 10.0
 DRAGON_MOVE_BONUS_PER_BREATH = 5.0
-DRAGON_AWE_MAX = 3
+DRAGON_AWE_MAX = 4
 DRAGON_AWE_MOVE_SPEED_PER_STACK = 0.03
-DRAGON_AWE_RESIST_PER_STACK = 0.02
+DRAGON_AWE_RESIST_PER_STACK = 0.05
 DRAGON_CHARGE_SWITCH = 10.0
 DRAGON_CHARGE_ROAR = 10.0
 DRAGON_THUNDER_COLOR = (244, 200, 72)
@@ -4465,6 +4468,12 @@ TOKEN_DAMAGE_ROWS = {
     "crimson_frenzy": [("癫狂持续", "{CRIMSON_FRENZY_DURATION:g} 秒"),
                        ("癫狂攻击加成", "{CRIMSON_FRENZY_ATTACK_BONUS:.0%}")],
     # ---- 第三批 ----
+    "dragon_sweep": [
+        ("雷木双形", "默认雷形态，仅由龙腾四海切换；雷形态物理近战、攻速+30%、受伤-20%、每3秒电击最近敌人造成4×攻击力真实伤害；木形态法术中远程、射程+50%、每4秒回复2%最大生命；两形态均有标识"),
+        ("雷木双息", "切换消耗原形态全部气息，每层使切换后首次普攻附加6×层数对应属性伤害；原形态满5层触发龙吟：半径35内敌人受（40+5×攻击力）物理伤害，并使龙腾四海获得50%充能；另一形态气息保留"),
+        ("云龙", "每移动100距离，下次普攻额外造成（10+5×当前形态气息层数）对应属性伤害；击杀获得1层龙威，每层+3%移速与5%减伤，最多4层"),
+        ("龙腾四海", "向指定方向突进200距离，对宽度30路径敌人造成（3×攻击力）对应属性伤害；落地强制切换形态，冷却8秒；突进前气息满5层则触发龙吟并返还50%冷却"),
+    ],
     "tiger_roar": [
         ("嗜血裂伤", "普攻叠1层裂伤，最多4层、持续5秒刷新；每层使自身对其伤害+18%；命中带裂伤目标回复该次伤害25%生命"),
         ("血影追击", "每名带裂伤敌人使自身移速+5%（最多+20%）；带裂伤敌人阵亡立即获得40%充能"),

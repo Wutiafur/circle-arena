@@ -7448,6 +7448,184 @@ def check_tiger_rework():
     print("[tiger] 白虎重做 OK（1150HP/22攻/0.7攻速 / 每层18%裂伤 / 5层虎魄+15% / 3层虎魄10秒保血）")
 
 
+def check_dragon_rework():
+    """青龙：雷木双形、气息切换、龙吟、云龙与龙腾四海。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole102_azure_dragon"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "青龙"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近混"
+    assert abs(data["max_hp"] - 2700.0) < 1e-6, "青龙生命不是 2700"
+    assert abs(data["attack_damage"] - 12.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 130.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(game.DRAGON_THUNDER_DAMAGE - 12.0) < 1e-6
+    assert abs(game.DRAGON_WOOD_DAMAGE - 10.0) < 1e-6
+    assert abs(game.DRAGON_THUNDER_ZAP_ATTACK_RATIO - 4.0) < 1e-6
+    assert abs(game.DRAGON_ROAR_ATTACK_RATIO - 5.0) < 1e-6
+    assert abs(game.DRAGON_SWEEP_ATTACK_RATIO - 3.0) < 1e-6
+    assert abs(game.DRAGON_MOVE_BONUS_DISTANCE - 100.0) < 1e-6
+    assert abs(game.DRAGON_AWE_MAX - 4) < 1e-6
+    assert abs(game.DRAGON_AWE_RESIST_PER_STACK - 0.05) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("默认[雷形态]", "仅可由[龙腾四海]切换",
+                   "攻速+30%", "受到伤害减少20%",
+                   "每3秒电击最近敌人一次造成（4*攻击力）真实伤害",
+                   "木形态：法术中远程龙息吐纳，射程+50%",
+                   "每4秒回复2%最大生命值", "增加两个形态的标识",
+                   "每层使切换后首次普攻附加(6×层数)对应属性伤害",
+                   "对半径35内所有敌人造成(40+5*攻击力)物理伤害",
+                   "并使[龙腾四海]获得50%充能",
+                   "切换后，另一形态的[气息]保留",
+                   "每移动100距离",
+                   "下次普攻额外造成(10+5×当前形态[气息]层数)对应属性伤害",
+                   "每层提升3%移速与5%减伤，最多4层",
+                   "向指定方向突进200距离",
+                   "对宽度30的路径敌人造成（3*攻击力）对应属性伤害",
+                   "落地后强制切换形态（唯一切换方式），冷却8秒",
+                   "若突进前当前形态[气息]满5层",
+                   "落地触发[龙吟]并返还该技能50%冷却",
+                   "雷形态气息为黄色，木形态气息为绿色，最多5层"):
+        assert phrase in description, "青龙技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("默认雷形态，仅由龙腾四海切换", "攻速+30%", "受伤-20%",
+                   "4×攻击力真实伤害", "射程+50%",
+                   "每4秒回复2%最大生命", "两形态均有标识",
+                   "切换消耗原形态全部气息",
+                   "每层使切换后首次普攻附加6×层数对应属性伤害",
+                   "（40+5×攻击力）物理伤害", "获得50%充能",
+                   "另一形态气息保留", "每移动100距离",
+                   "（10+5×当前形态气息层数）对应属性伤害",
+                   "每层+3%移速与5%减伤，最多4层",
+                   "突进200距离", "宽度30路径敌人",
+                   "（3×攻击力）对应属性伤害", "冷却8秒",
+                   "返还50%冷却"):
+        assert phrase in rows_text, "青龙技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_num=1, target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        dragon = Character(job, id_base, (300, 300), owner_id=1)
+        dragon.spawn_fx_timer = 0.0
+        dragon.physical_resistance = 1.0
+        dragon.spell_resistance = 1.0
+        targets = []
+        for index in range(target_num):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 1 + index,
+                (480 + 30 * index, 300), owner_id=2,
+            )
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [dragon] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, dragon, targets
+
+    # 初始雷形态：近战物理、攻速+30%（间隔×0.7）、受伤-20%
+    state0, dragon0, targets0 = duel(102001)
+    target0 = targets0[0]
+    assert dragon0.design_dragon_form == "thunder"
+    assert dragon0.get_current_basic_attack_type() == "melee"
+    assert dragon0.get_design_damage_kind() == "physical"
+    assert abs(dragon0.get_attack_interval_multiplier() - 0.7) < 1e-6, \
+        "雷形态攻速+30%未生效（间隔×0.7）"
+    dragon0.hp = 2700.0
+    dragon0.take_damage(
+        100.0, source=target0, damage_type="design_physical_probe", game_state=state0,
+    )
+    assert abs(dragon0.hp - 2620.0) < 1e-6, "雷形态20%减伤未生效"
+
+    # 雷形态每3秒电击最近敌人：4×攻击力=48真实伤害
+    state1, dragon1, targets1 = duel(102011)
+    target1 = targets1[0]
+    dragon1.design_dragon_zap_timer = 0.0
+    dragon1.process_effects(3.0, state1)
+    assert abs((5000.0 - target1.hp) - 48.0) < 1e-6, \
+        "雷形态电击不是4×攻击力=48真实伤害"
+
+    # 木形态：法术远程、射程+50%、每4秒回复2%最大生命=54
+    state2, dragon2, targets2 = duel(102021)
+    dragon2.design_dragon_form = "wood"
+    assert dragon2.get_current_basic_attack_type() == "ranged"
+    assert dragon2.get_design_damage_kind() == "spell"
+    assert abs(dragon2.get_current_attack_range() - 427.5) < 1e-6, \
+        "木形态射程不是+50%（285×1.5=427.5）"
+    dragon2.hp = 1000.0
+    dragon2.design_dragon_heal_timer = 0.0
+    dragon2.process_effects(4.0, state2)
+    assert abs(dragon2.hp - 1054.0) < 1e-6, "木形态每4秒没有回复2%最大生命=54"
+
+    # 云龙：每移动100距离，下次普攻额外（10+5×当前气息层数）
+    state3, dragon3, targets3 = duel(102031)
+    dragon3.design_dragon_breath_thunder = 3
+    dragon3.design_dragon_move_distance = 0.0
+    dragon3.design_dragon_move_bonus_ready = False
+    dragon3.on_distance_moved(100.0, state3)
+    assert dragon3.design_dragon_move_bonus_ready, "移动100距离没有蓄积云龙"
+    assert abs(dragon3.get_current_basic_damage() - (12.0 + 10.0 + 5.0 * 3)) < 1e-6, \
+        "云龙下次普攻加成不是10+5×3"
+    assert abs(dragon3.get_current_basic_damage() - 12.0) < 1e-6, \
+        "云龙加成被重复消耗"
+
+    # 龙威：击杀+1层（最多4层）；每层+3%移速与5%减伤
+    state4, dragon4, targets4 = duel(102041, target_num=6, target_hp=500.0)
+    for index, target in enumerate(targets4[:5]):
+        target.take_damage(
+            99999.0, source=dragon4, damage_type="design_physical_probe",
+            game_state=state4,
+        )
+        expected_awe = min(4, index + 1)
+        assert dragon4.design_dragon_awe == expected_awe, "击杀没有正确叠加龙威"
+    assert dragon4.design_dragon_awe == 4, "龙威上限不是4层"
+    dragon4.design_dragon_form = "wood"
+    assert abs(dragon4.get_speed_modifier() - 1.12) < 1e-6, \
+        "4层龙威没有提供12%移速"
+    source4 = targets4[-1]
+    dragon4.hp = 2700.0
+    dragon4.take_damage(
+        100.0, source=source4, damage_type="design_physical_probe", game_state=state4,
+    )
+    assert abs(dragon4.hp - 2620.0) < 1e-6, "4层龙威没有提供20%减伤"
+
+    # 龙腾四海：3×攻击力=36路径伤害；落地切木；原雷气息满5 → 龙吟100物理 + 返还50%冷却
+    state5, dragon5, targets5 = duel(102051, target_num=2)
+    hit5, miss5 = targets5
+    hit5.pos = pg.Vector2(480, 300)
+    miss5.pos = pg.Vector2(480, 360)
+    hit5.update_rect()
+    miss5.update_rect()
+    dragon5.design_dragon_breath_thunder = 5
+    dragon5.design_dragon_breath_wood = 2
+    dragon5.recent_move_dir = pg.Vector2(1, 0)
+    dragon5.mp = dragon5.max_mp
+    dragon5.cast_skill(state5)
+    assert dragon5.design_dragon_form == "wood", "龙腾四海落地没有强制切换木形态"
+    assert dragon5.design_dragon_breath_thunder == 0, "切换没有消耗原形态全部气息"
+    assert dragon5.design_dragon_breath_wood == 2, "切换后另一形态气息没有保留"
+    assert abs(dragon5.design_dragon_switch_bonus - 30.0) < 1e-6, \
+        "切换后首次普攻加成不是5层×6=30"
+    assert abs(dragon5.design_dragon_sweep_cooldown - 4.0) < 1e-6, \
+        "龙吟没有返还龙腾四海50%冷却（8→4）"
+    assert abs((5000.0 - hit5.hp) - (36.0 + 100.0)) < 1e-6, \
+        "龙腾四海路径伤害36+龙吟100=136不匹配"
+    assert abs(miss5.hp - 5000.0) < 1e-6, "路径外敌人被龙腾四海命中"
+    assert abs(dragon5.get_current_basic_damage() - (10.0 + 30.0)) < 1e-6, \
+        "切换后首次普攻没有附加30属性伤害"
+    assert abs(dragon5.get_current_basic_damage() - 10.0) < 1e-6
+    print("[dragon] 青龙重做 OK（2700HP/坦克 / 雷48真伤+30%攻速+20%减伤 / 木427.5射程+54回复 / 龙吟100+冷却减半 / 云龙100距离）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -7546,5 +7724,6 @@ if __name__ == "__main__":
     check_hero_rework()
     check_xuanwu_rework()
     check_tiger_rework()
+    check_dragon_rework()
     check_boss_portraits()
     print("ALL PASS")

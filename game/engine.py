@@ -7141,8 +7141,20 @@ def cast_design_skill(caster, game_state, token=None):
             spawn_damage_text(game_state, caster, 0.0, text="处决!", color=TIGER_HUNT_MARKER_COLOR)
         return True
     elif token == "dragon_sweep":
+        if caster.design_dragon_sweep_cooldown > 0:
+            return False
         if caster.design_dragon_sweep_cooldown <= 0:
-            direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
+            direction = (
+                pygame.Vector2(caster.recent_move_dir)
+                if caster.recent_move_dir.length_squared() > 0
+                else pygame.Vector2()
+            )
+            if direction.length_squared() == 0:
+                sweep_target = select_nearest_enemy(caster, game_state["characters"])
+                if sweep_target is not None:
+                    direction = sweep_target.pos - caster.pos
+            if direction.length_squared() == 0:
+                direction = random_unit_vector()
             direction = direction.normalize()
             sweep_start = pygame.Vector2(caster.pos)
             sweep_end = sweep_start + direction * DRAGON_SWEEP_RANGE
@@ -7152,9 +7164,10 @@ def cast_design_skill(caster, game_state, token=None):
                 BeamEvent(sweep_start, sweep_end, DRAGON_THUNDER_COLOR if caster.design_dragon_form == "thunder" else DRAGON_WOOD_COLOR)
             )
             sweep_damage_type = caster.get_design_damage_type("dragon_sweep")
+            sweep_damage = caster.base_attack_damage * DRAGON_SWEEP_ATTACK_RATIO
             for enemy in enemies:
                 if enemy.alive and distance_point_to_segment(enemy.pos, sweep_start, sweep_end) <= DRAGON_SWEEP_PATH_WIDTH * 0.5 + getattr(enemy, "radius", 0):
-                    enemy.take_damage(DRAGON_SWEEP_DAMAGE, source=caster, damage_type=sweep_damage_type, game_state=game_state)
+                    enemy.take_damage(sweep_damage, source=caster, damage_type=sweep_damage_type, game_state=game_state)
             breath_before = caster.get_dragon_breath()
             caster.pos = sweep_end
             caster.update_rect()

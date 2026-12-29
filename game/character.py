@@ -2053,12 +2053,18 @@ class Character:
     def dragon_roar(self, game_state):
         if game_state is None:
             return
-        roar_damage = DRAGON_ROAR_BASE + DRAGON_ROAR_PER_BREATH * DRAGON_BREATH_MAX
+        roar_damage = (
+            DRAGON_ROAR_BASE
+            + DRAGON_ROAR_ATTACK_RATIO * self.base_attack_damage
+        )
         for unit in game_state.get("characters", []):
             if unit.alive and unit is not self and unit.owner_id != self.owner_id:
                 if (unit.pos - self.pos).length() <= DRAGON_ROAR_RADIUS + getattr(unit, "radius", 0):
-                    unit.take_damage(roar_damage * 0.5, source=self, damage_type="design_physical_dragon_roar", game_state=game_state)
-                    unit.take_damage(roar_damage * 0.5, source=self, damage_type="design_spell_dragon_roar", game_state=game_state)
+                    unit.take_damage(
+                        roar_damage, source=self,
+                        damage_type="design_physical_dragon_roar",
+                        game_state=game_state,
+                    )
         self.gain_mp_scaled(DRAGON_CHARGE_ROAR, "dragon_roar")
 
     def dragon_switch(self, game_state, breath_before):
@@ -12081,9 +12087,13 @@ class Character:
                 self.design_dragon_zap_timer += dt
                 while self.design_dragon_zap_timer >= DRAGON_THUNDER_ZAP_INTERVAL:
                     self.design_dragon_zap_timer -= DRAGON_THUNDER_ZAP_INTERVAL
-                    zap_target = select_nearest_enemy(self, game_state["characters"]) if game_state is not None else None
-                    if zap_target is not None and zap_target.alive:
-                        zap_target.take_damage(DRAGON_THUNDER_ZAP_DAMAGE, source=self, damage_type="true_dragon_zap", game_state=game_state)
+                zap_target = select_nearest_enemy(self, game_state["characters"]) if game_state is not None else None
+                if zap_target is not None and zap_target.alive:
+                    zap_target.take_damage(
+                        self.base_attack_damage * DRAGON_THUNDER_ZAP_ATTACK_RATIO,
+                        source=self, damage_type="true_dragon_zap",
+                        game_state=game_state,
+                    )
             else:
                 self.design_dragon_heal_timer += dt
                 while self.design_dragon_heal_timer >= DRAGON_WOOD_HEAL_INTERVAL:
@@ -13647,6 +13657,22 @@ class Character:
             self.draw_bounty_marker(surface, label_font)
         self.draw_giant_laser(surface)
         self.draw_skill_fx(surface)
+        if self.is_dragon():
+            dragon_form_label = "雷形态" if self.design_dragon_form == "thunder" else "木形态"
+            dragon_form_color = (
+                DRAGON_THUNDER_COLOR
+                if self.design_dragon_form == "thunder"
+                else DRAGON_WOOD_COLOR
+            )
+            dragon_form_text = label_font.render(
+                dragon_form_label, True, dragon_form_color
+            )
+            surface.blit(
+                dragon_form_text,
+                dragon_form_text.get_rect(
+                    center=(round(self.pos.x), round(self.pos.y - self.radius - 30))
+                ),
+            )
         # 充能师过载受益者：头顶悬浮金色「充」字铭文（充能师本人已用充能核表示，不重复）
         if self.job_name != CHARGE_MASTER_JOB_NAME and self.design_overload_timer > 0:
             charge_mark = label_font.render("充", True, CHARGE_GOLD)
