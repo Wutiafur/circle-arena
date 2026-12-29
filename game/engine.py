@@ -6303,19 +6303,57 @@ def cast_design_skill(caster, game_state, token=None):
     if token == "trap":
         add_design_effect(game_state, DesignEffect("trap", caster, random_spawn_point(ARENA_RECT, 20.0), radius=18.0, lifetime=12.0, damage=40.0, disarm_duration=3.0, hidden=True))
     elif token == "hero_triple":
+        if float(getattr(caster, "mp", 0.0)) + 1e-6 < HERO_ACTIVE_MP_COST:
+            return False
         choice = random.choice(("hero_slash", "hero_guard", "hero_dash"))
         if choice == "hero_slash":
-            direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
+            direction = (
+                pygame.Vector2(caster.recent_move_dir)
+                if caster.recent_move_dir.length_squared() > 0
+                else pygame.Vector2()
+            )
+            if direction.length_squared() == 0:
+                slash_target = select_nearest_enemy(caster, game_state["characters"])
+                if slash_target is not None:
+                    direction = slash_target.pos - caster.pos
+            if direction.length_squared() == 0:
+                direction = random_unit_vector()
             direction = direction.normalize()
-            end_pos = caster.pos + direction * 120.0
+            end_pos = caster.pos + direction * HERO_SLASH_RANGE
             game_state["beam_events"].append(BeamEvent(caster.pos, end_pos, caster.color))
-            for enemy in enemies:
-                if distance_point_to_segment(enemy.pos, caster.pos, end_pos) <= enemy.radius + 18:
-                    enemy.take_damage(35.0 + caster.max_hp * 0.15, source=caster, damage_type="design_physical_hero_slash", game_state=game_state)
+            slash_damage = (
+                caster.get_current_basic_damage() * HERO_SLASH_ATTACK_RATIO
+            )
+            for enemy in collect_targets_in_cone(
+                caster.pos,
+                direction,
+                HERO_SLASH_RANGE,
+                HERO_SLASH_HALF_ANGLE,
+                caster.owner_id,
+                game_state,
+            ):
+                enemy.take_damage(
+                    slash_damage,
+                    source=caster,
+                    damage_type="design_physical_hero_slash",
+                    game_state=game_state,
+                )
         elif choice == "hero_guard":
-            caster.add_true_shield(80.0)
-            caster.design_damage_reduction = max(caster.design_damage_reduction, 0.30)
-            caster.design_fortress_timer = max(caster.design_fortress_timer, 3.0)
+            guard_shield = caster.max_hp * HERO_GUARD_SHIELD_RATIO
+            caster.add_true_shield(guard_shield)
+            caster.design_hero_guard_shield = (
+                getattr(caster, "design_hero_guard_shield", 0.0) + guard_shield
+            )
+            caster.design_hero_guard_timer = max(
+                getattr(caster, "design_hero_guard_timer", 0.0),
+                HERO_GUARD_DURATION,
+            )
+            caster.design_damage_reduction = max(
+                caster.design_damage_reduction, HERO_GUARD_DAMAGE_REDUCTION
+            )
+            caster.design_fortress_timer = max(
+                caster.design_fortress_timer, HERO_GUARD_DURATION
+            )
         else:
             target = select_nearest_enemy(caster, game_state["characters"])
             if target is not None:
@@ -6323,15 +6361,18 @@ def cast_design_skill(caster, game_state, token=None):
                 if direction.length_squared() == 0:
                     direction = random_unit_vector()
                 direction = direction.normalize()
-                landing = caster.pos + direction * 160.0
+                landing = caster.pos + direction * HERO_DASH_DISTANCE
                 landing.x = clamp(landing.x, ARENA_RECT.left + caster.radius, ARENA_RECT.right - caster.radius)
                 landing.y = clamp(landing.y, ARENA_RECT.top + caster.radius, ARENA_RECT.bottom - caster.radius)
                 game_state["beam_events"].append(BeamEvent(caster.pos, landing, caster.color))
+                dash_damage = (
+                    caster.get_current_basic_damage() * HERO_DASH_ATTACK_RATIO
+                )
                 for enemy in enemies:
                     if distance_point_to_segment(enemy.pos, caster.pos, landing) <= enemy.radius + 14:
-                        enemy.take_damage(28.0, source=caster, damage_type="design_physical_hero_dash", game_state=game_state)
+                        enemy.take_damage(dash_damage, source=caster, damage_type="design_physical_hero_dash", game_state=game_state)
                         if isinstance(enemy, Character):
-                            enemy.apply_slow(0.3, 2.0)
+                            enemy.apply_slow(HERO_DASH_SLOW, HERO_DASH_SLOW_DURATION)
                 caster.pos = landing
                 caster.update_rect()
     elif token == "sunfire_kagura":

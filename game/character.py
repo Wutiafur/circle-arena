@@ -1011,6 +1011,8 @@ class Character:
         self.soul_arbiter_kill_stacks = 0
         # 98 勇者：满级(10级)奖励状态
         self.design_hero_level10 = False
+        self.design_hero_guard_shield = 0.0
+        self.design_hero_guard_timer = 0.0
         if self.job_name == PHOENIX_JOB_NAME:
             self.design_phoenix_feather = PHOENIX_FEATHER_INITIAL
         if self.job_name == XUANWU_JOB_NAME:
@@ -1125,12 +1127,15 @@ class Character:
             self.design_xp -= 100.0
             self.design_level += 1
             growth = self.design_level - 1
+            is_hero_growth = self.job_name == HERO_JOB_NAME
+            attack_growth = HERO_UPGRADE_ATTACK_GROWTH if is_hero_growth else 1.10
             self.max_hp = self._design_upgrade_base_max_hp * (1.15 ** growth)
-            self.base_attack_damage = self._design_upgrade_base_damage * (1.10 ** growth)
+            self.base_attack_damage = self._design_upgrade_base_damage * (attack_growth ** growth)
             self.physical_resistance = self._design_upgrade_base_physical_resistance + 0.03 * growth
             self.spell_resistance = self._design_upgrade_base_spell_resistance + 0.03 * growth
             self.move_speed = self._design_upgrade_base_move_speed + 2.0 * growth
-            self.hp = min(self.max_hp, self.hp + self.max_hp * 0.12)
+            level_heal_ratio = HERO_UPGRADE_HEAL_RATIO if is_hero_growth else 0.12
+            self.hp = min(self.max_hp, self.hp + self.max_hp * level_heal_ratio)
             self.design_level_fx_timer = 0.7
             self.design_level_fx_scale = 1.18
             self.update_rect()
@@ -7757,8 +7762,6 @@ class Character:
             self.design_collect_fervor = min(
                 COLLECTOR_FERVOR_CAP, self.design_collect_fervor + 1
             )
-        if self.is_design_role() and self.design_meta.get("role_num") == 98:
-            self.add_design_xp(damage)
 
     def on_attack_committed(self):
         if not self.alive:
@@ -7920,7 +7923,9 @@ class Character:
                     color=MECHANIST_DRONE_LASER_COLOR,
                 )
         if self.is_design_role() and self.design_meta.get("role_num") == 98 and fallen.owner_id != self.owner_id:
-            self.add_design_xp(100.0)
+            contributors = getattr(fallen, "design_damage_contributors", None) or {}
+            if any(contributor is self for contributor in contributors.values()):
+                self.add_design_xp(100.0)
 
     def get_ranged_attack_targets(self, primary_target, game_state):
         count = max(1, int(self.config.get("attack_targets", 1)))
@@ -11444,6 +11449,18 @@ class Character:
             self.design_fortress_timer = max(0.0, self.design_fortress_timer - dt)
             if self.design_fortress_timer == 0:
                 self.design_damage_reduction = 0.0
+        if self.design_hero_guard_timer > 0:
+            self.design_hero_guard_timer = max(
+                0.0, self.design_hero_guard_timer - dt
+            )
+            if self.design_hero_guard_timer <= 1e-9:
+                self.design_hero_guard_timer = 0.0
+                remaining = min(
+                    self.design_hero_guard_shield,
+                    max(0.0, self.true_shield),
+                )
+                self.true_shield = max(0.0, self.true_shield - remaining)
+                self.design_hero_guard_shield = 0.0
         if self.sunfire_fire_timer > 0:
             self.sunfire_fire_timer = max(0.0, self.sunfire_fire_timer - dt)
         if self.sunfire_invuln_timer > 0:
@@ -12498,12 +12515,19 @@ class Character:
         walk_phase = self.walk_anim_phase if self.walk_anim_amount > 0.18 else None
         figure_variant = self.get_figure_variant()
         hit_flash = self.hit_flash_timer > 0
+        figure_radius = self.radius
+        if (
+            self.is_design_role()
+            and self.design_meta.get("role_num") == 98
+            and self.design_level_fx_timer > 0
+        ):
+            figure_radius *= max(1.0, self.design_level_fx_scale)
         if draw_character_figure(
             surface,
             self.job_name,
             draw_color,
             (round(center.x), round(center.y)),
-            self.radius,
+            figure_radius,
             self.facing_angle,
             attack_progress=attack_progress,
             walk_phase=walk_phase,

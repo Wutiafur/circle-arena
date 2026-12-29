@@ -6810,6 +6810,241 @@ def check_sea_sage_rework():
     print("[seasage] 沧海水翁重做 OK（2000HP/坦克 / 50伤害生鱼 / 6秒拾取5%盾+6秒减伤 / 回浪48+全鱼）")
 
 
+def check_hero_rework():
+    """勇者：经验成长、20%升级回复、满级双连真伤与三式随机。"""
+    from unittest.mock import patch as mock_patch
+    import game.engine as engine_module
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole98_hero"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "勇者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1000.0) < 1e-6, "勇者生命不是 1000"
+    assert abs(data["attack_damage"] - 20.0) < 1e-6, "勇者攻击不是 20"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 80.0) < 1e-6, "勇者MP上限不是80"
+    assert abs(game.HERO_ACTIVE_MP_COST - 80.0) < 1e-6
+    assert abs(game.HERO_UPGRADE_ATTACK_GROWTH - 1.15) < 1e-6
+    assert abs(game.HERO_UPGRADE_HEAL_RATIO - 0.20) < 1e-6
+    assert abs(game.HERO_SLASH_ATTACK_RATIO - 2.0) < 1e-6
+    assert abs(game.HERO_SLASH_RANGE - 120.0) < 1e-6
+    assert abs(game.HERO_GUARD_SHIELD_RATIO - 0.15) < 1e-6
+    assert abs(game.HERO_GUARD_DURATION - 3.0) < 1e-6
+    assert abs(game.HERO_GUARD_DAMAGE_REDUCTION - 0.30) < 1e-6
+    assert abs(game.HERO_DASH_DISTANCE - 160.0) < 1e-6
+    assert abs(game.HERO_DASH_ATTACK_RATIO - 1.25) < 1e-6
+    assert abs(game.HERO_DASH_SLOW - 0.30) < 1e-6
+    assert abs(game.HERO_DASH_SLOW_DURATION - 2.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("初始为1级", "每隔5秒获得25经验",
+                   "击杀一名敌人获得100经验", "每次受到伤害时获得5经验",
+                   "累计100经验升级1次，最多10级",
+                   "回复20%最大生命值生命", "最大生命值+15%",
+                   "普攻伤害+15%", "物理抗性+0.03", "法术抗性+0.03",
+                   "移速+0.02", "一次性获得 1000 最大生命值",
+                   "回复 30% 最大生命值", "普攻可以攻击两次",
+                   "额外造成 50% 普攻伤害的真实伤害",
+                   "主动-三式随机（80mp）",
+                   "（200%攻击力）点物理伤害",
+                   "获得（15%自身最大生命值）护盾",
+                   "持续3秒", "受到的伤害降低30%",
+                   "冲刺160距离", "（125%攻击力）点物理伤害",
+                   "减速30%，持续2秒"):
+        assert phrase in description, "勇者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每5秒+25经验", "击杀+100经验", "每次受伤+5经验",
+                   "普攻伤害+15%", "回复20%最大生命", "10级时+1000最大生命",
+                   "普攻双连且每击额外50%真实伤害", "200% 攻击力物理伤害",
+                   "15% 最大生命值护盾", "伤害降低30%",
+                   "冲刺160距离", "125% 攻击力物理伤害",
+                   "减速30%持续2秒"):
+        assert phrase in rows_text, "勇者技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_pos=(340, 300), target_hp=5000.0, hero_hp=None):
+        state = game.create_game_state(2, False)
+        hero = Character(job, id_base, (300, 300), owner_id=1)
+        hero.spawn_fx_timer = 0.0
+        hero.physical_resistance = 1.0
+        hero.spell_resistance = 1.0
+        if hero_hp is not None:
+            hero.hp = hero_hp
+        target = Character("DesignRole79_outlaw", id_base + 1, target_pos, owner_id=2)
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = 1.0
+        target.max_hp = target_hp
+        target.hp = target_hp
+        state["characters"] = [hero, target]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, hero, target
+
+    # 初始1级与基础属性
+    state0, hero0, target0 = duel(99801, target_hp=5000.0)
+    assert hero0.design_level == 1 and hero0.design_xp == 0.0
+    assert abs(hero0.max_hp - 1000.0) < 1e-6
+    assert abs(hero0.base_attack_damage - 20.0) < 1e-6
+    # 每5秒+25经验
+    hero0.process_effects(5.0, state0)
+    assert abs(hero0.design_xp - 25.0) < 1e-6, "每5秒没有获得25经验"
+    assert hero0.design_level == 1
+    # 每次受到伤害+5经验
+    hero0.take_damage(
+        10.0, source=target0, damage_type="design_physical_probe", game_state=state0,
+    )
+    assert abs(hero0.design_xp - 30.0) < 1e-6, "受到伤害没有获得5经验"
+    # 造成伤害不获得经验
+    target0.take_damage(
+        100.0, source=hero0, damage_type="design_physical_probe", game_state=state0,
+    )
+    assert abs(hero0.design_xp - 30.0) < 1e-6, "造成伤害仍错误获得经验"
+    # 击杀敌人+100经验：30+100=130 → 升到2级，余30经验
+    target0.take_damage(
+        99999.0, source=hero0, damage_type="design_physical_probe", game_state=state0,
+    )
+    assert not target0.alive
+    assert hero0.design_level == 2, "击杀100经验没有升级"
+    assert abs(hero0.design_xp - 30.0) < 1e-6, "击杀经验或升级扣减不正确"
+    assert abs(hero0.max_hp - 1150.0) < 1e-6, "升级最大生命不是+15%"
+    assert abs(hero0.base_attack_damage - 23.0) < 1e-6, "勇者升级普攻不是+15%"
+    assert abs(hero0.physical_resistance - 0.93) < 1e-6
+    assert abs(hero0.spell_resistance - 0.93) < 1e-6
+    assert abs(hero0.move_speed - 102.0) < 1e-6
+    assert hero0.design_level_fx_timer > 0 and hero0.design_level_fx_scale > 1.0
+
+    # 友方击杀且勇者没有伤害贡献：不获得击杀经验
+    state1, hero1, target1 = duel(99811, target_hp=1000.0)
+    ally1 = Character("Knight", 99813, (360, 300), owner_id=1)
+    ally1.spawn_fx_timer = 0.0
+    state1["characters"].append(ally1)
+    target1.take_damage(
+        5000.0, source=ally1, damage_type="basic_melee", game_state=state1,
+    )
+    assert not target1.alive
+    assert hero1.design_level == 1 and abs(hero1.design_xp) < 1e-6, \
+        "无贡献的友方击杀错误给勇者经验"
+
+    # 升级回复20%最大生命（先结算升级最大生命，再回复20%）
+    state2, hero2, target2 = duel(99821, hero_hp=500.0)
+    hero2.add_design_xp(100.0)
+    assert hero2.design_level == 2 and abs(hero2.design_xp) < 1e-6
+    assert abs(hero2.max_hp - 1150.0) < 1e-6
+    assert abs(hero2.hp - 730.0) < 1e-6, "升级没有回复20%最大生命值"
+
+    # 升到10级：+1000最大生命、金色外观、满级状态
+    hero2.add_design_xp(800.0)
+    assert hero2.design_level == 10, "经验累计800没有升到10级"
+    growth = 9
+    expected_max_hp = 1000.0 * (1.15 ** growth) + game.HERO_LEVEL10_MAXHP_BONUS
+    assert abs(hero2.max_hp - expected_max_hp) < 1e-4, "满级最大生命计算不正确"
+    assert abs(hero2.base_attack_damage - 20.0 * (1.15 ** growth)) < 1e-4
+    assert abs(hero2.physical_resistance - (0.9 + 0.03 * growth)) < 1e-6
+    assert abs(hero2.spell_resistance - (0.9 + 0.03 * growth)) < 1e-6
+    assert abs(hero2.move_speed - (100.0 + 2.0 * growth)) < 1e-6
+    assert hero2.design_hero_level10, "10级没有进入满级状态"
+    assert hero2.get_visual_color() == game.HERO_LEVEL10_COLOR, "满级外观不是金色"
+
+    # 满级普攻双连：每次完整普攻 + 额外50%真实伤害
+    target2.pos = pg.Vector2(340, 300)
+    target2.update_rect()
+    target2.hp = target2.max_hp = 5000.0
+    expected_basic = hero2.get_current_basic_damage()
+    hp_before = target2.hp
+    hero2.fire_basic_attack(target2, state2)
+    assert abs((hp_before - target2.hp) - expected_basic * 3.0) < 1e-4, \
+        "满级普攻不是2次完整伤害+每次50%真伤"
+
+    # 主动1 裂空斩：扇形200%攻击力
+    state3, hero3, target3 = duel(99831, target_hp=5000.0)
+    front3 = target3
+    front3.pos = pg.Vector2(400, 300)
+    front3.update_rect()
+    side3 = Character("DesignRole79_outlaw", 99833, (400, 340), owner_id=2)
+    behind3 = Character("DesignRole79_outlaw", 99834, (250, 300), owner_id=2)
+    wide3 = Character("DesignRole79_outlaw", 99835, (300, 450), owner_id=2)
+    for extra in (side3, behind3, wide3):
+        extra.spawn_fx_timer = 0.0
+        extra.physical_resistance = 1.0
+        extra.spell_resistance = 1.0
+        extra.max_hp = 5000.0
+        extra.hp = 5000.0
+    state3["characters"].extend([side3, behind3, wide3])
+    hero3.recent_move_dir = pg.Vector2(1, 0)
+    hero3.mp = hero3.max_mp
+    with mock_patch.object(engine_module.random, "choice", return_value="hero_slash"):
+        hero3.cast_skill(state3)
+    slash_damage = 20.0 * game.HERO_SLASH_ATTACK_RATIO
+    assert abs((5000.0 - front3.hp) - slash_damage) < 1e-6
+    assert abs((5000.0 - side3.hp) - slash_damage) < 1e-6, "扇形内敌人没有被裂空斩命中"
+    assert abs(behind3.hp - 5000.0) < 1e-6, "背后敌人被裂空斩命中"
+    assert abs(wide3.hp - 5000.0) < 1e-6, "扇形外敌人被裂空斩命中"
+    assert abs(hero3.mp) < 1e-6, "裂空斩没有消耗MP"
+
+    # 主动2 护身架势：15%最大生命护盾、持续3秒、受伤降低30%
+    state4, hero4, target4 = duel(99841)
+    hero4.mp = hero4.max_mp
+    with mock_patch.object(engine_module.random, "choice", return_value="hero_guard"):
+        hero4.cast_skill(state4)
+    assert abs(hero4.true_shield - 150.0) < 1e-6, "护身架势护盾不是15%最大生命=150"
+    assert abs(hero4.design_damage_reduction - 0.30) < 1e-6
+    assert abs(hero4.design_hero_guard_timer - 3.0) < 1e-6
+    assert abs(hero4.design_fortress_timer - 3.0) < 1e-6
+    hero4.true_shield = 0.0
+    hero4.hp = 500.0
+    hero4.take_damage(
+        100.0, source=target4, damage_type="design_physical_probe", game_state=state4,
+    )
+    assert abs(hero4.hp - 430.0) < 1e-6, "护身架势没有降低30%伤害"
+    hero4.process_effects(3.1, state4)
+    assert abs(hero4.design_hero_guard_timer) < 1e-6
+    assert abs(hero4.design_damage_reduction) < 1e-6
+    assert abs(hero4.true_shield) < 1e-6, "护身架势护盾3秒后没有消失"
+
+    # 主动3 疾步突进：冲刺160、路径125%攻击力、减速30%2秒
+    state5, hero5, target5 = duel(99851, target_pos=(430, 300), target_hp=5000.0)
+    target5.pos = pg.Vector2(430, 300)
+    target5.update_rect()
+    behind5 = Character("DesignRole79_outlaw", 99853, (450, 300), owner_id=2)
+    far5 = Character("DesignRole79_outlaw", 99854, (100, 300), owner_id=2)
+    for extra in (behind5, far5):
+        extra.spawn_fx_timer = 0.0
+        extra.physical_resistance = 1.0
+        extra.spell_resistance = 1.0
+        extra.max_hp = 5000.0
+        extra.hp = 5000.0
+    state5["characters"].extend([behind5, far5])
+    hero5.mp = hero5.max_mp
+    with mock_patch.object(engine_module.random, "choice", return_value="hero_dash"):
+        hero5.cast_skill(state5)
+    dash_damage = 20.0 * game.HERO_DASH_ATTACK_RATIO
+    assert abs((5000.0 - target5.hp) - dash_damage) < 1e-6, \
+        "疾步突进没有造成125%攻击力=25伤害"
+    assert abs((5000.0 - behind5.hp) - dash_damage) < 1e-6, \
+        "疾步突进没有命中目标后方路径敌人"
+    assert abs(far5.hp - 5000.0) < 1e-6, "路径外敌人被疾步突进命中"
+    assert abs(target5.slow_factor - 0.30) < 1e-6 and abs(target5.slow_timer - 2.0) < 1e-6
+    assert abs(behind5.slow_factor - 0.30) < 1e-6
+    assert abs(hero5.pos.x - 460.0) < 1e-6, "疾步突进没有冲刺160距离"
+    assert abs(hero5.mp) < 1e-6
+
+    # 主动不足80MP不释放
+    state6, hero6, target6 = duel(99861)
+    hero6.mp = 79.0
+    with mock_patch.object(engine_module.random, "choice", return_value="hero_guard"):
+        hero6.cast_skill(state6)
+    assert abs(hero6.true_shield) < 1e-6, "MP不足80仍释放三式随机"
+    assert abs(hero6.mp - 79.0) < 1e-6
+    print("[hero] 勇者重做 OK（1000HP/20攻 / 5秒25经验+击杀100+受伤5 / 每级15%攻生+20%回复 / 10级双连真伤 / 三式随机）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -6905,5 +7140,6 @@ if __name__ == "__main__":
     check_soul_arbiter_rework()
     check_twin_mirror_rework()
     check_sea_sage_rework()
+    check_hero_rework()
     check_boss_portraits()
     print("ALL PASS")

@@ -3526,6 +3526,19 @@ HERO_LEVEL10_MAXHP_BONUS = 1000.0
 HERO_LEVEL10_HEAL_RATIO = 0.30
 HERO_LEVEL10_TRUE_DAMAGE_RATIO = 0.50
 HERO_LEVEL10_COLOR = (255, 208, 96)
+HERO_ACTIVE_MP_COST = 80.0
+HERO_UPGRADE_ATTACK_GROWTH = 1.15
+HERO_UPGRADE_HEAL_RATIO = 0.20
+HERO_SLASH_ATTACK_RATIO = 2.0
+HERO_SLASH_RANGE = 120.0
+HERO_SLASH_HALF_ANGLE = 45.0
+HERO_GUARD_SHIELD_RATIO = 0.15
+HERO_GUARD_DURATION = 3.0
+HERO_GUARD_DAMAGE_REDUCTION = 0.30
+HERO_DASH_DISTANCE = 160.0
+HERO_DASH_ATTACK_RATIO = 1.25
+HERO_DASH_SLOW = 0.30
+HERO_DASH_SLOW_DURATION = 2.0
 SPELL_BASIC_JOBS.update(
     {
         job_name
@@ -4424,7 +4437,12 @@ TOKEN_DAMAGE_ROWS = {
     "susanoo_ominous_raijin": [("雷击伤害", "{SUSANOO_BOLT_DAMAGE:g}"),
                                ("伏击爆炸", "{SUSANOO_PROWL_EXPLODE_DAMAGE:g}")],
     "xuanwu_bulwark": [("减伤加成", "{XUANWU_BULWARK_DAMAGE_REDUCTION:.0%}")],
-    "hero_triple": [("三连击伤害", "35 + 自身最大生命 × 15%（每段）")],
+    "hero_triple": [
+        ("成长之心", "初始1级，每5秒+25经验，击杀+100经验，每次受伤+5经验；每100经验升级（最高10级）；每级最大生命+15%、普攻伤害+15%、双抗+0.03、移速+0.02，并回复20%最大生命；10级时+1000最大生命并回复30%最大生命，普攻双连且每击额外50%真实伤害"),
+        ("裂空斩", "向扇形范围挥出剑光，造成 200% 攻击力物理伤害"),
+        ("护身架势", "获得 15% 最大生命值护盾（持续3秒），期间受到伤害降低30%"),
+        ("疾步突进", "向最近敌人冲刺160距离，对路径及后方敌人造成 125% 攻击力物理伤害，并减速30%持续2秒"),
+    ],
     "blood_ritual": [
         ("吸取比例", "{CULTIST_BLOOD_RITUAL_RADIUS:g} 距离内所有角色 {CULTIST_BLOOD_RITUAL_DRAIN_RATIO:.0%} 最大生命值"),
         ("护盾上限", "自身最大生命值的 {CULTIST_BLOOD_RITUAL_SHIELD_CAP_RATIO:.0%}"),
@@ -7036,6 +7054,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole77_shadow_dancer": SHADOW_ULT_MP_COST,
     # 92 镇灵判官：技能【神巫巡狩】固定 150 MP
     "DesignRole92_soul_arbiter": SOUL_ARBITER_ACTIVE_MP_COST,
+    # 98 勇者：技能【三式随机】固定 80 MP
+    "DesignRole98_hero": HERO_ACTIVE_MP_COST,
 }
 MP_RATE_ROLE_OVERRIDES = {
     "DesignRole54_jester": JOKER_ATTACK_MP_GAIN,
