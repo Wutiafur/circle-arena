@@ -8374,6 +8374,181 @@ def check_abyssal_watcher_rework():
     print("[abysswatcher] 深渊观测者重做 OK（180范围凝视 / 每层攻-2% / 移动+3%攻×层 / 击杀回8% / 140MP 200范围110真伤击杀返还42）")
 
 
+def check_riftbreaker_rework():
+    """裂空者：线状空间裂隙、相位闪现加速与裂空斩公式。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole108_riftbreaker"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "裂空者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 950.0) < 1e-6
+    assert abs(data["attack_damage"] - 16.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.1) < 1e-6
+    assert abs(data["move_speed"] - 110.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(game.RIFT_SLOW - 0.10) < 1e-6
+    assert abs(game.RIFT_WIDTH - 22.0) < 1e-6
+    assert abs(game.RIFT_FIELD_DURATION - 10.0) < 1e-6
+    assert abs(game.RIFT_DETONATION_RADIUS - 20.0) < 1e-6
+    assert abs(game.RIFT_DETONATION_ATTACK_RATIO - 1.5) < 1e-6
+    assert abs(game.RIFT_DETONATION_DAMAGE - 24.0) < 1e-6
+    assert abs(game.RIFT_PHASE_INTERVAL - 6.0) < 1e-6
+    assert abs(game.RIFT_PHASE_DISTANCE - 60.0) < 1e-6
+    assert abs(game.RIFT_PHASE_HASTE - 0.25) < 1e-6
+    assert abs(game.RIFT_PHASE_HASTE_DURATION - 1.0) < 1e-6
+    assert abs(game.RIFT_DASH_DISTANCE - 140.0) < 1e-6
+    assert abs(game.RIFT_DASH_ATTACK_RATIO - 3.5) < 1e-6
+    assert abs(game.RIFT_DASH_DAMAGE - 56.0) < 1e-6
+    assert abs(game.RIFT_DASH_KNOCKBACK - 40.0) < 1e-6
+    assert abs(game.RIFT_LINE_DURATION - 1.5) < 1e-6
+    assert abs(game.RIFT_LINE_DPS - 26.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("裂空的普攻会在自身和命中点之间留下宽22的裂隙",
+                   "裂隙存在10s", "期间敌方经过时移速 -10%",
+                   "10s后会引爆", "半径 20 内敌人",
+                   "（1.5*攻击力）法术伤害",
+                   "每 6 秒自动向随机方向闪现 60 距离",
+                   "闪现后 1 秒内移速 +25%",
+                   "向目标方向闪现 140 距离",
+                   "（3.5*攻击力）法术伤害",
+                   "向两侧击退 40 距离",
+                   "1.5 秒空间裂痕", "每秒受 26 法术伤害"):
+        assert phrase in description, "裂空者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("普攻在自身与命中点之间留下宽22裂隙，持续10秒",
+                   "经过的敌人移速-10%", "10秒后引爆",
+                   "半径20内敌人受（1.5×攻击力=24）法术伤害",
+                   "每6秒随机方向闪现60距离，之后1秒移速+25%",
+                   "向目标方向闪现140距离",
+                   "路径敌人受（3.5×攻击力=56）法术伤害并被两侧击退40",
+                   "落点留下1.5秒空间裂痕",
+                   "裂痕上敌人每秒26法术伤害"):
+        assert phrase in rows_text, "裂空者技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, positions=((500, 300),), target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index, pos in enumerate(positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    def advance_projectiles(state, seconds=1.6, dt=0.02):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                if projectile.alive:
+                    projectile.update(dt, state)
+            state["projectiles"] = [
+                p for p in state["projectiles"] if p.alive
+            ]
+
+    # 普攻在自身与命中点之间生成宽22裂隙，持续10秒；线内减速10%
+    state0, caster0, targets0 = duel(108001)
+    target0 = targets0[0]
+    caster0.fire_basic_attack(target0, state0)
+    advance_projectiles(state0)
+    assert abs((5000.0 - target0.hp) - 16.0) < 1e-6
+    rifts = [
+        effect for effect in state0["design_effects"]
+        if effect.effect_type == "rift_field"
+    ]
+    assert len(rifts) == 1, "普攻命中没有留下空间裂隙"
+    rift = rifts[0]
+    assert abs(rift.lifetime - 10.0) < 1e-6, "裂隙持续时间不是10秒"
+    assert abs(rift.radius - 11.0) < 1e-6, "裂隙宽度不是22（半宽11）"
+    assert abs((rift.data["end_pos"] - pg.Vector2(500, 300)).length()) < 1e-6
+    mid0 = Character("DesignRole79_outlaw", 108011, (400, 320), owner_id=2)
+    off0 = Character("DesignRole79_outlaw", 108012, (400, 350), owner_id=2)
+    for extra in (mid0, off0):
+        extra.spawn_fx_timer = 0.0
+        extra.physical_resistance = 1.0
+        extra.spell_resistance = 1.0
+        extra.max_hp = 5000.0
+        extra.hp = 5000.0
+        state0["characters"].append(extra)
+    rift.update(0.1, state0)
+    assert abs(mid0.slow_factor - 0.10) < 1e-6, \
+        "裂隙上的敌人没有受到10%减速"
+    assert abs(off0.slow_factor) < 1e-6, "裂隙宽度之外的敌人被减速"
+    target_before = target0.hp
+    rift.update(9.8, state0)
+    assert abs(target0.hp - target_before) < 1e-6, \
+        "裂隙未到10秒就提前引爆"
+    rift.update(0.2, state0)
+    assert abs((target_before - target0.hp) - 24.0) < 1e-6, \
+        "裂隙引爆伤害不是1.5×16=24"
+    assert not rift.alive
+
+    # 相位闪现：每6秒随机闪现60距离，之后1秒移速+25%
+    state1, caster1, _ = duel(108021, positions=())
+    origin1 = pg.Vector2(caster1.pos)
+    caster1.process_effects(5.9, state1)
+    assert (caster1.pos - origin1).length() < 1e-6, "相位闪现提前触发"
+    caster1.process_effects(0.2, state1)
+    assert abs((caster1.pos - origin1).length() - 60.0) < 1e-6, \
+        "相位闪现距离不是60"
+    assert abs(caster1.design_rift_phase_haste_timer - 1.0) < 1e-6, \
+        "相位闪现后没有1秒加速"
+    assert abs(caster1.get_speed_modifier() - 1.25) < 1e-6, \
+        "相位闪现后移速没有+25%"
+    caster1.process_effects(0.6, state1)
+    assert abs(caster1.design_rift_phase_haste_timer - 0.4) < 1e-6
+    assert abs(caster1.get_speed_modifier() - 1.25) < 1e-6
+    caster1.process_effects(0.5, state1)
+    assert abs(caster1.design_rift_phase_haste_timer) < 1e-6
+    assert abs(caster1.get_speed_modifier() - 1.0) < 1e-6, \
+        "相位闪现加速超过1秒"
+
+    # 裂空斩：闪现140，路径敌人受56法伤并被侧向击退40；落点裂痕1.5秒每秒26
+    state2, caster2, targets2 = duel(
+        108031, positions=((400, 300), (400, 360), (500, 300)),
+    )
+    on_path, off_path, later_line = targets2
+    caster2.recent_move_dir = pg.Vector2(1, 0)
+    caster2.mp = caster2.max_mp
+    caster2.cast_skill(state2)
+    assert abs(caster2.pos.x - 440.0) < 1e-6, "裂空斩没有闪现140距离"
+    assert abs((5000.0 - on_path.hp) - 56.0) < 1e-6, \
+        "裂空斩路径伤害不是3.5×16=56"
+    assert off_path.hp == 5000.0, "路径外敌人被裂空斩命中"
+    assert abs(on_path.pos.y - 340.0) < 1e-6, \
+        "路径敌人没有被侧向击退40"
+    assert abs(on_path.pos.x - 400.0) < 1e-6
+    lines = [
+        effect for effect in state2["design_effects"]
+        if effect.effect_type == "rift_line"
+    ]
+    assert len(lines) == 1, "裂空斩落地没有留下裂痕"
+    line = lines[0]
+    assert abs(line.lifetime - 1.5) < 1e-6
+    assert abs(line.data.get("dps", 0.0) - 26.0) < 1e-6
+    later_line.pos = pg.Vector2(370, 300)
+    later_line.update_rect()
+    line.update(1.0, state2)
+    assert abs((5000.0 - later_line.hp) - 26.0) < 1e-6, \
+        "裂痕上敌人每秒没有受到26法术伤害"
+    assert off_path.hp == 5000.0
+    print("[riftbreaker] 裂空者重做 OK（宽22裂隙10秒+10%减速+24引爆 / 相位6秒60距离+1秒25%加速 / 裂空斩56+击退40+1.5秒26/秒）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -8477,5 +8652,6 @@ if __name__ == "__main__":
     check_ghost_priest_rework()
     check_flame_dancer_rework()
     check_abyssal_watcher_rework()
+    check_riftbreaker_rework()
     check_boss_portraits()
     print("ALL PASS")

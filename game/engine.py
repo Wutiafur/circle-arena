@@ -2333,16 +2333,22 @@ class DesignEffect:
                 ),
             )
         elif self.effect_type == "rift_field":
+            rift_start = self.data.get("start_pos", self.pos)
+            rift_end = self.data.get("end_pos", self.pos)
             self.affect_targets(
                 game_state,
-                lambda target: (target.pos - self.pos).length() <= self.radius + getattr(target, "radius", 0),
+                lambda target: distance_point_to_segment(
+                    target.pos, rift_start, rift_end
+                ) <= self.radius + getattr(target, "radius", 0),
                 lambda target: target.apply_slow(RIFT_SLOW, 0.25) if hasattr(target, "apply_slow") else None,
             )
             if self.lifetime <= 0:
                 apply_aoe_damage(
-                    self.pos,
+                    rift_end,
                     RIFT_DETONATION_RADIUS,
-                    RIFT_DETONATION_DAMAGE,
+                    self.data.get(
+                        "detonation_damage", RIFT_DETONATION_DAMAGE
+                    ),
                     self.owner_id,
                     game_state,
                     source=self.owner,
@@ -3408,9 +3414,23 @@ class DesignEffect:
         elif self.effect_type == "rift_field":
             pulse = 0.5 + 0.5 * math.sin(self.timer * 6.0)
             alpha = int(70 + 60 * pulse)
-            center = (round(self.pos.x), round(self.pos.y))
-            pygame.draw.circle(overlay, (*RIFT_BLUE, alpha), center, round(self.radius))
-            pygame.draw.circle(overlay, (*RIFT_BLUE, min(255, alpha + 30)), center, max(4, round(self.radius * 0.8)), 2)
+            rift_start = self.data.get("start_pos", self.pos)
+            rift_end = self.data.get("end_pos", self.pos)
+            start_center = (round(rift_start.x), round(rift_start.y))
+            end_center = (round(rift_end.x), round(rift_end.y))
+            width = max(3, round(self.radius * 2))
+            pygame.draw.line(
+                overlay, (*RIFT_BLUE, alpha),
+                start_center, end_center, width,
+            )
+            pygame.draw.line(
+                overlay, (*RIFT_BLUE, min(255, alpha + 40)),
+                start_center, end_center, max(2, width // 3),
+            )
+            pygame.draw.circle(
+                overlay, (*RIFT_BLUE, min(255, alpha + 30)),
+                end_center, max(4, round(self.radius * 0.8)), 2,
+            )
         elif self.effect_type == "soul_slash":
             pulse = 0.5 + 0.5 * math.sin(self.timer * 24.0)
             center = (round(self.pos.x), round(self.pos.y))
@@ -4976,9 +4996,23 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
         target.design_bonus_speed = max(-0.3, target.design_bonus_speed - STOLEN_STEAL_RATIO)
         attacker.design_bonus_speed = min(0.2, attacker.design_bonus_speed + STOLEN_STEAL_RATIO)
     if role_num == 108:
+        rift_start = pygame.Vector2(attacker.pos)
+        rift_end = pygame.Vector2(target.pos)
         add_design_effect(
             game_state,
-            DesignEffect("rift_field", attacker, pygame.Vector2(target.pos), radius=12.0, lifetime=RIFT_FIELD_DURATION),
+            DesignEffect(
+                "rift_field",
+                attacker,
+                (rift_start + rift_end) * 0.5,
+                radius=RIFT_WIDTH * 0.5,
+                lifetime=RIFT_FIELD_DURATION,
+                start_pos=rift_start,
+                end_pos=rift_end,
+                detonation_damage=(
+                    attacker.base_attack_damage
+                    * RIFT_DETONATION_ATTACK_RATIO
+                ),
+            ),
         )
     if role_num == 78 and random.random() < 0.2:
         call_target_method(target, "apply_hell_burn", 1, HELLBRINGER_BURN_DURATION, attacker)
@@ -7283,16 +7317,35 @@ def cast_design_skill(caster, game_state, token=None):
             target.design_stolen_marks = 0
         spawn_attack_impact(game_state, caster.pos, (176, 108, 236), radius=22, thickness=3, burst_count=12)
     elif token == "rift_slash":
-        direction = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else pygame.Vector2(1, 0)
+        direction = (
+            pygame.Vector2(caster.recent_move_dir)
+            if caster.recent_move_dir.length_squared() > 0
+            else pygame.Vector2()
+        )
+        if direction.length_squared() == 0:
+            living = [enemy for enemy in enemies if enemy.alive]
+            if living:
+                nearest = min(
+                    living,
+                    key=lambda enemy: (
+                        enemy.pos - caster.pos
+                    ).length_squared(),
+                )
+                direction = nearest.pos - caster.pos
+            else:
+                direction = pygame.Vector2(1, 0)
         direction = direction.normalize()
         start_pos = pygame.Vector2(caster.pos)
         end_pos = caster.pos + direction * RIFT_DASH_DISTANCE
         end_pos.x = clamp(end_pos.x, ARENA_RECT.left + caster.radius, ARENA_RECT.right - caster.radius)
         end_pos.y = clamp(end_pos.y, ARENA_RECT.top + caster.radius, ARENA_RECT.bottom - caster.radius)
         game_state["beam_events"].append(BeamEvent(start_pos, end_pos, RIFT_BLUE))
+        rift_dash_damage = (
+            caster.base_attack_damage * RIFT_DASH_ATTACK_RATIO
+        )
         for enemy in enemies:
             if enemy.alive and distance_point_to_segment(enemy.pos, start_pos, end_pos) <= getattr(enemy, "radius", 0) + 16:
-                enemy.take_damage(RIFT_DASH_DAMAGE, source=caster, damage_type="design_spell_rift_dash", game_state=game_state)
+                enemy.take_damage(rift_dash_damage, source=caster, damage_type="design_spell_rift_dash", game_state=game_state)
                 perp = pygame.Vector2(-direction.y, direction.x)
                 side = 1.0 if (enemy.pos - start_pos).dot(perp) >= 0 else -1.0
                 if isinstance(enemy, Character):
@@ -7301,7 +7354,7 @@ def cast_design_skill(caster, game_state, token=None):
         caster.update_rect()
         add_design_effect(
             game_state,
-            DesignEffect("rift_line", caster, (start_pos + end_pos) * 0.5, radius=10.0, lifetime=RIFT_LINE_DURATION, dps=RIFT_LINE_DPS, direction=direction, length=RIFT_DASH_DISTANCE),
+            DesignEffect("rift_line", caster, (start_pos + end_pos) * 0.5, radius=10.0, lifetime=RIFT_LINE_DURATION, dps=RIFT_LINE_DPS, direction=direction, length=(end_pos - start_pos).length()),
         )
         spawn_attack_impact(game_state, end_pos, RIFT_BLUE, radius=18, thickness=4, burst_count=12)
     elif token == "soul_nine_slash":

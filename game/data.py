@@ -1087,13 +1087,17 @@ MIND_STEAL_AOE_RADIUS = 35.0
 RIFTBREAKER_JOB = "DesignRole108_riftbreaker"
 RIFT_SLOW = 0.1
 RIFT_DETONATION_RADIUS = 20.0
-RIFT_DETONATION_DAMAGE = 22.0
-RIFT_FIELD_DURATION = 3.0
+RIFT_DETONATION_DAMAGE = 24.0
+RIFT_DETONATION_ATTACK_RATIO = 1.5
+RIFT_FIELD_DURATION = 10.0
+RIFT_WIDTH = 22.0
 RIFT_PHASE_INTERVAL = 6.0
 RIFT_PHASE_DISTANCE = 60.0
 RIFT_PHASE_HASTE = 0.25
+RIFT_PHASE_HASTE_DURATION = 1.0
 RIFT_DASH_DISTANCE = 140.0
-RIFT_DASH_DAMAGE = 88.0
+RIFT_DASH_DAMAGE = 56.0
+RIFT_DASH_ATTACK_RATIO = 3.5
 RIFT_DASH_KNOCKBACK = 40.0
 RIFT_LINE_DPS = 26.0
 RIFT_LINE_DURATION = 1.5
@@ -4460,7 +4464,11 @@ TOKEN_DAMAGE_ROWS = {
         ("焰舞", "释放技能后3秒内移速+20%"),
         ("炎舞·轮火", "半径48火环：初始（2.5×攻击力=90）法术伤害并击退30；残留2.5秒，环内每秒（0.5×攻击力=18）法术伤害"),
     ],
-    "rift_slash": [("裂隙伤害", "{RIFT_DASH_DAMAGE:g}（法术）")],
+    "rift_slash": [
+        ("空间裂隙", "普攻在自身与命中点之间留下宽22裂隙，持续10秒；经过的敌人移速-10%；10秒后引爆，半径20内敌人受（1.5×攻击力=24）法术伤害"),
+        ("相位闪现", "每6秒随机方向闪现60距离，之后1秒移速+25%"),
+        ("裂空斩", "向目标方向闪现140距离，路径敌人受（3.5×攻击力=56）法术伤害并被两侧击退40；落点留下1.5秒空间裂痕，裂痕上敌人每秒26法术伤害"),
+    ],
     "dragon_sweep": [("横扫伤害", "{DRAGON_SWEEP_DAMAGE:g}")],
     "susanoo_ominous_raijin": [
         ("神威", "普攻命中叠1层（上限5层）；每层使目标受到的所有伤害+10%，5层+50%"),

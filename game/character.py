@@ -951,6 +951,7 @@ class Character:
         self.design_stolen_marks = 0
         # 108 裂空者
         self.design_rift_phase_timer = 0.0
+        self.design_rift_phase_haste_timer = 0.0
         # 109 魂缚剑匣
         self.design_immobile = False
         self.design_soul_blade = None
@@ -9873,6 +9874,11 @@ class Character:
             modifier *= 1.0 + self.bomber_fuse_stacks * 0.03
         if self.is_vampire():
             modifier *= 1.0 + self.get_vampire_blood_stacks() * 0.03
+        if (
+            self.is_riftbreaker()
+            and self.design_rift_phase_haste_timer > 0
+        ):
+            modifier *= 1.0 + RIFT_PHASE_HASTE
         if self.slow_timer > 0 and not self.is_sentinel():
             modifier *= max(0.15, 1.0 - self.slow_factor)
         if self.hex_curse_timer > 0 and not self.is_sentinel():
@@ -12142,6 +12148,10 @@ class Character:
                         if apply_gaze is not None:
                             apply_gaze(1)
         if self.is_riftbreaker() and game_state is not None:
+            if self.design_rift_phase_haste_timer > 0:
+                self.design_rift_phase_haste_timer = max(
+                    0.0, self.design_rift_phase_haste_timer - dt
+                )
             self.design_rift_phase_timer += dt
             while self.design_rift_phase_timer >= RIFT_PHASE_INTERVAL:
                 self.design_rift_phase_timer -= RIFT_PHASE_INTERVAL
@@ -12151,6 +12161,9 @@ class Character:
                 phase_target.y = clamp(phase_target.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
                 self.pos = phase_target
                 self.update_rect()
+                self.design_rift_phase_haste_timer = (
+                    RIFT_PHASE_HASTE_DURATION
+                )
                 if game_state is not None:
                     spawn_attack_impact(game_state, self.pos, RIFT_BLUE, radius=16, thickness=3, burst_count=10)
         if self.duel_haste_timer > 0:
