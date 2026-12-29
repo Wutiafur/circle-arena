@@ -1215,11 +1215,12 @@ BANISH_COLOR = (150, 100, 220)
 # 116 雀影
 SPARROW_JOB_NAME = "DesignRole116_sparrowhost"
 SPARROW_BLOOD_RATIO = 0.20
-SPARROW_BLOOD_ABSORB_RATIO = 6.5
+SPARROW_BLOOD_ABSORB_RATIO = 8.0
 SPARROW_SPELL_REDUCTION = 0.50
 SPARROW_FURY_DURATION = 4.0
 SPARROW_FURY_DAMAGE_BONUS = 0.25
 SPARROW_SWAP_DAMAGE = 55.0
+SPARROW_SWAP_MP_COST = 300.0
 SPARROW_REATTACH_DELAY = 1.0
 SPARROW_COLOR = (236, 144, 96)
 SPARROW_BLOOD_COLOR = (150, 70, 200)
@@ -4556,6 +4557,10 @@ TOKEN_DAMAGE_ROWS = {
         ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
         ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
     ],
+    "sparrow_swap": [
+        ("寄巢", "开局附着最近同队角色（无腐血）；附着时不可选中、不普攻、不占位；附着瞬间扣宿主20%最大生命（最低留1血）转紫色腐血；每点腐血吸收8点伤害；腐血期间宿主法术受伤-50%；腐血不可被治疗或恢复；宿主阵亡后腐血消散、雀影现身并延迟重附其他队友"),
+        ("惊雀换巢", "消耗300MP，脱离宿主现身，对周围敌人造成55法术伤害并击退；原宿主保留腐血并获得4秒伤害+25%；随后自动附着最近的其他无腐血队友"),
+    ],
     "void_banish": [
         ("逐出咒", "虚空惩戒每次命中同一敌人+1层放逐印记；累计4层时目标被放逐、印记清空，可再次累计"),
         ("虚空惩戒", "对最近敌人造成（3×攻击力=36）法术伤害并叠加1层放逐印记"),
@@ -7118,6 +7123,7 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole84_hive_mind": 200.0,
     "DesignRole106_abyssal_watcher": 140.0,
     "DesignRole112_bannerbearer": 110.0,
+    "DesignRole116_sparrowhost": 300.0,
     # 150 电弧织者：以偷蓝为核心，自身池子不宜过大，否则会被同类克制得过弱
     "DesignRole150_arcweaver": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽

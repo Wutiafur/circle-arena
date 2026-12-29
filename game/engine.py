@@ -6810,6 +6810,8 @@ def cast_design_skill(caster, game_state, token=None):
         caster.gain_mp(RAIKIRI_SKILL_HIT_MP, "raikiri_hit")
         return True
     elif role_num == 116 or token == "sparrow_swap":
+        if caster.mp + 1e-6 < SPARROW_SWAP_MP_COST:
+            return False
         current_host = caster.get_sparrow_host(game_state)
         for victim in enemies:
             if victim.alive and (victim.pos - caster.pos).length() <= 90.0 + getattr(victim, "radius", 0):

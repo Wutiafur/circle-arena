@@ -9527,6 +9527,195 @@ def check_void_banisher_rework():
     print("[voidbanisher] 虚空放逐者重做 OK（3×攻击36 / 4层放逐 / 禁选禁技禁蓝 / 每5秒10%真伤 / 每3秒2~6累计20解除）")
 
 
+def check_sparrowhost_rework():
+    """雀影：腐血8倍吸收、禁疗/法伤-50%、宿主死亡重附与300MP惊雀换巢。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole116_sparrowhost"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "雀影"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近法"
+    assert abs(data["max_hp"] - 950.0) < 1e-6
+    assert abs(data["attack_damage"] - 10.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.85) < 1e-6
+    assert abs(data["move_speed"] - 130.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 300.0) < 1e-6, "雀影MP上限不是300"
+    assert abs(game.SPARROW_BLOOD_RATIO - 0.20) < 1e-6
+    assert abs(game.SPARROW_BLOOD_ABSORB_RATIO - 8.0) < 1e-6
+    assert abs(game.SPARROW_SPELL_REDUCTION - 0.50) < 1e-6
+    assert abs(game.SPARROW_FURY_DURATION - 4.0) < 1e-6
+    assert abs(game.SPARROW_FURY_DAMAGE_BONUS - 0.25) < 1e-6
+    assert abs(game.SPARROW_SWAP_MP_COST - 300.0) < 1e-6
+    assert abs(game.SPARROW_SWAP_DAMAGE - 55.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("附着期间雀影不可选中、不普攻、不占用站位",
+                   "宿主被扣除最大生命值 20%",
+                   "最多扣至剩 1 点血",
+                   "转化为紫色【腐血】",
+                   "每 1 点腐血吸收 8 点伤害",
+                   "腐血存在期间宿主受到的法术伤害 -50%",
+                   "腐血无法被任何治疗或恢复",
+                   "宿主阵亡时腐血消散、雀影现身并短暂延迟后重新附着其他同队成员",
+                   "附身时可以使用普攻",
+                   "主动-惊雀换巢300mp",
+                   "对周围敌人造成 55 法术伤害并击退",
+                   "原宿主保留腐血并获得 4 秒伤害 +25%",
+                   "随后自动附着最近的其他同队角色（目标须无腐血）"):
+        assert phrase in description, "雀影技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("附着时不可选中、不普攻、不占位",
+                   "扣宿主20%最大生命（最低留1血）",
+                   "每点腐血吸收8点伤害",
+                   "腐血期间宿主法术受伤-50%",
+                   "腐血不可被治疗或恢复",
+                   "宿主阵亡后腐血消散、雀影现身并延迟重附其他队友",
+                   "消耗300MP", "对周围敌人造成55法术伤害并击退",
+                   "原宿主保留腐血并获得4秒伤害+25%",
+                   "自动附着最近的其他无腐血队友"):
+        assert phrase in rows_text, "雀影技能伤害展示缺少: %s" % phrase
+
+    def make_state(id_base, enemy_pos=(550, 300)):
+        state = game.create_game_state(2, False)
+        sparrow = Character(job, id_base, (300, 300), owner_id=1)
+        host_a = Character("DesignRole79_outlaw", id_base + 1, (320, 300), owner_id=1)
+        host_b = Character("DesignRole79_outlaw", id_base + 2, (400, 300), owner_id=1)
+        enemy = Character("DesignRole79_outlaw", id_base + 3, enemy_pos, owner_id=2)
+        for character in (sparrow, host_a, host_b, enemy):
+            character.spawn_fx_timer = 0.0
+            character.physical_resistance = 1.0
+            character.spell_resistance = 1.0
+            character.max_hp = 1000.0
+            character.hp = 1000.0
+        enemy.max_hp = 5000.0
+        enemy.hp = 5000.0
+        state["characters"] = [sparrow, host_a, host_b, enemy]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, sparrow, host_a, host_b, enemy
+
+    def advance_projectiles(state, seconds=1.6, dt=0.02):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                if projectile.alive:
+                    projectile.update(dt, state)
+            state["projectiles"] = [
+                p for p in state["projectiles"] if p.alive
+            ]
+
+    # 开局附着最近队友：扣20%最大生命转腐血；雀影不可选中，附身时宿主可普攻
+    state0, sparrow0, host_a0, host_b0, enemy0 = make_state(116001)
+    sparrow0.process_effects(0.1, state0)
+    assert sparrow0.design_sparrow_host_id == host_a0.id, \
+        "开局没有附着最近同队角色"
+    assert abs(host_a0.hp - 800.0) < 1e-6, \
+        "附着瞬间没有扣除宿主20%最大生命"
+    assert abs(host_a0.design_corrupted_blood - 200.0) < 1e-6
+    assert host_b0.design_corrupted_blood == 0.0
+    assert sparrow0 not in game.get_targetables(state0), \
+        "附着期间雀影仍可被选中"
+    host_a0.attack_cooldown = 0.0
+    enemy0_before = enemy0.hp
+    host_a0.fire_basic_attack(enemy0, state0)
+    advance_projectiles(state0)
+    assert enemy0.hp < enemy0_before, "附身时宿主无法使用普攻"
+    # 附身期间雀影仍按时间充能（并可在满300MP时自动施法）
+    sparrow0.mp = 0.0
+    sparrow0.update(0.5, state0)
+    assert sparrow0.mp > 0.0, "附身期间雀影无法充能"
+
+    # 腐血：优先扣血，血归零后每1点腐血吸收8伤害；腐血期间法伤-50%；禁疗
+    host_a0.hp = 800.0
+    host_a0.design_corrupted_blood = 200.0
+    host_a0.take_damage(
+        100.0, source=enemy0, damage_type="design_spell_probe",
+        game_state=state0,
+    )
+    assert abs(host_a0.hp - 750.0) < 1e-6, \
+        "腐血期间宿主法伤减免未生效（100→50）"
+    host_a0.hp = 100.0
+    host_a0.design_corrupted_blood = 200.0
+    host_a0.take_damage(
+        160.0, source=enemy0, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert abs(host_a0.hp) < 1e-6 and host_a0.alive, \
+        "腐血优先扣血/血量归零后仍存活逻辑不正确"
+    assert abs(host_a0.design_corrupted_blood - 192.5) < 1e-6, \
+        "60点溢出伤害没有按8伤害/点消耗7.5腐血"
+    assert host_a0.heal(100.0) == 0.0, "腐血存在时宿主仍能被治疗"
+    assert abs(host_a0.hp) < 1e-6 and abs(host_a0.design_corrupted_blood - 192.5) < 1e-6
+
+    # 宿主阵亡：腐血消散、雀影现身并在延迟后重新附着其他队友
+    host_a0.take_damage(
+        2000.0, source=enemy0, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert not host_a0.alive, "腐血耗尽后宿主没有阵亡"
+    assert not host_a0.design_corrupted_blood
+    assert sparrow0.design_sparrow_host_id is None, \
+        "宿主阵亡后雀影没有脱离"
+    assert abs(sparrow0.design_sparrow_reattach_timer - 1.0) < 1e-6, \
+        "宿主阵亡后没有短暂重附延迟"
+    assert sparrow0 in game.get_targetables(state0), \
+        "宿主阵亡后雀影没有现身"
+    sparrow0.process_effects(0.5, state0)
+    assert sparrow0.design_sparrow_host_id is None, \
+        "重附延迟未到就提前附着"
+    sparrow0.process_effects(0.6, state0)
+    assert sparrow0.design_sparrow_host_id == host_b0.id, \
+        "延迟后没有重新附着其他同队成员"
+    assert abs(host_b0.hp - 800.0) < 1e-6 and abs(host_b0.design_corrupted_blood - 200.0) < 1e-6
+    assert sparrow0 not in game.get_targetables(state0)
+
+    # 主动惊雀换巢：300MP；周围55法伤并击退；原宿主保留腐血+4秒伤害+25%；转附最近其他无腐血队友
+    state1, sparrow1, host_a1, host_b1, enemy1 = make_state(116011, enemy_pos=(350, 300))
+    sparrow1.process_effects(0.1, state1)
+    assert sparrow1.design_sparrow_host_id == host_a1.id
+    host_a1.hp = 800.0
+    host_a1.design_corrupted_blood = 200.0
+    sparrow1.mp = sparrow1.max_mp
+    sparrow1.cast_skill(state1)
+    assert abs(sparrow1.mp) < 1e-6, "惊雀换巢没有消耗300MP"
+    assert abs((5000.0 - enemy1.hp) - 55.0) < 1e-6, \
+        "惊雀换巢没有造成55法术伤害"
+    assert enemy1.pos.x > 350.0, "惊雀换巢没有击退周围敌人"
+    assert abs(host_a1.design_corrupted_blood - 200.0) < 1e-6, \
+        "惊雀换巢后原宿主腐血被清除"
+    assert abs(host_a1.design_sparrow_fury_timer - 4.0) < 1e-6, \
+        "原宿主没有获得4秒伤害+25%"
+    assert abs(host_a1.hp - 800.0) < 1e-6
+    assert sparrow1.design_sparrow_host_id == host_b1.id, \
+        "惊雀换巢后没有自动附着最近其他队友"
+    assert abs(host_b1.hp - 800.0) < 1e-6 and abs(host_b1.design_corrupted_blood - 200.0) < 1e-6, \
+        "转附新宿主没有扣除20%最大生命形成腐血"
+    assert sparrow1 not in game.get_targetables(state1)
+
+    # 不足300MP不释放
+    state2, sparrow2, host_a2, host_b2, enemy2 = make_state(116021, enemy_pos=(350, 300))
+    sparrow2.process_effects(0.1, state2)
+    sparrow2.mp = 299.0
+    sparrow2.cast_skill(state2)
+    assert enemy2.hp == 5000.0 and not host_a2.design_sparrow_fury_timer, \
+        "不足300MP仍释放惊雀换巢"
+    assert sparrow2.design_sparrow_host_id == host_a2.id
+    # 满300MP时附身状态可自动释放
+    state3, sparrow3, host_a3, host_b3, enemy3 = make_state(116031, enemy_pos=(350, 300))
+    sparrow3.process_effects(0.1, state3)
+    sparrow3.mp = sparrow3.max_mp
+    sparrow3.update(0.01, state3)
+    assert sparrow3.design_sparrow_host_id == host_b3.id, \
+        "附身满300MP时没有自动释放惊雀换巢转附"
+    assert abs(host_a3.design_sparrow_fury_timer - 4.0) < 1e-6
+    assert enemy3.hp < 5000.0
+    print("[sparrowhost] 雀影重做 OK（20%腐血/8倍吸收/法伤-50%/禁疗 / 宿主死亡1秒重附 / 300MP惊雀换巢55伤+原宿主4秒+25%）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -9637,5 +9826,6 @@ if __name__ == "__main__":
     check_bannerbearer_rework()
     check_soul_alchemist_rework()
     check_void_banisher_rework()
+    check_sparrowhost_rework()
     check_boss_portraits()
     print("ALL PASS")

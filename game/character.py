@@ -8129,6 +8129,8 @@ class Character:
             return 0.0
         if self.is_tiger() and getattr(self, "design_tiger_undying_timer", 0.0) > 0:
             return 0.0
+        if self.design_corrupted_blood > 0:
+            return 0.0
 
         # 闯关藏品【献祭面具】：无法被治疗
         if getattr(self, "campaign_no_heal", False):
@@ -8377,7 +8379,7 @@ class Character:
                 self.design_sparrow_reattach_timer = SPARROW_REATTACH_DELAY
             if self.design_sparrow_reattach_timer > 0:
                 self.design_sparrow_reattach_timer = max(0.0, self.design_sparrow_reattach_timer - dt)
-            else:
+            if self.design_sparrow_reattach_timer <= 0:
                 allies = [
                     c for c in game_state.get("characters", [])
                     if c.alive and c.owner_id == self.owner_id and c is not self and getattr(c, "design_corrupted_blood", 0.0) <= 0
@@ -12468,7 +12470,7 @@ class Character:
             self.gain_mp(self.design_drain_stash, "charge_drain_stash")
             self.design_drain_stash = 0.0
         if self.design_sparrow_host_id is not None:
-            self.update_sparrow_host(dt, game_state)
+            self.process_effects(dt, game_state)
             return
 
         self.process_effects(dt, game_state)
