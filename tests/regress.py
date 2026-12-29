@@ -6167,6 +6167,207 @@ def check_collector_rework():
     print("[collector] 收藏家重做 OK（1000HP/输出 / 狂热10层+200%攻速 / 最多10把环绕武器 / 倾囊3×41）")
 
 
+def check_soul_arbiter_rework():
+    """镇灵判官：司命魂链、斩杀、战功成长与神巫巡狩。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole92_soul_arbiter"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "镇灵判官"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 2250.0) < 1e-6, "镇灵判官生命不是 2250"
+    assert abs(data["attack_damage"] - 10.0) < 1e-6, "镇灵判官攻击不是 10"
+    assert abs(data["attack_interval"] - 0.55) < 1e-6, "镇灵判官攻速不是 0.55s/次"
+    assert abs(data["move_speed"] - 110.0) < 1e-6, "镇灵判官移速不是 110"
+    assert abs(config.get("attack_range", 0.0) - 72.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 150.0) < 1e-6, "镇灵判官MP上限不是150"
+    assert abs(game.SOUL_ARBITER_CHAIN_DURATION - 3.0) < 1e-6
+    assert abs(game.SOUL_ARBITER_CHAIN_TICK - 0.5) < 1e-6
+    assert abs(game.SOUL_ARBITER_CHAIN_DAMAGE_RATIO - 0.50) < 1e-6
+    assert abs(game.SOUL_ARBITER_CHAIN_HEAL_RATIO - 1.50) < 1e-6
+    assert abs(game.SOUL_ARBITER_CHAIN_BREAK_RANGE - 150.0) < 1e-6
+    assert abs(game.SOUL_ARBITER_KILL_ATTACK_BONUS - 0.30) < 1e-6
+    assert abs(game.SOUL_ARBITER_KILL_MAX_HP_BONUS - 0.20) < 1e-6
+    assert abs(game.SOUL_ARBITER_HUNT_ATTACK_BONUS - 1.00) < 1e-6
+    assert abs(game.SOUL_ARBITER_ACTIVE_RADIUS - 160.0) < 1e-6
+    assert abs(game.SOUL_ARBITER_ACTIVE_BASE_DAMAGE - 45.0) < 1e-6
+    assert abs(game.SOUL_ARBITER_ACTIVE_ATTACK_RATIO - 0.50) < 1e-6
+    assert abs(game.SOUL_ARBITER_ACTIVE_MP_COST - 150.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("普攻不再是瞬间伤害", "持续 3 秒的紫色魂链",
+                   "超出 150 距离会拉断", "每 0.5 秒造成（50%攻击力）点法术伤害",
+                   "造成伤害量的 150% 转化为自身血量回复",
+                   "最大生命值 10% 以下", "无视护盾斩杀",
+                   "目标死亡时化为粉色粉尘",
+                   "每击杀或助攻 1 个敌人后", "攻击力+30%",
+                   "自身最大生命值+20%", "主动技能【神巫巡狩】（150mp）",
+                   "160 范围内所有敌人", "（45+50%攻击力）点法术伤害",
+                   "持续 8 秒的巡狩状态", "攻击力提升 100%",
+                   "移速提升 30%", "最多可同时连接范围内 3 个敌人"):
+        assert phrase in description, "镇灵判官技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("持续 3 秒紫色魂链", "超出 150 距离",
+                   "每 0.5 秒造成 50% 攻击力法术伤害",
+                   "150% 转化为自身生命回复", "最大生命值 10% 以下",
+                   "无视护盾斩杀", "粉色灰尘", "击杀或助攻 1 个敌人",
+                   "攻击力 +30%", "最大生命值 +20%", "150 MP",
+                   "160 范围内敌人", "45 + 50% 攻击力", "8 秒巡狩",
+                   "攻击力 +100%", "移速 +30%", "最多同时 3 条"):
+        assert phrase in rows_text, "镇灵判官技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_pos=(340, 300), target_hp=1000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        target = Character("DesignRole79_outlaw", id_base + 1, target_pos, owner_id=2)
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = 1.0
+        target.max_hp = target_hp
+        target.hp = target_hp
+        state["characters"] = [caster, target]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, target
+
+    # 普攻不造成瞬间伤害，建立持续3秒紫色魂链；每0.5秒5法术伤害并回复150%
+    state0, caster0, target0 = duel(99201, target_hp=1000.0)
+    caster0.hp = 500.0
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(target0.hp - 1000.0) < 1e-6, "普攻不应造成瞬间伤害"
+    assert len(caster0.soul_arbiter_chains) == 1, "普攻没有建立魂链"
+    assert any(
+        getattr(effect, "effect_type", None) == "soul_chain"
+        and effect.owner is caster0
+        for effect in state0["design_effects"]
+    ), "没有生成紫色魂链特效"
+    caster0.update_soul_arbiter_chains(0.5, state0)
+    tick_damage = 10.0 * 0.50
+    assert abs((1000.0 - target0.hp) - tick_damage) < 1e-6, \
+        "魂链每0.5秒伤害不是50%攻击力=5"
+    assert abs((caster0.hp - 500.0) - tick_damage * 1.5) < 1e-6, \
+        "魂链回复不是造成伤害的150%"
+    assert caster0.true_shield == 0.0, "新版魂链不应再转化为护盾"
+    # 超出150距离拉断魂链
+    target0.pos = pg.Vector2(451, 300)
+    target0.update_rect()
+    hp_before = target0.hp
+    caster0.update_soul_arbiter_chains(0.5, state0)
+    assert not caster0.soul_arbiter_chains, "超过150距离魂链没有拉断"
+    assert abs(target0.hp - hp_before) < 1e-6, "拉断后仍造成魂链伤害"
+
+    # 斩杀：目标≤10%最大生命，无视护盾直接斩杀并化为粉色灰尘；击杀给战功
+    state1, caster1, target1 = duel(99211, target_hp=100.0)
+    target1.hp = 10.0
+    target1.add_true_shield(50.0)
+    caster1.hp = 500.0
+    caster1.fire_basic_attack(target1, state1)
+    assert target1.alive and len(caster1.soul_arbiter_chains) == 1
+    caster1.update_soul_arbiter_chains(0.5, state1)
+    assert not target1.alive, "10%生命以下目标没有无视护盾斩杀"
+    assert any(
+        getattr(particle, "dust", False)
+        and getattr(particle, "color", None) == game.SOUL_ARBITER_EXECUTION_COLOR
+        for particle in state1["death_particles"]
+    ), "斩杀死亡没有化为粉色灰尘"
+    assert caster1.soul_arbiter_kill_stacks == 1, "击杀没有获得1层战功"
+    assert abs(caster1.max_hp - 2250.0 * 1.20) < 1e-6, "战功没有+20%最大生命"
+    assert abs(caster1.get_current_basic_damage() - 10.0 * 1.30) < 1e-6, \
+        "击杀没有+30%攻击力"
+    assert abs(caster1.hp - 500.0) < 1e-6, "斩杀不应触发魂链回复"
+    assert not state1.get("design_summons"), "新版击杀不应再召唤灵魄"
+
+    # 助攻：友方完成击杀，判官因魂链伤害获得战功
+    state2, caster2, target2 = duel(99221, target_hp=1000.0)
+    ally2 = Character("Knight", 99223, (360, 300), owner_id=1)
+    ally2.spawn_fx_timer = 0.0
+    state2["characters"].append(ally2)
+    caster2.fire_basic_attack(target2, state2)
+    caster2.update_soul_arbiter_chains(0.5, state2)
+    assert caster2.soul_arbiter_kill_stacks == 0
+    target2.take_damage(
+        5000.0, source=ally2, damage_type="basic_melee", game_state=state2,
+    )
+    assert not target2.alive
+    assert caster2.soul_arbiter_kill_stacks == 1, "助攻没有获得战功"
+    assert abs(caster2.max_hp - 2250.0 * 1.20) < 1e-6
+    assert abs(caster2.get_current_basic_damage() - 13.0) < 1e-6
+
+    # 神巫巡狩：160范围(45+50%攻击力)=50法术伤害；8秒攻+100%、移速+30%、链上限3
+    state3 = game.create_game_state(2, False)
+    caster3 = Character(job, 99231, (300, 300), owner_id=1)
+    caster3.spawn_fx_timer = 0.0
+    caster3.physical_resistance = 1.0
+    caster3.spell_resistance = 1.0
+    targets3 = []
+    for index, pos in enumerate(((400, 300), (450, 300), (530, 300))):
+        target = Character("DesignRole79_outlaw", 99232 + index, pos, owner_id=2)
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = 1.0
+        target.max_hp = 1000.0
+        target.hp = 1000.0
+        targets3.append(target)
+    state3["characters"] = [caster3] + targets3
+    state3["weapon_orbs"] = []
+    state3["elapsed_time"] = 10.0
+    near3, far3, outside3 = targets3
+    caster3.mp = caster3.max_mp
+    caster3.cast_skill(state3)
+    assert abs(caster3.mp) < 1e-6, "神巫巡狩没有消耗150MP"
+    assert abs((1000.0 - near3.hp) - 50.0) < 1e-6, \
+        "巡狩范围伤害不是45+50%×10=50"
+    assert abs((1000.0 - far3.hp) - 50.0) < 1e-6, "160范围边缘敌人没有被击中"
+    assert abs(outside3.hp - 1000.0) < 1e-6, "160范围外敌人被误伤"
+    assert abs(caster3.soul_arbiter_hunt_timer - 8.0) < 1e-6
+    assert abs(caster3.get_current_basic_damage() - 20.0) < 1e-6, \
+        "巡狩期间攻击力没有+100%"
+    assert abs(caster3.get_speed_modifier() - 1.30) < 1e-6, \
+        "巡狩期间移速没有+30%"
+    assert caster3.get_soul_arbiter_chain_limit() == 3
+    # 巡狩中魂链伤害按当前攻击20的50%=10，并回复15
+    caster3.hp = 500.0
+    caster3.start_soul_chain(near3, state3)
+    caster3.update_soul_arbiter_chains(0.5, state3)
+    assert abs((950.0 - near3.hp) - 10.0) < 1e-6, \
+        "巡狩中魂链每跳伤害不是当前攻击力的50%"
+    assert abs((caster3.hp - 500.0) - 15.0) < 1e-6, \
+        "巡狩中魂链回复不是伤害的150%"
+    # 同时最多连接3条魂链
+    for target in (near3, far3, outside3):
+        caster3.start_soul_chain(target, state3)
+    assert len(caster3.soul_arbiter_chains) <= 3
+    assert len(caster3.soul_arbiter_chains) == 3, "巡狩魂链上限不是3"
+
+    # 巡狩结束后攻击/移速/链上限复原
+    state4, caster4, target4 = duel(99241, target_hp=1000.0)
+    caster4.mp = caster4.max_mp
+    caster4.cast_skill(state4)
+    assert abs(caster4.soul_arbiter_hunt_timer - 8.0) < 1e-6
+    caster4.update_soul_arbiter_chains(8.1, state4)
+    assert caster4.soul_arbiter_hunt_timer == 0.0
+    assert abs(caster4.get_current_basic_damage() - 10.0) < 1e-6, \
+        "巡狩结束后攻击力没有复原"
+    assert abs(caster4.get_speed_modifier() - 1.0) < 1e-6, \
+        "巡狩结束后移速没有复原"
+    assert caster4.get_soul_arbiter_chain_limit() == 1
+
+    # MP不足150不触发巡狩
+    state5, caster5, target5 = duel(99251, target_hp=1000.0)
+    caster5.mp = 100.0
+    caster5.cast_skill(state5)
+    assert caster5.soul_arbiter_hunt_timer == 0.0, "MP不足150仍释放神巫巡狩"
+    assert abs(target5.hp - 1000.0) < 1e-6
+    print("[soularbiter] 镇灵判官重做 OK（2250HP/坦克 / 魂链5法伤+150%回复 / 战功+30%+20% / 巡狩50伤+攻速3链）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -6259,5 +6460,6 @@ if __name__ == "__main__":
     check_powder_keg_rework()
     check_acoustician_rework()
     check_collector_rework()
+    check_soul_arbiter_rework()
     check_boss_portraits()
     print("ALL PASS")

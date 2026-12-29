@@ -1008,6 +1008,7 @@ class Character:
             self.color = tuple(clamp(channel + 25, 0, 255) for channel in self.color)
         # 92 镇灵判官：拘魂层数
         self.soul_arbiter_soul_stacks = 0
+        self.soul_arbiter_kill_stacks = 0
         # 98 勇者：满级(10级)奖励状态
         self.design_hero_level10 = False
         if self.job_name == PHOENIX_JOB_NAME:
@@ -1483,6 +1484,13 @@ class Character:
 
     def get_current_basic_damage(self):
         _base = self._get_current_basic_damage_impl()
+        if self.job_name == SOUL_ARBITER_JOB_NAME:
+            _base *= (
+                1.0
+                + self.soul_arbiter_kill_stacks * SOUL_ARBITER_KILL_ATTACK_BONUS
+            )
+            if self.soul_arbiter_hunt_timer > 0:
+                _base *= 1.0 + SOUL_ARBITER_HUNT_ATTACK_BONUS
         if self.job_name == ARCHITECT_JOB_NAME:
             _base *= 1.0 + self.get_architect_buff_count() * DESIGN_CONSTRUCT_ATTACK_BONUS_PER
         if self.is_campaign_boss():
@@ -1688,13 +1696,16 @@ class Character:
             return
         if not isinstance(fallen, Character) or not getattr(fallen, "is_main_character", True) or fallen.owner_id == self.owner_id:
             return
-        # 拘魂回响：击杀任意敌人 +1 层【拘魂】（封顶）
-        self.soul_arbiter_soul_stacks = min(SOUL_ARBITER_SOUL_STACK_CAP, self.soul_arbiter_soul_stacks + 1)
-        if self.soul_arbiter_hunt_timer <= 0:
-            return
-        self.max_hp += 10.0
+        # 司命之缚·战功：本场每击杀或助攻 1 个敌人，攻击力+30%、最大生命值+20%
+        self.soul_arbiter_kill_stacks += 1
+        self.max_hp *= 1.0 + SOUL_ARBITER_KILL_MAX_HP_BONUS
+        if self.hp > self.max_hp:
+            self.hp = self.max_hp
         if game_state is not None:
-            game_state["design_summons"].append(DesignSummon(self, "spirit", fallen.pos, source_character=fallen))
+            spawn_damage_text(
+                game_state, self, 0.0, text="战功+1",
+                color=SOUL_ARBITER_EXECUTION_COLOR,
+            )
 
     def start_soul_chain(self, target, game_state):
         if self.job_name != SOUL_ARBITER_JOB_NAME or target is None or not getattr(target, "alive", False):
@@ -1729,7 +1740,7 @@ class Character:
             target = target_lookup.get(target_id)
             if target is None or not target.alive or target.owner_id == self.owner_id:
                 continue
-            if (target.pos - self.pos).length() > self.get_current_attack_range() + getattr(target, "radius", 0) + 8:
+            if (target.pos - self.pos).length() > SOUL_ARBITER_CHAIN_BREAK_RANGE:
                 continue
             data["timer"] -= dt
             if data["timer"] <= 0:
@@ -1737,6 +1748,10 @@ class Character:
             data["tick"] += dt
             while data["tick"] >= SOUL_ARBITER_CHAIN_TICK and target.alive:
                 data["tick"] -= SOUL_ARBITER_CHAIN_TICK
+                chain_damage = (
+                    self.get_current_basic_damage()
+                    * SOUL_ARBITER_CHAIN_DAMAGE_RATIO
+                )
                 if target.hp > 0 and target.hp <= target.max_hp * SOUL_ARBITER_EXECUTE_RATIO:
                     target.take_damage(
                         target.hp + 1.0,
@@ -1747,11 +1762,13 @@ class Character:
                     )
                 else:
                     dealt = target.take_damage(
-                        SOUL_ARBITER_CHAIN_DAMAGE,
+                        chain_damage,
                         source=self,
-                        damage_type="design_physical_soul_chain",
+                        damage_type="design_spell_soul_chain",
                         game_state=game_state,
                     )
+                    if dealt > 0:
+                        self.heal(dealt * SOUL_ARBITER_CHAIN_HEAL_RATIO)
                     if target.alive and target.hp > 0 and target.hp <= target.max_hp * SOUL_ARBITER_EXECUTE_RATIO:
                         target.take_damage(
                             target.hp + 1.0,
@@ -7656,8 +7673,6 @@ class Character:
             self.windstorm_qi_stacks = min(WINDSTORM_FOX_QI_MAX, self.windstorm_qi_stacks + 1)
         if self.is_twin_mirror():
             self.apply_twin_mirror_background_heal(damage)
-        if self.job_name == SOUL_ARBITER_JOB_NAME:
-            self.add_true_shield(damage * SOUL_ARBITER_SHIELD_RATIO)
         if self.job_name == "Bloodwraith" and self.bloodwraith_shield_timer > 0 and self.bloodwraith_shield_hp > 0 and str(damage_type).startswith("basic"):
             self.heal(damage * BLOODWRAITH_LIFESTEAL_RATIO)
         collector_hit_type = str(damage_type)
@@ -9399,6 +9414,8 @@ class Character:
                     handler = getattr(contributor, "on_shadow_participated_kill", None)
                     if callable(handler):
                         handler(self, death_damage_type, game_state)
+                    if contributor.job_name == SOUL_ARBITER_JOB_NAME:
+                        contributor.register_soul_arbiter_kill(self, game_state)
                 soul_execution = (
                     source_character is not None
                     and source_character.job_name == SOUL_ARBITER_JOB_NAME
@@ -9411,8 +9428,6 @@ class Character:
                 for character in game_state["characters"]:
                     if character.alive and character is not self:
                         character.on_character_death(self, game_state)
-                if source_character is not None and source_character.job_name == SOUL_ARBITER_JOB_NAME:
-                    source_character.register_soul_arbiter_kill(self, game_state)
                 if source_character is not None and source_character.is_phoenix():
                     source_character.design_phoenix_fall = max(0, source_character.design_phoenix_fall - 1)
                     source_character.refresh_phoenix_max_hp()
@@ -9555,11 +9570,6 @@ class Character:
                     source_character.design_blood_fused = True
                     if game_state is not None:
                         spawn_damage_text(game_state, source_character, 0.0, text="玄成", color=BLOOD_ESSENCE_COLOR)
-        # 92 镇灵判官·拘魂回响：每次受到伤害回复 (0.02% + 0.1×层数) 最大生命
-        if damage > 0 and self.job_name == SOUL_ARBITER_JOB_NAME:
-            stacks = self.soul_arbiter_soul_stacks
-            heal_ratio = SOUL_ARBITER_SOUL_BASE_HEAL_RATIO + SOUL_ARBITER_SOUL_PER_STACK_RATIO * stacks
-            self.heal(self.max_hp * heal_ratio)
         # 98 勇者·挨打升级：每次受到伤害获得 5 经验
         if damage > 0 and self.job_name == HERO_JOB_NAME:
             self.add_design_xp(5.0)

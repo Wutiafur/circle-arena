@@ -778,12 +778,22 @@ PHANTOM_LANCER_SPEAR_HUNT_DURATION = 5.0
 SOUL_ARBITER_CHAIN_DURATION = 3.0
 SOUL_ARBITER_CHAIN_TICK = 0.5
 SOUL_ARBITER_CHAIN_DAMAGE = 10.0
+SOUL_ARBITER_CHAIN_DAMAGE_RATIO = 0.50
+SOUL_ARBITER_CHAIN_HEAL_RATIO = 1.50
+SOUL_ARBITER_CHAIN_BREAK_RANGE = 150.0
 SOUL_ARBITER_EXECUTE_RATIO = 0.10
 SOUL_ARBITER_SHIELD_RATIO = 1.5
 SOUL_ARBITER_EXECUTION_COLOR = (238, 140, 216)
 SOUL_ARBITER_HUNT_DURATION = 8.0
 SOUL_ARBITER_HUNT_SPEED_BONUS = 0.30
 SOUL_ARBITER_HUNT_CHAIN_LIMIT = 3
+SOUL_ARBITER_HUNT_ATTACK_BONUS = 1.00
+SOUL_ARBITER_KILL_ATTACK_BONUS = 0.30
+SOUL_ARBITER_KILL_MAX_HP_BONUS = 0.20
+SOUL_ARBITER_ACTIVE_RADIUS = 160.0
+SOUL_ARBITER_ACTIVE_BASE_DAMAGE = 45.0
+SOUL_ARBITER_ACTIVE_ATTACK_RATIO = 0.50
+SOUL_ARBITER_ACTIVE_MP_COST = 150.0
 SOUL_ARBITER_SPIRIT_LIFETIME = 10.0
 SOUL_ARBITER_SPIRIT_SCALE = 0.30
 # 拘魂回响：击杀+1层、受击回血 = (0.02% + 0.1×层数) × 最大生命
@@ -3661,13 +3671,13 @@ SOUL_ARBITER_JOB_NAME = "DesignRole92_soul_arbiter"
 JOB_DEFS[SOUL_ARBITER_JOB_NAME] = {
     "shape": "crescent",
     "color": (118, 30, 46),
-    "max_hp": 1250.0,
+    "max_hp": 2250.0,
     "mp_mode": "damage_dealt_scaled",
     "mp_rate": 0.5,
     "attack_type": "melee",
-    "attack_damage": 20.0,
+    "attack_damage": 10.0,
     "attack_range": 72.0,
-    "attack_interval": 0.56,
+    "attack_interval": 0.55,
     "projectile_speed": 285.0,
     "move_speed": 110.0,
     "skill_id": "soul_arbiter_bond",
@@ -3680,7 +3690,7 @@ CHARACTER_DATA[SOUL_ARBITER_JOB_NAME] = {
     "name": "Soul Arbiter",
     "shape": "crescent",
     "color": (118, 30, 46),
-    "max_hp": 1250.0,
+    "max_hp": 2250.0,
     "move_speed": 110.0,
     "attack_type": "melee",
     "attack_range": 72.0,
@@ -3688,13 +3698,13 @@ CHARACTER_DATA[SOUL_ARBITER_JOB_NAME] = {
     "spell_resistance": 1.2,
     "mp_charge_style": "Gain 5% MP per 10 damage dealt",
     "skill_name": "Soul Bind / Divine Patrol",
-    "skill_description": "Basic attacks create a 3-second purple soul chain instead of dealing instant damage. Every 0.5 seconds, the chain deals 10 damage; 150% of damage dealt becomes a shield, and the chain breaks if the target leaves range. If the target falls below 10% HP during the chain, it is executed through shields and turns into pink dust. The active skill deals 25 spell damage to all enemies in 60 range and enters an 8-second patrol state, increasing move speed by 30% and allowing up to 3 chained enemies. Kills during patrol summon a 10-second spirit of the fallen foe and grant 10 max HP.",
+    "skill_description": "Basic attacks establish a 3-second purple soul chain instead of dealing instant damage; the chain breaks beyond 150 range. Every 0.5 seconds it deals 50% attack spell damage and heals for 150% of damage dealt. Enemies below 10% max HP are executed through shields and turn into pink dust. Each kill or assist in this battle grants +30% attack and +20% max HP. Active (150 MP): deals (45 + 50% attack) spell damage to enemies within 160 and enters an 8-second patrol state with +100% attack, +30% move speed, and up to 3 soul chains.",
 }
 POKEDEX_LOCALIZATION[SOUL_ARBITER_JOB_NAME] = {
     "name": "镇灵判官",
     "mp_charge_style": "每造成 10 点伤害充能 5%",
     "skill_name": "司命之缚 / 神巫巡狩",
-    "skill_description": "普攻不再是瞬间伤害，而是与目标建立持续 3 秒的紫色魂链，超出距离会拉断。期间每 0.5 秒造成 10 点伤害，并将造成伤害的 150% 转化为护盾；若目标生命值降至最大生命值 10% 以下，将直接无视护盾斩杀，目标死亡时化为粉色粉尘。主动技能对 60 范围内所有敌人造成 25 点法术伤害，并进入持续 8 秒的巡狩状态，移速提升 30%，魂链最多可同时连接 3 个敌人；巡狩期间击杀敌人会召唤对应灵魄协助作战，并使自身最大生命值提升 10。",
+    "skill_description": "普攻不再是瞬间伤害，而是与目标建立持续 3 秒的紫色魂链，超出 150 距离会拉断。期间每 0.5 秒造成（50%攻击力）点法术伤害，并将造成伤害量的 150% 转化为自身血量回复；若目标生命值降至最大生命值 10% 以下，将直接无视护盾斩杀，目标死亡时化为粉色粉尘。该次战斗内每击杀或助攻 1 个敌人后，攻击力+30%，自身最大生命值+20%。主动技能【神巫巡狩】（150mp）：对 160 范围内所有敌人造成（45+50%攻击力）点法术伤害，并进入持续 8 秒的巡狩状态，攻击力提升 100%，移速提升 30%，魂链变为最多可同时连接范围内 3 个敌人。",
 }
 DESIGN_ROLE_METADATA[SOUL_ARBITER_JOB_NAME] = {
     "role_num": 92,
@@ -3704,7 +3714,7 @@ DESIGN_ROLE_METADATA[SOUL_ARBITER_JOB_NAME] = {
     "attack_text": "幽冥牵引，物理近战，伤害 10",
     "mp_text": "造成伤害充能",
     "skill_name": "司命之缚 / 神巫巡狩",
-    "skill_description": "普攻不再是瞬间伤害，而是与目标建立持续 3 秒的紫色魂链，超出距离会拉断。期间每 0.5 秒造成 10 点伤害，并将造成伤害的 150% 转化为护盾；若目标生命值降至最大生命值 10% 以下，将直接无视护盾斩杀，目标死亡时化为粉色粉尘。主动技能对 60 范围内所有敌人造成 25 点法术伤害，并进入持续 8 秒的巡狩状态，移速提升 30%，魂链最多可同时连接 3 个敌人；巡狩期间击杀敌人会召唤对应灵魄协助作战，并使自身最大生命值提升 10。",
+    "skill_description": "普攻不再是瞬间伤害，而是与目标建立持续 3 秒的紫色魂链，超出 150 距离会拉断。期间每 0.5 秒造成（50%攻击力）点法术伤害，并将造成伤害量的 150% 转化为自身血量回复；若目标生命值降至最大生命值 10% 以下，将直接无视护盾斩杀，目标死亡时化为粉色粉尘。该次战斗内每击杀或助攻 1 个敌人后，攻击力+30%，自身最大生命值+20%。主动技能【神巫巡狩】（150mp）：对 160 范围内所有敌人造成（45+50%攻击力）点法术伤害，并进入持续 8 秒的巡狩状态，攻击力提升 100%，移速提升 30%，魂链变为最多可同时连接范围内 3 个敌人。",
     "basic_damage_kind": "physical",
     "skill_token": "soul_arbiter_bond",
 }
@@ -4620,6 +4630,12 @@ TOKEN_DAMAGE_ROWS = {
         ("低血追猎", "普攻/技能命中当前血量最低的敌人时，额外造成 {BLOODHUNTER_SCENT_TRUE_RATIO:.0%} 攻击力真实伤害"),
         ("流血", "普攻有 {BLOODHUNTER_BLEED_CHANCE:.0%} 概率施加 1 层流血；流血每 2 秒失去 1 层，并造成目标最大生命值（流血层数×0.2%）真实伤害"),
         ("撕裂", "对最近敌人造成 {BLOODHUNTER_REND_ATTACK_RATIO:.0%} 攻击力物理伤害并施加 {BLOODHUNTER_REND_BLEED_STACKS:g} 层流血"),
+    ],
+    "soul_arbiter_bond": [
+        ("司命之缚", "普攻建立持续 3 秒紫色魂链，超出 150 距离拉断；每 0.5 秒造成 50% 攻击力法术伤害，并将伤害量的 150% 转化为自身生命回复"),
+        ("魂链斩杀", "目标生命值降至最大生命值 10% 以下时无视护盾斩杀，死亡化为粉色灰尘"),
+        ("战功", "本场战斗每击杀或助攻 1 个敌人：攻击力 +30%，最大生命值 +20%"),
+        ("神巫巡狩", "150 MP；对 160 范围内敌人造成（45 + 50% 攻击力）法术伤害；进入 8 秒巡狩：攻击力 +100%，移速 +30%，魂链上限 +3（最多同时 3 条）"),
     ],
     "throw_arsenal": [
         ("狂热收藏", "普攻命中敌人使自身攻击速度 +20%，上限 +200%（10 层）"),
@@ -6994,6 +7010,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole76_qi_cultivator": QI_ULT_MP_COST,
     # 77 影舞者：技能【利刃华尔兹】固定 180 MP
     "DesignRole77_shadow_dancer": SHADOW_ULT_MP_COST,
+    # 92 镇灵判官：技能【神巫巡狩】固定 150 MP
+    "DesignRole92_soul_arbiter": SOUL_ARBITER_ACTIVE_MP_COST,
 }
 MP_RATE_ROLE_OVERRIDES = {
     "DesignRole54_jester": JOKER_ATTACK_MP_GAIN,

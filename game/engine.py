@@ -7194,10 +7194,23 @@ def cast_design_skill(caster, game_state, token=None):
         caster.phantom_lancer_throw_speed_timer = PHANTOM_LANCER_THROW_SPEED_DURATION
         caster.phantom_lancer_spear_hunt_timer = PHANTOM_LANCER_SPEAR_HUNT_DURATION
     elif token == "soul_arbiter_bond":
-        caster.soul_arbiter_hunt_timer = SOUL_ARBITER_HUNT_DURATION
+        if float(getattr(caster, "mp", 0.0)) + 1e-6 < SOUL_ARBITER_ACTIVE_MP_COST:
+            return False
+        purge_damage = (
+            SOUL_ARBITER_ACTIVE_BASE_DAMAGE
+            + caster.get_current_basic_damage() * SOUL_ARBITER_ACTIVE_ATTACK_RATIO
+        )
         for enemy in enemies:
-            if (enemy.pos - caster.pos).length() <= 60.0 + enemy.radius:
-                enemy.take_damage(25.0, source=caster, damage_type="design_spell_soul_purge", game_state=game_state)
+            if (
+                (enemy.pos - caster.pos).length()
+                <= SOUL_ARBITER_ACTIVE_RADIUS + getattr(enemy, "radius", 0)
+            ):
+                enemy.take_damage(
+                    purge_damage, source=caster,
+                    damage_type="design_spell_soul_purge",
+                    game_state=game_state,
+                )
+        caster.soul_arbiter_hunt_timer = SOUL_ARBITER_HUNT_DURATION
     elif token == "element_switch":
         caster.elementalist_switch_mode()
         impact_target = select_nearest_enemy(caster, game_state["characters"])
