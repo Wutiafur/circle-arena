@@ -7045,6 +7045,230 @@ def check_hero_rework():
     print("[hero] 勇者重做 OK（1000HP/20攻 / 5秒25经验+击杀100+受伤5 / 每级15%攻生+20%回复 / 10级双连真伤 / 三式随机）")
 
 
+def check_xuanwu_rework():
+    """玄武：5%最大生命玄甲、击杀/助攻上限、蛇影反击与玄武壁垒。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole100_xuanwu"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "玄武"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 4000.0) < 1e-6, "玄武生命不是 4000"
+    assert abs(data["attack_damage"] - 10.0) < 1e-6
+    assert abs(data["attack_interval"] - 2.6) < 1e-6, "玄武攻速不是 2.6s/次"
+    assert abs(data["move_speed"] - 80.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(game.XUANWU_SHELL_MAX_HP_RATIO - 0.05) < 1e-6
+    assert abs(game.XUANWU_BULWARK_SHIELD_HP_RATIO - 0.10) < 1e-6
+    assert abs(game.XUANWU_BULWARK_BURST_HP_RATIO - 0.20) < 1e-6
+    assert abs(game.XUANWU_SHELL_GUARD_COOLDOWN - 8.0) < 1e-6
+    assert abs(game.XUANWU_COUNTER_SHELL_STEP - 5) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每次受到伤害获得 1 层[玄甲]", "最多 10 层",
+                   "每造成一次击杀或者参与一次助攻上限增加 5 层",
+                   "物理与法术伤害降低 2%",
+                   "提升（5%最大生命值）最大生命值",
+                   "每受到第5次任意伤害时", "消耗 2 层[玄甲]免疫该次伤害",
+                   "冷却 8 秒",
+                   "每消耗 1 层[玄甲]获得(0.2*最大生命值)护盾",
+                   "每3秒触发一次", "每 5 层[玄甲]召唤蛇影反击",
+                   "最近最多两个敌人", "造成(20+5*[玄甲]层数)法术伤害",
+                   "减速 30% 持续 1 秒", "反击后消耗 5 层[玄甲]",
+                   "获得(0.1*最大生命值+15*[玄甲]层数)护盾",
+                   "持续 8 秒", "嘲讽周围敌人 1.5 秒",
+                   "减少收到的伤害 40%",
+                   "护盾存在期间，玄武每受到一次伤害获得 1 层[玄甲]",
+                   "若护盾被击破", "(0.2*最大生命值+5*[玄甲]层数)法术伤害"):
+        assert phrase in description, "玄武技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("基础上限10层", "每次击杀或助攻上限+5层",
+                   "每层减伤2%并提升5%最大生命",
+                   "每第5次任意伤害消耗2层免疫并冷却8秒",
+                   "每消耗1层获得20%最大生命护盾",
+                   "每3秒触发一次", "每5层玄甲召唤蛇影反击",
+                   "最近最多2个敌人", "（20+5×层数）法术伤害",
+                   "减速30%持续1秒", "随后消耗5层",
+                   "（10%最大生命+15×玄甲层数）护盾持续8秒",
+                   "嘲讽周围敌人1.5秒并减伤40%",
+                   "每次受伤+1层玄甲",
+                   "（20%最大生命+5×层数）法术伤害"):
+        assert phrase in rows_text, "玄武技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_num=1, target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index in range(target_num):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 1 + index,
+                (400 + 40 * index, 300), owner_id=2,
+            )
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 每层+5%最大生命、每层2%减伤；基础上限10层
+    state0, caster0, targets0 = duel(100001)
+    target0 = targets0[0]
+    assert abs(caster0.max_hp - 4000.0) < 1e-6
+    assert caster0.get_shell_cap() == 10
+    caster0.add_shell(1)
+    assert caster0.design_shell_stacks == 1
+    assert abs(caster0.max_hp - 4200.0) < 1e-6, "每层玄甲没有+5%最大生命"
+    caster0.add_shell(9)
+    assert caster0.design_shell_stacks == 10
+    assert abs(caster0.max_hp - 6000.0) < 1e-6
+    caster0.hp = 6000.0
+    # 10层共20%减伤，10层时受到100物理只掉80
+    caster0.design_shell_guard_cooldown = 999.0
+    caster0.take_damage(
+        100.0, source=target0, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert abs(caster0.hp - 5920.0) < 1e-6, "10层玄甲没有20%减伤"
+
+    # 第5次任意伤害：消耗2层免疫、护盾=2×0.2×当前最大生命、冷却8秒
+    state1, caster1, targets1 = duel(100011)
+    target1 = targets1[0]
+    caster1.hp = 4000.0
+    for _ in range(4):
+        caster1.take_damage(
+            10.0, source=target1, damage_type="design_physical_probe",
+            game_state=state1,
+        )
+    assert caster1.design_shell_stacks == 4, "受到4次伤害后玄甲应为4层"
+    assert abs(caster1.max_hp - 4800.0) < 1e-6
+    hp_before = caster1.hp
+    shield_before = caster1.true_shield
+    caster1.take_damage(
+        10.0, source=target1, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert abs(caster1.hp - hp_before) < 1e-6, "第5次伤害没有被免疫"
+    assert caster1.design_shell_stacks == 2, "第5次伤害没有消耗2层玄甲"
+    assert abs(caster1.max_hp - 4400.0) < 1e-6
+    assert abs(
+        (caster1.true_shield - shield_before) - 0.4 * 4800.0
+    ) < 1e-6, "消耗2层玄甲没有获得2×0.2×最大生命护盾"
+    assert abs(caster1.design_shell_guard_cooldown - 8.0) < 1e-6
+    assert abs(caster1.design_shell_hit_counter) < 1e-6
+
+    # 蛇龟共生：每3秒，5层时反击最近2个敌人，伤害20+5×5=45，减速30%1秒，消耗5层
+    state2, caster2, targets2 = duel(100021, target_num=3)
+    near2, second2, far2 = targets2
+    near2.pos = pg.Vector2(350, 300)
+    second2.pos = pg.Vector2(360, 330)
+    far2.pos = pg.Vector2(700, 300)
+    for target in targets2:
+        target.update_rect()
+    caster2.add_shell(5)
+    assert abs(caster2.max_hp - 5000.0) < 1e-6
+    caster2.design_shell_counter_timer = 0.0
+    caster2.process_effects(3.0, state2)
+    counter_damage = 20.0 + 5.0 * 5
+    assert abs((5000.0 - near2.hp) - counter_damage) < 1e-6, \
+        "蛇影反击伤害不是20+5×5=45"
+    assert abs((5000.0 - second2.hp) - counter_damage) < 1e-6
+    assert abs(far2.hp - 5000.0) < 1e-6, "蛇影反击命中超过2个敌人"
+    assert abs(near2.slow_factor - 0.30) < 1e-6 and abs(near2.slow_timer - 1.0) < 1e-6
+    assert caster2.design_shell_stacks == 0, "蛇影反击没有消耗5层玄甲"
+    assert abs(caster2.max_hp - 4000.0) < 1e-6
+    assert abs(caster2.true_shield - 5.0 * 0.2 * 5000.0) < 1e-6, \
+        "反击消耗5层玄甲没有获得每层20%最大生命护盾"
+
+    # 击杀/助攻各使玄甲上限+5；上限增加后可继续叠层
+    state3, caster3, targets3 = duel(100031, target_num=2)
+    kill3, assist3 = targets3
+    ally3 = Character("Knight", 100035, (380, 300), owner_id=1)
+    ally3.spawn_fx_timer = 0.0
+    state3["characters"].append(ally3)
+    assert caster3.get_shell_cap() == 10
+    kill3.take_damage(
+        99999.0, source=caster3, damage_type="design_physical_probe",
+        game_state=state3,
+    )
+    assert not kill3.alive
+    assert caster3.design_shell_kill_count == 1
+    assert caster3.get_shell_cap() == 15, "击杀没有使玄甲上限+5"
+    assist3.take_damage(
+        10.0, source=caster3, damage_type="design_physical_probe",
+        game_state=state3,
+    )
+    assist3.take_damage(
+        99999.0, source=ally3, damage_type="design_physical_probe",
+        game_state=state3,
+    )
+    assert not assist3.alive
+    assert caster3.design_shell_kill_count == 2, "助攻没有使玄甲上限+5"
+    assert caster3.get_shell_cap() == 20
+    caster3.add_shell(50)
+    assert caster3.design_shell_stacks == 20, "玄甲上限提升后无法叠到20层"
+    assert abs(caster3.max_hp - 8000.0) < 1e-6
+
+    # 玄武壁垒：护盾=(0.1×最大生命+15×层数)，嘲讽1.5秒，减伤40%持续8秒；护盾期间受伤+1层
+    state4, caster4, targets4 = duel(100041, target_num=2)
+    near4, far4 = targets4
+    near4.pos = pg.Vector2(380, 300)
+    far4.pos = pg.Vector2(600, 300)
+    near4.update_rect()
+    far4.update_rect()
+    caster4.add_shell(2)  # 最大生命4400
+    caster4.mp = caster4.max_mp
+    caster4.cast_skill(state4)
+    expected_shield4 = 0.1 * 4400.0 + 15.0 * 2
+    assert abs(caster4.design_xuan_bulwark_shield - expected_shield4) < 1e-6, \
+        "玄武壁垒护盾不是0.1×最大生命+15×层数=470"
+    assert abs(caster4.design_xuan_bulwark_timer - 8.0) < 1e-6
+    assert abs(caster4.design_damage_reduction - 0.40) < 1e-6
+    assert abs(near4.design_taunt_timer - 1.5) < 1e-6 and near4.design_taunt_owner_id == 1
+    assert far4.design_taunt_timer == 0.0
+    hp_before = caster4.hp
+    caster4.take_damage(
+        10.0, source=near4, damage_type="design_physical_probe",
+        game_state=state4,
+    )
+    assert caster4.design_shell_stacks == 3, "壁垒护盾期间受伤没有+1层玄甲"
+    assert abs(caster4.max_hp - 4600.0) < 1e-6
+    assert abs(caster4.hp - hp_before) < 1e-6, "壁垒护盾没有吸收这次伤害"
+
+    # 护盾击破：立即对周围造成(0.2×最大生命+5×层数)法术伤害
+    state5, caster5, targets5 = duel(100051)
+    target5 = targets5[0]
+    target5.pos = pg.Vector2(380, 300)
+    target5.update_rect()
+    caster5.add_shell(5)  # 最大生命5000
+    caster5.mp = caster5.max_mp
+    caster5.cast_skill(state5)
+    assert abs(caster5.design_xuan_bulwark_shield - 575.0) < 1e-6
+    caster5.take_damage(
+        2000.0, source=target5, damage_type="design_physical_probe",
+        game_state=state5,
+    )
+    # 护盾吸收前先+1层 → 6层/5200生命，击破伤害=0.2×5200+30=1070
+    assert caster5.design_xuan_bulwark_shield == 0.0
+    assert caster5.design_shell_stacks == 6
+    assert abs((5000.0 - target5.hp) - 1070.0) < 1e-6, \
+        "护盾击破伤害不是0.2×最大生命+5×层数"
+    assert caster5.design_xuan_bulwark_broken_triggered
+    assert caster5.alive
+    print("[xuanwu] 玄武重做 OK（4000HP/坦克 / 每层5%最大生命+2%减伤 / 击杀助攻+5上限 / 玄甲守 / 蛇影反击 / 壁垒470盾+1070破盾）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -7141,5 +7365,6 @@ if __name__ == "__main__":
     check_twin_mirror_rework()
     check_sea_sage_rework()
     check_hero_rework()
+    check_xuanwu_rework()
     check_boss_portraits()
     print("ALL PASS")

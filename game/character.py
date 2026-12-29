@@ -1189,10 +1189,6 @@ class Character:
         """钉锤工【保存】：叠加保存层数；超过上限（25）的溢出部分 ×5 转化为【漆黑之神的加护】。"""
         if not self.alive or amount <= 0:
             return 0.0
-        # 88 火药桶：死亡倒计时期间已处于自爆状态，免疫后续伤害
-        if self.job_name == POWDER_KEG_JOB_NAME and getattr(self, "design_powder_dying", False):
-            return 0.0
-            return
         before_cap = min(SAVE_CAP, self.hammer_save)
         self.hammer_save += amount
         overflow = max(0.0, self.hammer_save - SAVE_CAP)
@@ -1923,7 +1919,14 @@ class Character:
         return XUANWU_SHELL_MAX_BASE + XUANWU_SHELL_MAX_PER_KILL * self.design_shell_kill_count
 
     def refresh_shell_max_hp(self):
-        self.max_hp = max(1.0, round(self.design_shell_base_max_hp + XUANWU_SHELL_MAX_HP_PER_STACK * self.design_shell_stacks, 2))
+        self.max_hp = max(
+            1.0,
+            round(
+                self.design_shell_base_max_hp
+                * (1.0 + XUANWU_SHELL_MAX_HP_RATIO * self.design_shell_stacks),
+                2,
+            ),
+        )
         if self.hp > self.max_hp:
             self.hp = self.max_hp
 
@@ -1939,7 +1942,13 @@ class Character:
         consumed = min(max(0, int(amount)), self.design_shell_stacks)
         if consumed <= 0:
             return 0
+        max_hp_before_consume = self.max_hp
         self.design_shell_stacks -= consumed
+        self.add_true_shield(
+            max_hp_before_consume
+            * XUANWU_SHELL_GUARD_SHIELD_HP_RATIO
+            * consumed
+        )
         self.gain_mp_scaled(XUANWU_SHELL_CONSUME_MP_PER_SHELL * consumed, "xuanwu_shell_consume")
         self.refresh_shell_max_hp()
         return consumed
@@ -1961,7 +1970,10 @@ class Character:
     def xuanwu_bulwark_burst(self, game_state):
         if game_state is None:
             return
-        burst_damage = XUANWU_BULWARK_BURST_BASE + XUANWU_BULWARK_BURST_PER_SHELL * self.design_shell_stacks
+        burst_damage = (
+            self.max_hp * XUANWU_BULWARK_BURST_HP_RATIO
+            + XUANWU_BULWARK_BURST_PER_SHELL * self.design_shell_stacks
+        )
         apply_aoe_damage(
             self.pos,
             XUANWU_BULWARK_BURST_RADIUS,
@@ -8348,6 +8360,9 @@ class Character:
     ):
         if not self.alive or amount <= 0:
             return 0.0
+        if self.job_name == POWDER_KEG_JOB_NAME and getattr(self, "design_powder_dying", False):
+            return 0.0
+        xuanwu_bulwark_gained = False
         # 62 霜巫妖【命匣】：自身冻结等待复活期间免疫后续伤害
         if self.job_name == LICH_JOB_NAME and self.design_lich_self_pending:
             return 0.0
@@ -8605,9 +8620,7 @@ class Character:
             if self.design_shell_hit_counter >= XUANWU_SHELL_GUARD_INTERVAL:
                 self.design_shell_hit_counter = 0
                 if self.design_shell_stacks >= XUANWU_SHELL_GUARD_COST:
-                    shield_per = XUANWU_SHELL_GUARD_SHIELD_HP_RATIO * self.max_hp
                     self.consume_shells(XUANWU_SHELL_GUARD_COST, game_state)
-                    self.add_true_shield(shield_per * XUANWU_SHELL_GUARD_COST)
                     self.design_shell_guard_cooldown = XUANWU_SHELL_GUARD_COOLDOWN
                     if game_state is not None:
                         spawn_damage_text(game_state, self, 0.0, text="玄甲守", color=XUANWU_SHELL_COLOR)
@@ -8769,6 +8782,9 @@ class Character:
             if damage <= 0:
                 return 0.0
         if self.is_xuanwu() and self.design_xuan_bulwark_shield > 0 and not ignore_shields:
+            if not xuanwu_bulwark_gained:
+                self.add_shell(1)
+                xuanwu_bulwark_gained = True
             absorbed = min(self.design_xuan_bulwark_shield, damage)
             self.design_xuan_bulwark_shield -= absorbed
             damage -= absorbed
@@ -9495,6 +9511,8 @@ class Character:
                         handler(self, death_damage_type, game_state)
                     if contributor.job_name == SOUL_ARBITER_JOB_NAME:
                         contributor.register_soul_arbiter_kill(self, game_state)
+                    if contributor.is_xuanwu():
+                        contributor.design_shell_kill_count += 1
                 soul_execution = (
                     source_character is not None
                     and source_character.job_name == SOUL_ARBITER_JOB_NAME
@@ -9510,8 +9528,6 @@ class Character:
                 if source_character is not None and source_character.is_phoenix():
                     source_character.design_phoenix_fall = max(0, source_character.design_phoenix_fall - 1)
                     source_character.refresh_phoenix_max_hp()
-                if source_character is not None and source_character.is_xuanwu():
-                    source_character.design_shell_kill_count += 1
                 if source_character is not None and source_character.is_soul_moth():
                     if source_character.design_soul_moth_form:
                         source_character.design_soul_moth_timer = SOUL_MOTH_MOTH_DURATION
@@ -9623,7 +9639,7 @@ class Character:
             # 72 噬魂者【灵魂收割】：自身受伤永久 +10 最大 HP 并回复 10 HP
             self.max_hp += SOUL_EATER_DAMAGE_TAKEN_MAXHP_GAIN
             self.hp = min(self.max_hp, self.hp + SOUL_EATER_DAMAGE_TAKEN_HEAL)
-        if damage > 0 and self.is_xuanwu():
+        if damage > 0 and self.is_xuanwu() and not xuanwu_bulwark_gained:
             self.add_shell(1)
         # 136 血岩巨像【残血暂存】：每损失生命的 50% 进入残血池（上限 50% 最大生命，不自然衰减）
         if damage > 0 and self.job_name == COLOSSUS_JOB_NAME:

@@ -920,6 +920,7 @@ XUANWU_JOB_NAME = "DesignRole100_xuanwu"
 XUANWU_SHELL_MAX_BASE = 10
 XUANWU_SHELL_MAX_PER_KILL = 5
 XUANWU_SHELL_MAX_HP_PER_STACK = 20.0
+XUANWU_SHELL_MAX_HP_RATIO = 0.05
 XUANWU_SHELL_DAMAGE_REDUCTION_PER_STACK = 0.02
 XUANWU_SHELL_GUARD_INTERVAL = 5
 XUANWU_SHELL_GUARD_COST = 2
@@ -935,11 +936,13 @@ XUANWU_COUNTER_SLOW_DURATION = 1.0
 XUANWU_SHELL_CONSUME_MP_PER_SHELL = 10.0
 XUANWU_BULWARK_DURATION = 8.0
 XUANWU_BULWARK_SHIELD_BASE = 80.0
+XUANWU_BULWARK_SHIELD_HP_RATIO = 0.10
 XUANWU_BULWARK_SHIELD_PER_SHELL = 15.0
 XUANWU_BULWARK_DAMAGE_REDUCTION = 0.4
 XUANWU_BULWARK_TAUNT_DURATION = 1.5
 XUANWU_BULWARK_TAUNT_RADIUS = 110.0
 XUANWU_BULWARK_BURST_BASE = 30.0
+XUANWU_BULWARK_BURST_HP_RATIO = 0.20
 XUANWU_BULWARK_BURST_PER_SHELL = 5.0
 XUANWU_BULWARK_BURST_RADIUS = 110.0
 XUANWU_SHELL_COLOR = (148, 156, 170)
@@ -4436,7 +4439,11 @@ TOKEN_DAMAGE_ROWS = {
     "dragon_sweep": [("横扫伤害", "{DRAGON_SWEEP_DAMAGE:g}")],
     "susanoo_ominous_raijin": [("雷击伤害", "{SUSANOO_BOLT_DAMAGE:g}"),
                                ("伏击爆炸", "{SUSANOO_PROWL_EXPLODE_DAMAGE:g}")],
-    "xuanwu_bulwark": [("减伤加成", "{XUANWU_BULWARK_DAMAGE_REDUCTION:.0%}")],
+    "xuanwu_bulwark": [
+        ("玄甲", "每次受到伤害+1层，基础上限10层；每次击杀或助攻上限+5层；每层减伤2%并提升5%最大生命；每第5次任意伤害消耗2层免疫并冷却8秒，每消耗1层获得20%最大生命护盾"),
+        ("蛇龟共生", "每3秒触发一次；每5层玄甲召唤蛇影反击最近最多2个敌人，造成（20+5×层数）法术伤害并减速30%持续1秒，随后消耗5层"),
+        ("玄武壁垒", "获得（10%最大生命+15×玄甲层数）护盾持续8秒；嘲讽周围敌人1.5秒并减伤40%；护盾存在时每次受伤+1层玄甲；护盾被击破对周围敌人造成（20%最大生命+5×层数）法术伤害"),
+    ],
     "hero_triple": [
         ("成长之心", "初始1级，每5秒+25经验，击杀+100经验，每次受伤+5经验；每100经验升级（最高10级）；每级最大生命+15%、普攻伤害+15%、双抗+0.03、移速+0.02，并回复20%最大生命；10级时+1000最大生命并回复30%最大生命，普攻双连且每击额外50%真实伤害"),
         ("裂空斩", "向扇形范围挥出剑光，造成 200% 攻击力物理伤害"),

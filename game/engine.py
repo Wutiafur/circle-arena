@@ -7079,7 +7079,10 @@ def cast_design_skill(caster, game_state, token=None):
             enemy.design_phoenix_wrath_accum = 0.0
             enemy.design_phoenix_wrath_source = caster
     elif token == "xuanwu_bulwark":
-        caster.design_xuan_bulwark_shield = XUANWU_BULWARK_SHIELD_BASE + XUANWU_BULWARK_SHIELD_PER_SHELL * caster.design_shell_stacks
+        caster.design_xuan_bulwark_shield = (
+            caster.max_hp * XUANWU_BULWARK_SHIELD_HP_RATIO
+            + XUANWU_BULWARK_SHIELD_PER_SHELL * caster.design_shell_stacks
+        )
         caster.design_xuan_bulwark_timer = XUANWU_BULWARK_DURATION
         caster.design_xuan_bulwark_broken_triggered = False
         caster.design_damage_reduction = max(caster.design_damage_reduction, XUANWU_BULWARK_DAMAGE_REDUCTION)
