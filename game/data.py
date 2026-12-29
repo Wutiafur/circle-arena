@@ -1155,10 +1155,12 @@ RAIL_WIDTH = 44.0
 RAIL_SPEED = 720.0
 RAIL_ENTER_DELAY = 0.5
 RAIL_TRACK_DURATION = 1.2
-RAIL_DAMAGE = 55.0
+RAIL_DAMAGE = 60.0
+RAIL_DAMAGE_ATTACK_RATIO = 2.5
 RAIL_STUN_DURATION = 0.8
 RAIL_KNOCKBACK = 80.0
-RAIL_GRIND_DAMAGE = 6.0
+RAIL_GRIND_DAMAGE = 2.4
+RAIL_GRIND_ATTACK_RATIO = 0.1
 RAIL_GRIND_INTERVAL = 0.5
 RAIL_TAKEN_MP_RATIO = 0.05
 RAIL_BODY_COLOR = (128, 138, 148)
@@ -4551,6 +4553,9 @@ TOKEN_DAMAGE_ROWS = {
         ("季风骤雨", "全屏大雨持续 {DESIGN_RAIN_DURATION:g} 秒；每 {DESIGN_RAIN_INTERVAL:g} 秒造成 {DESIGN_RAIN_ATTACK_RATIO:.0%} 攻击力法术伤害"),
         ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
         ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
+    ],
+    "rail_train": [
+        ("铁轨过境", "锁定最近敌人方向，0.5秒后从屏幕外驶入长420宽44列车，沿线铺1.2秒虚线铁轨警示；车体扫过的敌人受（2.5×攻击力=60）物理伤害、垂直撞飞80距离并眩晕0.8秒（同一敌人仅撞飞一次）；被车体压住的敌人每0.5秒再受（0.1×攻击力=2.4）物理碾伤；列车驶出另一侧屏幕外后消失"),
     ],
     "soul_moth_silk": [
         ("蝶魄", "每次击杀+1层（上限3）；满3层自动进入幻蝶形态30秒并消耗全部蝶魄；形态期间击杀重置为30秒；结束清零"),

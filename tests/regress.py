@@ -8975,6 +8975,146 @@ def check_soul_moth_rework():
     print("[soulmoth] 噬魂蝶母重做 OK（1100HP/22攻 / 30秒幻蝶 / 魂蚕丝55+1.5秒束缚拉60 / 双发16+3%真伤 / 物抗1.5+闪避15%）")
 
 
+def check_railhog_rework():
+    """铁轨狂徒：列车2.5×攻击=60撞伤、垂直击飞80眩晕0.8、碾压0.1×攻击=2.4。"""
+    from game.character import Character
+    from unittest.mock import patch as mock_patch
+    import pygame as pg
+
+    job = "DesignRole111_railhog"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "铁轨狂徒"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1250.0) < 1e-6
+    assert abs(data["attack_damage"] - 24.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.2) < 1e-6
+    assert abs(data["move_speed"] - 90.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(game.RAIL_LENGTH - 420.0) < 1e-6
+    assert abs(game.RAIL_WIDTH - 44.0) < 1e-6
+    assert abs(game.RAIL_ENTER_DELAY - 0.5) < 1e-6
+    assert abs(game.RAIL_TRACK_DURATION - 1.2) < 1e-6
+    assert abs(game.RAIL_DAMAGE_ATTACK_RATIO - 2.5) < 1e-6
+    assert abs(game.RAIL_DAMAGE - 60.0) < 1e-6
+    assert abs(game.RAIL_STUN_DURATION - 0.8) < 1e-6
+    assert abs(game.RAIL_KNOCKBACK - 80.0) < 1e-6
+    assert abs(game.RAIL_GRIND_ATTACK_RATIO - 0.1) < 1e-6
+    assert abs(game.RAIL_GRIND_DAMAGE - 2.4) < 1e-6
+    assert abs(game.RAIL_GRIND_INTERVAL - 0.5) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("锁定最近敌人方向",
+                   "0.5 秒内从屏幕外驶入一辆巨型列车",
+                   "长 420 宽 44", "1.2 秒虚线铁轨警示",
+                   "车体扫过的敌人受到（2.5*攻击力）物理伤害",
+                   "被垂直撞飞 80 距离并眩晕 0.8 秒",
+                   "同一敌人仅撞飞一次",
+                   "被车体压住的敌人每 0.5 秒再受（0.1*攻击力）点碾伤",
+                   "列车驶出另一侧屏幕外后消失"):
+        assert phrase in description, "铁轨狂徒技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("锁定最近敌人方向", "0.5秒后从屏幕外驶入",
+                   "长420宽44列车", "铺1.2秒虚线铁轨警示",
+                   "（2.5×攻击力=60）物理伤害",
+                   "垂直撞飞80距离并眩晕0.8秒",
+                   "同一敌人仅撞飞一次",
+                   "每0.5秒再受（0.1×攻击力=2.4）物理碾伤",
+                   "驶出另一侧屏幕外后消失"):
+        assert phrase in rows_text, "铁轨狂徒技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, positions=((500, 300),), target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index, pos in enumerate(positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    def effects_of(state, effect_type):
+        return [
+            effect for effect in state["design_effects"]
+            if effect.effect_type == effect_type
+        ]
+
+    # 铁轨过境：方向最近敌人；警示1.2秒；列车0.5秒后入场，420×44
+    state0, caster0, targets0 = duel(111001)
+    target0 = targets0[0]
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    tracks0 = effects_of(state0, "rail_track")
+    trains0 = effects_of(state0, "rail_train")
+    assert len(tracks0) == 1 and len(trains0) == 1, \
+        "铁轨过境没有生成警示与列车"
+    track0 = tracks0[0]
+    train0 = trains0[0]
+    assert abs(track0.lifetime - 1.2) < 1e-6
+    assert abs(track0.data.get("length", 0.0) - 420.0) < 1e-6
+    assert abs(track0.data.get("width", 0.0) - 44.0) < 1e-6
+    assert abs(track0.direction.x - 1.0) < 1e-6, "列车没有朝最近敌人方向"
+    assert abs(train0.data.get("delay", 0.0) - 0.5) < 1e-6
+    assert abs(train0.data.get("length", 0.0) - 420.0) < 1e-6
+    assert abs(train0.data.get("width", 0.0) - 44.0) < 1e-6
+    assert abs(train0.data.get("damage", 0.0) - 60.0) < 1e-6, \
+        "列车撞伤快照不是2.5×24=60"
+    assert abs(train0.data.get("grind_damage", 0.0) - 2.4) < 1e-6, \
+        "碾伤快照不是0.1×24=2.4"
+    # 首撞：60物理、垂直击飞80、眩晕0.8
+    train0.data["delay"] = 0.0
+    train0.pos = pg.Vector2(500, 300)
+    with mock_patch("game.engine.random.choice", return_value=1.0):
+        train0.update(0.01, state0)
+    assert abs((5000.0 - target0.hp) - 60.0) < 1e-6, \
+        "车体扫过伤害不是2.5×24=60"
+    assert abs(target0.stun_timer - 0.8) < 1e-6, "撞飞没有眩晕0.8秒"
+    assert abs(target0.pos.y - 380.0) < 1e-6, \
+        "车体没有把目标垂直撞飞80距离"
+    assert abs(target0.pos.x - 500.0) < 1e-6
+    # 同一敌人只撞飞一次：再次压到车体不再触发首撞
+    target0.pos = pg.Vector2(540, 300)
+    target0.update_rect()
+    hp_after_first = target0.hp
+    train0.update(0.01, state0)
+    assert abs(target0.hp - hp_after_first) < 1e-6, \
+        "同一敌人被重复撞伤"
+    assert abs(target0.pos.y - 300.0) < 1e-6, "同一敌人被重复撞飞"
+
+    # 碾压：被压住每0.5秒受0.1×24=2.4物理伤害
+    state1, caster1, targets1 = duel(111011)
+    target1 = targets1[0]
+    caster1.mp = caster1.max_mp
+    caster1.cast_skill(state1)
+    train1 = effects_of(state1, "rail_train")[0]
+    train1.data["delay"] = 0.0
+    train1.data["speed"] = 0.0
+    train1.pos = pg.Vector2(500, 300)
+    train1.hit_ids.add(id(target1))
+    train1.hit_counts = {}
+    assert abs(train1.data.get("grind_damage", 0.0) - 2.4) < 1e-6
+    train1.update(0.5, state1)
+    assert abs((5000.0 - target1.hp) - 2.4) < 1e-6, \
+        "被压住0.5秒没有受到2.4碾伤"
+    assert target1.stun_timer == 0.0, "碾伤错误触发眩晕"
+    train1.update(0.5, state1)
+    assert abs((5000.0 - target1.hp) - 4.8) < 1e-6, \
+        "碾伤没有每0.5秒持续触发"
+    print("[railhog] 铁轨狂徒重做 OK（420×44列车 / 0.5秒入场+1.2秒警示 / 撞伤60+击飞80眩晕0.8 / 碾伤2.4每0.5秒）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -9081,5 +9221,6 @@ if __name__ == "__main__":
     check_riftbreaker_rework()
     check_soul_casket_rework()
     check_soul_moth_rework()
+    check_railhog_rework()
     check_boss_portraits()
     print("ALL PASS")
