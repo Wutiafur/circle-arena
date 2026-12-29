@@ -1248,10 +1248,12 @@ RAIKIRI_SKILL_HIT_MP = 15.0
 RAIKIRI_COLOR = (120, 200, 255)
 # 118 潮汐妖灵 涓灵
 TIDE_SPRITE_JOB_NAME = "DesignRole118_tide_sprite"
-TIDE_LINK_DURATION = 6.0
+TIDE_LINK_DURATION = 8.0
 TIDE_HEAL_INTERVAL = 2.0
-TIDE_HEAL_RATIO = 0.015
-TIDE_CC_REDUCTION = 0.20
+TIDE_HEAL_RATIO = 0.025
+TIDE_CC_REDUCTION = 0.0
+TIDE_LINK_DAMAGE_REDUCTION = 0.20
+TIDE_LINK_MP_COST = 100.0
 TIDE_MP_RATIO = 0.03
 TIDE_COLOR = (86, 200, 230)
 # 涌泉祭司【甘泉涌动】：全队回复 25% 最大生命，并获得 3 秒减伤 30%
@@ -4560,6 +4562,11 @@ TOKEN_DAMAGE_ROWS = {
         ("季风骤雨", "全屏大雨持续 {DESIGN_RAIN_DURATION:g} 秒；每 {DESIGN_RAIN_INTERVAL:g} 秒造成 {DESIGN_RAIN_ATTACK_RATIO:.0%} 攻击力法术伤害"),
         ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
         ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
+    ],
+    "tide_link": [
+        ("潮汐守护", "涓流链接持续期间，全体链接成员每2秒回复2.5%最大生命"),
+        ("水灵祝福", "涓流链接期间，全体链接成员受到的所有伤害-20%"),
+        ("涓流", "消耗100MP；仅团队战且同队≥2人时生效；链接全体同队成员（含自己）8秒；任一成员受伤按链接人数均摊（每人1/N）；涓灵本尊死亡时立即断裂"),
     ],
     "raikiri_first": [
         ("雷痕", "技能命中叠1层（上限3层），每层使目标减速5%；普攻命中带雷痕目标触发闪电链：对附近另一敌人造成50%普攻伤害法术伤害并消耗1层"),

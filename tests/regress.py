@@ -9868,6 +9868,158 @@ def check_raikiri_blademaster_rework():
     print("[raikiri] 雷切剑豪重做 OK（段1 39物理+减速25% / 段2 52法术直线80定身0.8 / 段3 78法术半径90眩晕1 / 流光链50%并消耗1层）")
 
 
+def check_tide_sprite_rework():
+    """潮汐妖灵：100MP涓流、2.5%周期回复、20%减伤与均摊链接。"""
+    from game.character import Character
+
+    job = "DesignRole118_tide_sprite"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "潮汐妖灵 涓灵"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1300.0) < 1e-6
+    assert abs(data["attack_damage"] - 10.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.85) < 1e-6
+    assert abs(data["move_speed"] - 95.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert abs(game.TIDE_LINK_MP_COST - 100.0) < 1e-6
+    assert abs(game.TIDE_LINK_DURATION - 8.0) < 1e-6
+    assert abs(game.TIDE_HEAL_INTERVAL - 2.0) < 1e-6
+    assert abs(game.TIDE_HEAL_RATIO - 0.025) < 1e-6
+    assert abs(game.TIDE_LINK_DAMAGE_REDUCTION - 0.20) < 1e-6
+    assert abs(game.TIDE_CC_REDUCTION) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("被动1-潮汐守护：涓流链接持续期间，全体链接成员每 2 秒回复 2.5% 最大生命",
+                   "被动2-水灵祝福：主动技能涓流链接期间，全体链接成员受到的所有伤害-20%",
+                   "主动-涓流100mp",
+                   "仅团队战生效——只链接同队成员，死斗战无同队则无效",
+                   "开启链接全体同队成员（含自己，共 8 秒）",
+                   "按链接人数均摊给全体（每人承受 1/N）",
+                   "涓灵本尊死亡时链接立即断裂"):
+        assert phrase in description, "潮汐妖灵技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("涓流链接持续期间，全体链接成员每2秒回复2.5%最大生命",
+                   "涓流链接期间，全体链接成员受到的所有伤害-20%",
+                   "消耗100MP", "仅团队战且同队≥2人时生效",
+                   "链接全体同队成员（含自己）8秒",
+                   "任一成员受伤按链接人数均摊（每人1/N）",
+                   "涓灵本尊死亡时立即断裂"):
+        assert phrase in rows_text, "潮汐妖灵技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, allies=2):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 1300.0
+        caster.hp = 1300.0
+        team = [caster]
+        for index in range(allies):
+            ally = Character(
+                "DesignRole79_outlaw", id_base + 1 + index,
+                (350 + 50 * index, 300), owner_id=1,
+            )
+            ally.spawn_fx_timer = 0.0
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.max_hp = 1000.0
+            ally.hp = 1000.0
+            team.append(ally)
+        enemy = Character("DesignRole79_outlaw", id_base + 10, (600, 300), owner_id=2)
+        enemy.spawn_fx_timer = 0.0
+        enemy.physical_resistance = 1.0
+        enemy.spell_resistance = 1.0
+        enemy.max_hp = 5000.0
+        enemy.hp = 5000.0
+        state["characters"] = team + [enemy]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, team[1:], enemy
+
+    # 主动涓流：100MP；含自己的全体同队链接，持续8秒
+    state0, caster0, allies0, enemy0 = duel(118001)
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    assert abs(caster0.mp) < 1e-6, "涓流没有消耗100MP"
+    for member in [caster0] + allies0:
+        assert member.design_tide_link_active, "同队成员没有被链接（应含自己）"
+        assert abs(member.design_tide_link_timer - 8.0) < 1e-6
+        assert member.design_tide_hub_id == caster0.id
+    assert not enemy0.design_tide_link_active
+    # 不足100MP不释放；死斗/无其他同队无效
+    state1, caster1, allies1, enemy1 = duel(118011)
+    caster1.mp = 99.0
+    caster1.cast_skill(state1)
+    assert not caster1.design_tide_link_active and not allies1[0].design_tide_link_active, \
+        "不足100MP仍释放涓流"
+    state2, caster2, _, enemy2 = duel(118021, allies=0)
+    caster2.mp = caster2.max_mp
+    caster2.cast_skill(state2)
+    assert not caster2.design_tide_link_active, \
+        "死斗/无同队时仍生成涓流链接"
+
+    # 被动1：每2秒全体链接成员回复2.5%最大生命
+    caster0.hp = 500.0
+    for ally in allies0:
+        ally.hp = 500.0
+    caster0.process_effects(2.0, state0)
+    assert abs(caster0.hp - (500.0 + 1300.0 * 0.025)) < 1e-6, \
+        "涓灵本尊没有每2秒回复2.5%最大生命"
+    for ally in allies0:
+        assert abs(ally.hp - (500.0 + 1000.0 * 0.025)) < 1e-6, \
+            "链接队友没有每2秒回复2.5%最大生命"
+
+    # 被动2+均摊：任一成员受伤先-20%，再按3人均摊（每人1/3）
+    for member in [caster0] + allies0:
+        member.hp = member.max_hp
+    target_hit0 = allies0[0]
+    target_hit0.take_damage(
+        100.0, source=enemy0, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    expected_share = 100.0 * 0.80 / 3.0
+    for member in [caster0] + allies0:
+        assert abs((member.max_hp - member.hp) - expected_share) < 1e-6, \
+            "链接未按-20%后由3人各承担1/3均摊"
+    # 控制不再减少；仅替换为全伤害-20%
+    target_hit0.apply_slow(0.5, 2.0)
+    assert abs(target_hit0.slow_factor - 0.5) < 1e-6 and abs(target_hit0.slow_timer - 2.0) < 1e-6, \
+        "旧版控制时长-20%仍错误生效"
+
+    # 持续8秒后自动断开
+    state3, caster3, allies3, enemy3 = duel(118031)
+    caster3.mp = caster3.max_mp
+    caster3.cast_skill(state3)
+    caster3.process_effects(7.9, state3)
+    assert caster3.design_tide_link_active
+    caster3.process_effects(0.2, state3)
+    for member in [caster3] + allies3:
+        assert not member.design_tide_link_active, "8秒后链接没有解除"
+        assert member.design_tide_link_timer == 0.0
+        assert member.design_tide_hub_id is None
+
+    # 涓灵本尊死亡：链接立即断裂
+    state4, caster4, allies4, enemy4 = duel(118041)
+    caster4.mp = caster4.max_mp
+    caster4.cast_skill(state4)
+    caster4.hp = 1.0
+    caster4.take_damage(
+        100.0, source=enemy4, damage_type="design_physical_probe",
+        game_state=state4,
+    )
+    assert not caster4.alive
+    for member in allies4:
+        assert not member.design_tide_link_active, "涓灵死亡后队友链接没有断裂"
+        assert member.design_tide_link_timer == 0.0
+        assert member.design_tide_hub_id is None
+    print("[tidesprite] 潮汐妖灵重做 OK（100MP 8秒涓流 / 每2秒2.5%回复 / 全伤-20%后按人数均摊 / 死亡断裂）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -9980,5 +10132,6 @@ if __name__ == "__main__":
     check_void_banisher_rework()
     check_sparrowhost_rework()
     check_raikiri_blademaster_rework()
+    check_tide_sprite_rework()
     check_boss_portraits()
     print("ALL PASS")

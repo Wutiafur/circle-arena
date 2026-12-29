@@ -8563,6 +8563,12 @@ class Character:
             damage *= 1.0 - self.hammer_faction_reduction
         if getattr(self, "prelate_lone_buff", False) and damage > 0:
             damage *= 1.0 - PRELATE_LONE_REDUCTION
+        if (
+            self.design_tide_link_active
+            and not self._tide_share
+            and damage > 0
+        ):
+            damage *= 1.0 - TIDE_LINK_DAMAGE_REDUCTION
         if self.design_tide_link_active and not self._tide_share and damage > 0 and game_state is not None:
             members = [m for m in game_state.get("characters", []) if m.alive and getattr(m, "design_tide_link_active", False)]
             if len(members) >= 2:
@@ -11420,15 +11426,41 @@ class Character:
         if self.design_sparrow_fury_timer > 0:
             self.design_sparrow_fury_timer = max(0.0, self.design_sparrow_fury_timer - dt)
         if self.design_tide_link_active:
-            self.design_tide_link_timer = max(0.0, self.design_tide_link_timer - dt)
-            self.design_tide_heal_tick += dt
-            while self.design_tide_heal_tick >= TIDE_HEAL_INTERVAL:
-                self.design_tide_heal_tick -= TIDE_HEAL_INTERVAL
-                self.heal(self.max_hp * TIDE_HEAL_RATIO)
-            if self.design_tide_link_timer <= 0:
-                self.design_tide_link_active = False
-                self.design_tide_link_timer = 0.0
-                self.design_tide_hub_id = None
+            # 链接生命周期与周期治疗由涓灵本体统一结算
+            if self.design_tide_hub_id == self.id:
+                self.design_tide_link_timer = max(
+                    0.0, self.design_tide_link_timer - dt
+                )
+                self.design_tide_heal_tick += dt
+                while self.design_tide_heal_tick >= TIDE_HEAL_INTERVAL:
+                    self.design_tide_heal_tick -= TIDE_HEAL_INTERVAL
+                    if game_state is not None:
+                        for member in game_state.get("characters", []):
+                            if (
+                                member.alive
+                                and getattr(member, "design_tide_link_active", False)
+                                and getattr(member, "design_tide_hub_id", None)
+                                == self.id
+                            ):
+                                member.heal(
+                                    member.max_hp * TIDE_HEAL_RATIO
+                                )
+                    else:
+                        self.heal(self.max_hp * TIDE_HEAL_RATIO)
+                if self.design_tide_link_timer <= 0:
+                    if game_state is not None:
+                        for member in game_state.get("characters", []):
+                            if (
+                                getattr(member, "design_tide_hub_id", None)
+                                == self.id
+                            ):
+                                member.design_tide_link_active = False
+                                member.design_tide_link_timer = 0.0
+                                member.design_tide_hub_id = None
+                    self.design_tide_link_active = False
+                    self.design_tide_link_timer = 0.0
+                    self.design_tide_hub_id = None
+                    self.design_tide_heal_tick = 0.0
         else:
             self.design_tide_heal_tick = 0.0
         if self.design_blood_feast_timer > 0:

@@ -6748,6 +6748,8 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, BLOODSUCKER_COLOR, radius=20, thickness=3, burst_count=14)
         return True
     elif role_num == 118 or token == "tide_link":
+        if caster.mp + 1e-6 < TIDE_LINK_MP_COST:
+            return False
         if caster.design_tide_link_active:
             for ally in game_state.get("characters", []):
                 if getattr(ally, "design_tide_hub_id", None) == caster.id:
@@ -6758,7 +6760,12 @@ def cast_design_skill(caster, game_state, token=None):
             caster.design_tide_link_timer = 0.0
             caster.design_tide_hub_id = None
             return True
-        allies = [c for c in game_state.get("characters", []) if c.alive and c.owner_id == caster.owner_id]
+        allies = [
+            c for c in game_state.get("characters", [])
+            if c.alive
+            and c.owner_id == caster.owner_id
+            and not getattr(c, "design_banished", False)
+        ]
         if len(allies) < 2:
             return False  # 团队战才有效（无同队无法链接）
         for ally in allies:
