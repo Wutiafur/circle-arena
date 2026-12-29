@@ -8761,6 +8761,220 @@ def check_soul_casket_rework():
     print("[soulcasket] 魂缚剑匣重做 OK（1200HP/18攻 / 剑灵18攻1.4s600血 / 90%吸收+10%真传 / 8秒重生 / 九连45+5%已损·50%暴击150%·12段封顶·击杀转火）")
 
 
+def check_soul_moth_rework():
+    """噬魂蝶母：22攻、30秒幻蝶、双发16+3%真伤、物理抗性1.5与魂蚕丝55。"""
+    from game.character import Character
+    from unittest.mock import patch as mock_patch
+
+    job = "DesignRole110_soul_moth"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "噬魂蝶母"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1100.0) < 1e-6
+    assert abs(data["attack_damage"] - 22.0) < 1e-6, "噬魂蝶母攻击不是22"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 125.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 275.0) < 1e-6
+    assert abs(game.SOUL_MOTH_MOTH_DURATION - 30.0) < 1e-6
+    assert abs(game.SOUL_MOTH_FORM_ATTACK_DAMAGE - 16.0) < 1e-6
+    assert abs(game.SOUL_MOTH_FORM_ACCELERATION - 0.9) < 1e-6
+    assert abs(game.SOUL_MOTH_FORM_MOVE_BONUS - 0.16) < 1e-6
+    assert abs(game.SOUL_MOTH_FORM_PHYSICAL_RESISTANCE - 1.5) < 1e-6
+    assert abs(game.SOUL_MOTH_SILK_ATTACK_RATIO - 2.5) < 1e-6
+    assert abs(game.SOUL_MOTH_SILK_DAMAGE - 55.0) < 1e-6
+    assert abs(game.SOUL_MOTH_SILK_DRAG - 60.0) < 1e-6
+    assert abs(game.SOUL_MOTH_SILK_ROOT_DURATION - 1.5) < 1e-6
+    assert abs(game.SOUL_MOTH_TRUE_RATIO - 0.03) < 1e-6
+    assert abs(game.SOUL_MOTH_POISON_CHANCE_FORM - 0.40) < 1e-6
+    assert abs(game.SOUL_MOTH_LIFESTEAL_RATIO - 0.10) < 1e-6
+    assert abs(game.SOUL_MOTH_EVADE_CHANCE - 0.15) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("满 3 层自动进入【幻蝶形态】30 秒",
+                   "形态期间每击杀 1 名敌人将形态时间重置回 30 秒",
+                   "造成2.5*攻击力的法术伤害",
+                   "全场 3 名随机敌人各受 25 法术伤害并被迷惑 1 秒",
+                   "每发 16 伤害，共32",
+                   "每发附带目标最大生命值 3% 真实伤害",
+                   "攻击次数 2 连发、攻速 0.9 秒",
+                   "移速提升至 1.45", "物理抗性降至 1.5",
+                   "每发 40% 概率 1 层中毒且命中吸血 10%",
+                   "受击有 15% 概率闪避"):
+        assert phrase in description, "噬魂蝶母技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每次击杀+1层（上限3）",
+                   "满3层自动进入幻蝶形态30秒并消耗全部蝶魄",
+                   "形态期间击杀重置为30秒", "结束清零",
+                   "束缚最近1名敌人1.5秒并拉向自身60距离",
+                   "（2.5×攻击力=55）法术伤害",
+                   "全场随机3名敌人各受25法术伤害并被迷惑1秒（无法普攻）",
+                   "每发16伤害（共32）",
+                   "目标最大生命3%真实伤害",
+                   "2连发、攻速0.9秒", "移速1.45",
+                   "物理抗性1.5",
+                   "每发40%概率1层中毒且命中吸血10%",
+                   "受击15%概率闪避"):
+        assert phrase in rows_text, "噬魂蝶母技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, positions=((350, 300),), target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 0.6
+        caster.spell_resistance = 0.85
+        caster._soul_moth_base_physical_resistance = 0.6
+        targets = []
+        for index, pos in enumerate(positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    def advance_projectiles(state, seconds=1.6, dt=0.02):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                if projectile.alive:
+                    projectile.update(dt, state)
+            state["projectiles"] = [
+                p for p in state["projectiles"] if p.alive
+            ]
+
+    # 常态普攻为22法术
+    state0, caster0, targets0 = duel(110001, positions=((500, 300),))
+    target0 = targets0[0]
+    with mock_patch("game.engine.random.random", return_value=0.9):
+        caster0.fire_basic_attack(target0, state0)
+        advance_projectiles(state0)
+    assert abs((5000.0 - target0.hp) - 22.0) < 1e-6, \
+        "常态普攻不是22法术伤害"
+
+    # 魂蚕丝：束缚1.5秒、拉近60、伤害2.5×22=55
+    state1, caster1, targets1 = duel(110011, positions=((500, 300),))
+    target1 = targets1[0]
+    caster1.mp = caster1.max_mp
+    caster1.cast_skill(state1)
+    assert abs((5000.0 - target1.hp) - 55.0) < 1e-6, \
+        "魂蚕丝伤害不是2.5×22=55"
+    assert abs(target1.root_timer - 1.5) < 1e-6, "魂蚕丝没有束缚1.5秒"
+    assert abs(target1.pos.x - 440.0) < 1e-6, "魂蚕丝没有把目标拉向自身60"
+
+    # 蝶魄：击杀叠层，满3层进入30秒幻蝶形态并清空蝶魄；击杀重置30秒
+    state2, caster2, targets2 = duel(110021, positions=((350, 300),))
+    first2 = targets2[0]
+    caster2.design_soul_moth_soul = 2
+    first2.hp = 100.0
+    with mock_patch("game.engine.random.random", return_value=0.9):
+        first2.take_damage(
+            99999.0, source=caster2, damage_type="design_spell_probe",
+            game_state=state2,
+        )
+    assert caster2.design_soul_moth_form, "满3层蝶魄没有进入幻蝶形态"
+    assert abs(caster2.design_soul_moth_timer - 30.0) < 1e-6, \
+        "幻蝶形态持续时间不是30秒"
+    assert caster2.design_soul_moth_soul == 0, "进入形态没有消耗全部蝶魄"
+    assert abs(caster2.physical_resistance - 1.5) < 1e-6, \
+        "幻蝶形态物理抗性不是1.5"
+    second2 = Character("DesignRole79_outlaw", 110023, (360, 300), owner_id=2)
+    second2.spawn_fx_timer = 0.0
+    second2.physical_resistance = 1.0
+    second2.spell_resistance = 1.0
+    second2.max_hp = 5000.0
+    second2.hp = 100.0
+    state2["characters"].append(second2)
+    caster2.design_soul_moth_timer = 5.0
+    with mock_patch("game.engine.random.random", return_value=0.9):
+        second2.take_damage(
+            99999.0, source=caster2, damage_type="design_spell_probe",
+            game_state=state2,
+        )
+    assert abs(caster2.design_soul_moth_timer - 30.0) < 1e-6, \
+        "形态期间击杀没有把时间重置为30秒"
+    assert caster2.design_soul_moth_soul == 0
+    caster2.process_effects(0.1, state2)
+    assert caster2.design_soul_moth_form
+
+    # 幻蝶形态：双发16/发+每发3%最大生命真实；2连发；攻速0.9；移速×1.16；物抗1.5
+    state3, caster3, targets3 = duel(110031, positions=((340, 300),))
+    target3 = targets3[0]
+    caster3.enter_soul_moth_form(state3)
+    caster3.hp = 1000.0
+    assert caster3.design_soul_moth_form
+    assert abs(caster3.get_speed_modifier() - 1.16) < 1e-6, \
+        "幻蝶形态移速不是1.45档（125×1.16=145）"
+    assert abs(caster3.move_speed * caster3.get_speed_modifier() - 145.0) < 1e-6
+    assert abs(caster3.get_basic_attack_cooldown() - 0.9) < 1e-6, \
+        "幻蝶形态攻速不是0.9秒"
+    with mock_patch("game.engine.random.random", return_value=0.9):
+        caster3.fire_basic_attack(target3, state3)
+        assert len(state3["projectiles"]) == 2, "幻蝶形态不是双发"
+        assert all(
+            abs(projectile.damage - 16.0) < 1e-6
+            for projectile in state3["projectiles"]
+        ), "幻蝶形态每发伤害不是16"
+        advance_projectiles(state3)
+    expected_per_hit3 = 16.0 + 5000.0 * 0.03
+    assert abs((5000.0 - target3.hp) - expected_per_hit3 * 2) < 1e-4, \
+        "幻蝶双发伤害不是每发16+3%最大生命真实"
+    assert abs(caster3.hp - (1000.0 + 2 * 16.0 * 0.10)) < 1e-6, \
+        "幻蝶命中吸血不是每发伤害的10%"
+    assert target3.poison_stacks == 0
+    # 物抗1.5 → 受到100物理为150；15%闪避：随机<0.15时免伤
+    caster3.hp = 1000.0
+    with mock_patch("game.engine.random.random", return_value=0.9):
+        caster3.take_damage(
+            100.0, source=target3, damage_type="design_physical_probe",
+            game_state=state3,
+        )
+    assert abs(caster3.hp - 850.0) < 1e-6, \
+        "幻蝶形态物理抗性1.5没有使100物理变150"
+    caster3.hp = 1000.0
+    with mock_patch("game.engine.random.random", return_value=0.0):
+        evaded = caster3.take_damage(
+            100.0, source=target3, damage_type="design_physical_probe",
+            game_state=state3,
+        )
+    assert evaded == 0.0 and abs(caster3.hp - 1000.0) < 1e-6, \
+        "幻蝶形态15%闪避未生效"
+    # 形态结束：物理抗性恢复、蝶魄清零
+    caster3.design_soul_moth_soul = 2
+    caster3.process_effects(30.1, state3)
+    assert not caster3.design_soul_moth_form
+    assert abs(caster3.physical_resistance - 0.6) < 1e-6, \
+        "幻蝶形态结束没有恢复物理抗性0.6"
+    assert caster3.design_soul_moth_soul == 0, "形态结束没有清空蝶魄"
+
+    # 幻蝶纷飞：形态中主动变为随机3名敌人25法伤+迷惑1秒，不触发魂蚕丝
+    state4, caster4, targets4 = duel(
+        110041,
+        positions=((400, 300), (430, 300), (460, 300), (490, 300)),
+    )
+    caster4.enter_soul_moth_form(state4)
+    caster4.mp = caster4.max_mp
+    with mock_patch("game.engine.random.random", return_value=0.9):
+        caster4.cast_skill(state4)
+    damaged4 = [target for target in targets4 if target.hp < 5000.0]
+    untouched4 = [target for target in targets4 if target.hp == 5000.0]
+    assert len(damaged4) == 3 and len(untouched4) == 1, \
+        "幻蝶纷飞没有命中随机3名敌人"
+    for target in damaged4:
+        assert abs((5000.0 - target.hp) - 25.0) < 1e-6, \
+            "幻蝶纷飞伤害不是25法术"
+        assert abs(target.design_confuse_timer - 1.0) < 1e-6, \
+            "幻蝶纷飞没有迷惑1秒"
+        assert target.root_timer == 0.0, "形态技能错误触发了魂蚕丝束缚"
+    print("[soulmoth] 噬魂蝶母重做 OK（1100HP/22攻 / 30秒幻蝶 / 魂蚕丝55+1.5秒束缚拉60 / 双发16+3%真伤 / 物抗1.5+闪避15%）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -8866,5 +9080,6 @@ if __name__ == "__main__":
     check_abyssal_watcher_rework()
     check_riftbreaker_rework()
     check_soul_casket_rework()
+    check_soul_moth_rework()
     check_boss_portraits()
     print("ALL PASS")

@@ -1128,17 +1128,19 @@ SOUL_BLADE_TRUE_DAMAGE_INCREASE = 1.00
 # 110 噬魂蝶母
 SOUL_MOTH_JOB_NAME = "DesignRole110_soul_moth"
 SOUL_MOTH_MOTH_SOUL_LIMIT = 3
-SOUL_MOTH_MOTH_DURATION = 10.0
+SOUL_MOTH_MOTH_DURATION = 30.0
 SOUL_MOTH_POISON_CHANCE_NORMAL = 0.20
 SOUL_MOTH_POISON_CHANCE_FORM = 0.40
 SOUL_MOTH_LIFESTEAL_RATIO = 0.10
 SOUL_MOTH_TRUE_RATIO = 0.03
 SOUL_MOTH_EVADE_CHANCE = 0.15
-SOUL_MOTH_FORM_ATTACK_DAMAGE = 8.0
+SOUL_MOTH_FORM_ATTACK_DAMAGE = 16.0
 SOUL_MOTH_FORM_ACCELERATION = 0.9
 SOUL_MOTH_FORM_MOVE_BONUS = 0.16
 SOUL_MOTH_FORM_PHYS_RESIST_DELTA = 0.10
-SOUL_MOTH_SILK_DAMAGE = 30.0
+SOUL_MOTH_FORM_PHYSICAL_RESISTANCE = 1.5
+SOUL_MOTH_SILK_DAMAGE = 55.0
+SOUL_MOTH_SILK_ATTACK_RATIO = 2.5
 SOUL_MOTH_SILK_DRAG = 60.0
 SOUL_MOTH_SILK_ROOT_DURATION = 1.5
 SOUL_MOTH_FLUTTER_TARGETS = 3
@@ -4549,6 +4551,12 @@ TOKEN_DAMAGE_ROWS = {
         ("季风骤雨", "全屏大雨持续 {DESIGN_RAIN_DURATION:g} 秒；每 {DESIGN_RAIN_INTERVAL:g} 秒造成 {DESIGN_RAIN_ATTACK_RATIO:.0%} 攻击力法术伤害"),
         ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
         ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
+    ],
+    "soul_moth_silk": [
+        ("蝶魄", "每次击杀+1层（上限3）；满3层自动进入幻蝶形态30秒并消耗全部蝶魄；形态期间击杀重置为30秒；结束清零"),
+        ("魂蚕丝", "束缚最近1名敌人1.5秒并拉向自身60距离，造成（2.5×攻击力=55）法术伤害"),
+        ("幻蝶纷飞", "仅幻蝶形态可用：全场随机3名敌人各受25法术伤害并被迷惑1秒（无法普攻）"),
+        ("幻蝶形态", "普攻双发，每发16伤害（共32）并附带目标最大生命3%真实伤害；2连发、攻速0.9秒；移速1.45；物理抗性1.5；每发40%概率1层中毒且命中吸血10%；受击15%概率闪避"),
     ],
     "soul_nine_slash": [
         ("魂锁双灵", "本体不移动不攻击，由剑灵索敌近战；打在剑灵身上的伤害90%由剑灵吸收、10%以真实伤害传导本体；剑灵死亡后8秒重生，重生期间本体承受全部伤害；本体死亡时剑灵同步消亡"),

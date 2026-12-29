@@ -6875,7 +6875,12 @@ def cast_design_skill(caster, game_state, token=None):
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is None:
             return False
-        target.take_damage(SOUL_MOTH_SILK_DAMAGE, source=caster, damage_type="design_spell_soul_moth_silk", game_state=game_state)
+        target.take_damage(
+            caster.base_attack_damage * SOUL_MOTH_SILK_ATTACK_RATIO,
+            source=caster,
+            damage_type="design_spell_soul_moth_silk",
+            game_state=game_state,
+        )
         drag = target.pos - caster.pos
         if drag.length_squared() > 0:
             pull_distance = min(SOUL_MOTH_SILK_DRAG, drag.length())

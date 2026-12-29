@@ -8421,7 +8421,7 @@ class Character:
         self.design_soul_moth_form = True
         self.design_soul_moth_timer = SOUL_MOTH_MOTH_DURATION
         self.design_soul_moth_soul = 0
-        self.physical_resistance = max(0.0, self._soul_moth_base_physical_resistance - SOUL_MOTH_FORM_PHYS_RESIST_DELTA)
+        self.physical_resistance = float(SOUL_MOTH_FORM_PHYSICAL_RESISTANCE)
         if game_state is not None:
             spawn_attack_impact(game_state, self.pos, SOUL_MOTH_FORM_COLOR, radius=30, thickness=4, lifetime=0.3, burst_count=16)
             sparks = game_state.setdefault("spell_trail_particles", [])
