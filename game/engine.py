@@ -8663,11 +8663,19 @@ def cast_design_skill(caster, game_state, token=None):
             if knock.length_squared() == 0:
                 knock = random_unit_vector()
             target.apply_knockup(knock, THUNDER_SIX_KNOCKUP_DISTANCE, THUNDER_SIX_KNOCKUP_DURATION)
+            six_first_damage = (
+                caster.base_attack_damage
+                * THUNDER_SIX_FIRST_ATTACK_RATIO
+            )
+            six_final_base = (
+                caster.base_attack_damage
+                * THUNDER_SIX_FINAL_ATTACK_RATIO
+            )
             for _ in range(5):
-                target.take_damage(THUNDER_SIX_FIRST_DAMAGE, source=caster, damage_type="design_physical_thunder_six", game_state=game_state)
+                target.take_damage(six_first_damage, source=caster, damage_type="design_physical_thunder_six", game_state=game_state)
             for enemy in enemies:
                 if enemy.alive and (enemy.pos - target.pos).length() <= THUNDER_SIX_FINAL_RADIUS + getattr(enemy, "radius", 0):
-                    final_damage = THUNDER_SIX_FINAL_DAMAGE
+                    final_damage = six_final_base
                     if enemy is target:
                         final_damage += max(0.0, target.max_hp - target.hp) * THUNDER_SIX_EXECUTE_RATIO
                     enemy.take_damage(final_damage, source=caster, damage_type="design_physical_thunder_lightning", game_state=game_state)
@@ -8679,9 +8687,14 @@ def cast_design_skill(caster, game_state, token=None):
         if slash_dir.length_squared() == 0:
             slash_dir = caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
         slash_dir = slash_dir.normalize()
-        for _ in range(3):
+        for segment_index in range(3):
+            dash_distance = (
+                THUNDER_SLASH_FIRST_DASH
+                if segment_index == 0
+                else THUNDER_SLASH_DASH
+            )
             start = pygame.Vector2(caster.pos)
-            end = caster.pos + slash_dir * THUNDER_SLASH_DASH
+            end = caster.pos + slash_dir * dash_distance
             end.x = clamp(end.x, ARENA_RECT.left + caster.radius, ARENA_RECT.right - caster.radius)
             end.y = clamp(end.y, ARENA_RECT.top + caster.radius, ARENA_RECT.bottom - caster.radius)
             game_state["beam_events"].append(BeamEvent(start, end, THUNDER_COLOR))

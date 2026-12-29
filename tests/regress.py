@@ -10307,6 +10307,154 @@ def check_kenshi_rework():
     print("[kenshi] 白狐武士重做 OK（3秒反击48+跳40+30%充能 / 每层狐印+25%最多4层 / 藏刀60+2层8%已损真伤）")
 
 
+def check_thunderblade_rework():
+    """迅雷剑豪：200+120×2三段冲刺、雷印强化与六连攻击力公式。"""
+    from game.character import Character
+    from unittest.mock import patch as mock_patch
+
+    job = "DesignRole121_thunderblade"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "迅雷剑豪"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1250.0) < 1e-6
+    assert abs(data["attack_damage"] - 24.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 120.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert abs(game.THUNDER_MARK_MAX - 4) < 1e-6
+    assert abs(game.THUNDER_ENHANCE_DURATION - 12.0) < 1e-6
+    assert abs(game.THUNDER_ENHANCE_ATTACK_BONUS - 0.08) < 1e-6
+    assert abs(game.THUNDER_BASIC_MARK_CHANCE - 0.25) < 1e-6
+    assert abs(game.THUNDER_SLASH_FIRST_DASH - 200.0) < 1e-6
+    assert abs(game.THUNDER_SLASH_DASH - 120.0) < 1e-6
+    assert abs(game.THUNDER_SLASH_DAMAGE - 55.0) < 1e-6
+    assert abs(game.THUNDER_SLASH_HEAL_CHAR - 35.0) < 1e-6
+    assert abs(game.THUNDER_SLASH_HEAL_PROP - 12.0) < 1e-6
+    assert abs(game.THUNDER_SLASH_RESIST_BONUS - 0.3) < 1e-6
+    assert abs(game.THUNDER_SLASH_MARK_DAMAGE_BONUS - 0.08) < 1e-6
+    assert abs(game.THUNDER_SIX_FIRST_ATTACK_RATIO - 3.0) < 1e-6
+    assert abs(game.THUNDER_SIX_FIRST_DAMAGE - 72.0) < 1e-6
+    assert abs(game.THUNDER_SIX_FINAL_ATTACK_RATIO - 2.0) < 1e-6
+    assert abs(game.THUNDER_SIX_FINAL_DAMAGE - 48.0) < 1e-6
+    assert abs(game.THUNDER_SIX_EXECUTE_RATIO - 0.06) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("叠满 4 层消耗全部雷印进入 12 秒强化状态，攻击力 +8%",
+                   "主动-霹雳一闪：指定最近敌人方向快速冲刺200距离",
+                   "路径上敌人受到物理伤害并叠 1 层【雷印】",
+                   "命中角色回复 35 生命，命中非角色回复 12 生命",
+                   "自动再冲刺两次120距离（共三段）",
+                   "冲刺期间物抗 +0.3、法抗 +0.3",
+                   "目标身上每层【雷印】使本次伤害 +8%",
+                   "前五段造成 3*攻击力 物理伤害",
+                   "最后一段触发落雷，对目标及周围敌人造成 2*攻击力 物理伤害",
+                   "目标已损失生命值 6% 的额外伤害"):
+        assert phrase in description, "迅雷剑豪技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("技能命中敌方角色叠1层雷印，普攻命中25%概率叠1层（上限4层）",
+                   "满4层清空雷印并进入12秒强化：攻击力+8%",
+                   "先冲刺200，再沿面朝方向自动冲刺两次120（共三段）",
+                   "路径上敌人受55物理伤害并叠1层雷印",
+                   "命中角色回复35生命、非角色回复12生命",
+                   "目标每层雷印使本次伤害+8%",
+                   "不可选中1秒，冲刺至最近敌人并击飞",
+                   "前五段各造成（3×攻击力=72）物理伤害",
+                   "最后一段落雷对目标及周围敌人造成（2×攻击力=48）物理伤害",
+                   "目标额外受已损生命6%伤害"):
+        assert phrase in rows_text, "迅雷剑豪技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, positions=((400, 300),), caster_hp=500.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 1250.0
+        caster.hp = caster_hp
+        targets = []
+        for index, pos in enumerate(positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = 5000.0
+            target.hp = 5000.0
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 第一形态：200+120+120三段；路径命中目标，2层雷印→伤害55×1.16=63.8，叠至3层；回35生命
+    state0, caster0, targets0 = duel(121001)
+    target0 = targets0[0]
+    target0.thunder_mark = 2
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    assert abs(caster0.pos.x - 740.0) < 1e-6, \
+        "三段冲刺总距离应为200+120+120=440"
+    assert abs((5000.0 - target0.hp) - 55.0 * 1.16) < 1e-6, \
+        "2层雷印没有使本次伤害+16%（55→63.8）"
+    assert target0.thunder_mark == 3, "技能命中没有叠1层雷印"
+    assert abs(caster0.hp - 535.0) < 1e-6, "命中角色没有回复35生命"
+    assert abs(caster0.thunder_resist_timer - 2.0) < 1e-6
+
+    # 叠满4层：清空雷印、进入12秒强化、普攻伤害+8%（24→25.92）
+    state1, caster1, targets1 = duel(121011)
+    target1 = targets1[0]
+    baseline_attack = caster1.get_current_basic_damage()
+    for expected_mark in (1, 2, 3):
+        caster1.thunder_add_mark(target1, state1)
+        assert target1.thunder_mark == expected_mark
+    caster1.thunder_add_mark(target1, state1)
+    assert target1.thunder_mark == 0, "满4层没有消耗全部雷印"
+    assert abs(caster1.thunder_enhance_timer - 12.0) < 1e-6, \
+        "满4层没有进入12秒强化"
+    enhanced_attack = caster1.get_current_basic_damage()
+    assert abs(enhanced_attack - baseline_attack * 1.08) < 1e-6, \
+        "强化态攻击力+8%未生效"
+
+    # 普攻25%概率叠雷印
+    state2, caster2, targets2 = duel(121021, positions=((340, 300),))
+    target2 = targets2[0]
+    caster2.attack_cooldown = 0.0
+    with mock_patch("game.character.random.random", return_value=0.0):
+        caster2.fire_basic_attack(target2, state2)
+    assert target2.thunder_mark == 1, "普攻命中25%概率未触发雷印"
+    state3, caster3, targets3 = duel(121031, positions=((340, 300),))
+    target3 = targets3[0]
+    caster3.attack_cooldown = 0.0
+    with mock_patch("game.character.random.random", return_value=0.999):
+        caster3.fire_basic_attack(target3, state3)
+    assert target3.thunder_mark == 0, "普攻25%判定失败仍叠加雷印"
+
+    # 强化态六连：不可选中1秒、击飞；前五段3×24=72共360；落雷2×24=48，目标额外已损6%；
+    # 周围敌人吃48；使用后强化结束回常态
+    state4, caster4, targets4 = duel(121041, positions=((400, 300), (450, 300)))
+    target4, nearby4 = targets4
+    caster4.thunder_enhance_timer = 12.0
+    caster4.mp = caster4.max_mp
+    caster4.cast_skill(state4)
+    assert abs(caster4.thunder_enhance_timer) < 1e-6, \
+        "六连使用后没有回到常态"
+    assert caster4.design_untargetable_timer >= 1.0, \
+        "六连没有进入1秒不可选中"
+    assert caster4 not in game.get_targetables(state4), \
+        "六连后1秒内仍可被选中"
+    hp_after_five = 5000.0 - 72.0 * 5
+    final_target = 48.0 + (5000.0 - hp_after_five) * 0.06
+    assert abs((5000.0 - target4.hp) - (72.0 * 5 + final_target)) < 1e-6, \
+        "六连前五段/落雷/已损6%额外伤害不正确"
+    assert abs((5000.0 - nearby4.hp) - 48.0) < 1e-6, \
+        "落雷没有命中目标周围敌人造成48物理"
+    assert target4.thunder_mark == 0, "六连不应继续叠加雷印"
+    print("[thunderblade] 迅雷剑豪重做 OK（200+120+120冲刺 / 雷印4层强化+8% / 普攻25% / 六连3×+2×+6%已损）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -10422,5 +10570,6 @@ if __name__ == "__main__":
     check_tide_sprite_rework()
     check_bloodsucker_rework()
     check_kenshi_rework()
+    check_thunderblade_rework()
     check_boss_portraits()
     print("ALL PASS")

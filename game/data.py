@@ -1293,15 +1293,18 @@ THUNDER_MARK_MAX = 4
 THUNDER_ENHANCE_DURATION = 12.0
 THUNDER_ENHANCE_ATTACK_BONUS = 0.08
 THUNDER_BASIC_MARK_CHANCE = 0.25
-THUNDER_SLASH_DASH = 90.0
+THUNDER_SLASH_FIRST_DASH = 200.0
+THUNDER_SLASH_DASH = 120.0
 THUNDER_SLASH_DAMAGE = 55.0
 THUNDER_SLASH_HEAL_CHAR = 35.0
 THUNDER_SLASH_HEAL_PROP = 12.0
 THUNDER_SLASH_RESIST_BONUS = 0.3
 THUNDER_SLASH_RESIST_DURATION = 2.0
 THUNDER_SLASH_MARK_DAMAGE_BONUS = 0.08
-THUNDER_SIX_FIRST_DAMAGE = 45.0
-THUNDER_SIX_FINAL_DAMAGE = 70.0
+THUNDER_SIX_FIRST_DAMAGE = 72.0
+THUNDER_SIX_FIRST_ATTACK_RATIO = 3.0
+THUNDER_SIX_FINAL_DAMAGE = 48.0
+THUNDER_SIX_FINAL_ATTACK_RATIO = 2.0
 THUNDER_SIX_FINAL_RADIUS = 90.0
 THUNDER_SIX_EXECUTE_RATIO = 0.06
 THUNDER_SIX_KNOCKUP_DISTANCE = 40.0
@@ -4676,8 +4679,13 @@ TOKEN_DAMAGE_ROWS = {
         ("绿色音波", "治疗自身（20 + 50% 攻击力 + 0.01% 最大生命值），并对范围内敌人造成等量法术伤害"),
         ("次声波", "蓄力 2 秒后每隔 2 秒释放 1 圈白色音波，共 5 圈；前 3 圈速度 200 扩散至半径 100，最后一圈速度 160 扩散至半径 180；每圈命中造成（22 + 50% 攻击力）法术伤害并眩晕 1.2 秒"),
     ],
-    "thunder_breath": [("六段首段", "{THUNDER_SIX_FIRST_DAMAGE:g}"),
-                       ("六段末段", "{THUNDER_SIX_FINAL_DAMAGE:g}")],
+    "thunder_breath": [
+        ("雷之呼吸", "技能命中敌方角色叠1层雷印，普攻命中25%概率叠1层（上限4层）；满4层清空雷印并进入12秒强化：攻击力+8%，解锁霹雳一闪·六连，使用一次后回常态"),
+        ("霹雳一闪", "朝最近敌人方向先冲刺200，再沿面朝方向自动冲刺两次120（共三段）；路径上敌人受55物理伤害并叠1层雷印；命中角色回复35生命、非角色回复12生命；冲刺期间物抗/法抗+0.3；目标每层雷印使本次伤害+8%"),
+        ("霹雳一闪·六连", "强化态使用：不可选中1秒，冲刺至最近敌人并击飞；前五段各造成（3×攻击力=72）物理伤害；最后一段落雷对目标及周围敌人造成（2×攻击力=48）物理伤害，目标额外受已损生命6%伤害"),
+        ("六段首段", "{THUNDER_SIX_FIRST_DAMAGE:g}"),
+        ("六段末段", "{THUNDER_SIX_FINAL_DAMAGE:g}"),
+    ],
     "grudge_ult": [("怨恨基础伤害", "{GRUDGE_ULT_DAMAGE_BASE:g}")],
     "prelate_ult": [("第四段伤害", "{PRELATE_EXE_FOURTH_DAMAGE:g}"),
                     ("大招每段", "{PRELATE_ULT_DAMAGE:g}")],
