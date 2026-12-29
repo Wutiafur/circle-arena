@@ -1379,16 +1379,17 @@ LOYAL_JOB_NAME = "DesignRole124_loyalguard"
 LOYAL_TATTOO_HITS_PER_STACK = 3
 LOYAL_TATTOO_MAX = 5
 LOYAL_TATTOO_DAMAGE_PER = 0.10
-LOYAL_REVENGE_REFRESH = 1.0
+LOYAL_TATTOO_REDUCTION_PER = 0.04
+LOYAL_REVENGE_REFRESH = 2.0
 LOYAL_REVENGE_SKILL_BONUS = 0.20
 LOYAL_PROTECT_HITS = 8
 LOYAL_PROTECT_DAMAGE = 0.30
-LOYAL_PROTECT_DURATION = 1.2
-LOYAL_COUNTER_CD = 8.0
+LOYAL_PROTECT_DURATION = 4.2
+LOYAL_COUNTER_CD = 6.0
 LOYAL_COUNTER_MULT = 1.5
 LOYAL_COUNTER_BLEED = 3
 LOYAL_ULT_DAMAGE_BASE = 40.0
-LOYAL_ULT_ATTACK = 1.0
+LOYAL_ULT_ATTACK = 2.0
 LOYAL_ULT_STUN = 3.0
 LOYAL_COLOR = (120, 110, 170)
 # 怨仇刃卫 125 复仇对象 / 复仇记录 / 双形态反击 / 主动
@@ -4690,7 +4691,12 @@ TOKEN_DAMAGE_ROWS = {
     "grudge_ult": [("怨恨基础伤害", "{GRUDGE_ULT_DAMAGE_BASE:g}")],
     "prelate_ult": [("第四段伤害", "{PRELATE_EXE_FOURTH_DAMAGE:g}"),
                     ("大招每段", "{PRELATE_ULT_DAMAGE:g}")],
-    "loyal_vanguard": [("大招基础伤害", "{LOYAL_ULT_DAMAGE_BASE:g}")],
+    "loyal_vanguard": [
+        ("嫉妒纹身", "友方嫉妒阵营单位（含自己）每累计受到3次攻击，自身+1层纹身（每层减伤+4%，上限5层）；每2秒标记对友方造成最多伤害的1名敌人为报复对象；攻击主要目标带标记时自身对其技能伤害+20%；除体力上限最低1名友方外的友方每累计受到8次攻击，体力上限最低友方获得伤害+30%持续4.2秒"),
+        ("报复", "冷却6秒：受到自身攻击范围内敌人攻击时立即反击，造成1.5×攻击力物理伤害并使其获得3层流血"),
+        ("忠义的证明", "充能满释放：对最近一名敌人造成（40+2×攻击力=76）物理伤害并眩晕3秒"),
+        ("大招基础伤害", "{LOYAL_ULT_DAMAGE_BASE:g}"),
+    ],
     "envy_priest": [
         ("嫉妒之感", "每次受伤怒火+1（同方另有嫉妒阵营角色时+1，上限100）；伤害来源+1层记录本（上限25，每层使嫉妒阵营对其所有伤害+1）；每层怒火使自身受伤-0.2%；同方3名嫉妒角色时全体嫉妒受伤-20%；怒火<100主动为尝尝这个，=100时主动为清算，清算后清空怒火"),
         ("不要惹毛我", "冷却6秒：受到自身攻击范围内敌人攻击时立即反击，造成（2×攻击力+怒火层数）物理伤害"),

@@ -1614,8 +1614,6 @@ class Character:
                 damage += self.soul_fire * (ZASHIKI_WARDEN_ATTACK_PER_FIRE + ZASHIKI_WARDEN_ATTACK_LOST_RATIO * lost_ratio)
             if self.soul_fire_luck_timer > 0:
                 damage *= 1.0 + ZASHIKI_LUCK_DAMAGE_BONUS
-        if self.job_name == LOYAL_JOB_NAME and self.loyal_tattoo_stacks > 0:
-            damage *= 1.0 + LOYAL_TATTOO_DAMAGE_PER * self.loyal_tattoo_stacks
         if self.envy_blessing_timer > 0:
             damage *= 1.0 + LOYAL_PROTECT_DAMAGE
         if self.prelate_leavatin:
@@ -3063,15 +3061,18 @@ class Character:
             if enemies:
                 worst = max(enemies, key=lambda e: max(0.0, float(getattr(e, "envy_harm", 0.0))))
                 self.loyal_revenge_target_id = worst.id
-        # 保护：除体力上限最低友方外的友方，累计受击每 8 次 → 给最低者伤害 +30% 持续 1.2 秒
-        allies = [c for c in allies_all if c.job_name != LOYAL_JOB_NAME]
-        if allies:
-            lowest = min(allies, key=lambda c: c.max_hp)
-            others_hits = sum(getattr(c, "envy_tattoo_hits", 0) for c in allies if c is not lowest)
-            triggered_now = others_hits // LOYAL_PROTECT_HITS
-            if triggered_now > self.loyal_protect_counter:
-                self.loyal_protect_counter = triggered_now
-                lowest.envy_blessing_timer = LOYAL_PROTECT_DURATION
+        # 保护：除体力上限最低友方外的友方，累计受击每 8 次 →
+        # 给最低者伤害 +30% 持续 4.2 秒
+        lowest = min(allies_all, key=lambda c: c.max_hp)
+        others_hits = sum(
+            getattr(c, "envy_tattoo_hits", 0)
+            for c in allies_all
+            if c is not lowest
+        )
+        triggered_now = others_hits // LOYAL_PROTECT_HITS
+        if triggered_now > self.loyal_protect_counter:
+            self.loyal_protect_counter = triggered_now
+            lowest.envy_blessing_timer = LOYAL_PROTECT_DURATION
 
     def update_grudge_blade(self, dt, game_state):
         """怨仇刃卫：复仇对象/反击计时器递减 + 开场给体力比例最低友方常驻 -10% 减伤。"""
@@ -9003,6 +9004,20 @@ class Character:
             damage *= max(0.0, 1.0 - ARC_RING_SELF_REDUCTION)
         if self.faction_bonus.get("reduction", 0.0) > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - self.faction_bonus["reduction"])
+        if (
+            self.job_name == LOYAL_JOB_NAME
+            and self.loyal_tattoo_stacks > 0
+            and not is_true_damage
+        ):
+            damage *= max(
+                0.0,
+                1.0
+                - LOYAL_TATTOO_REDUCTION_PER
+                * min(
+                    LOYAL_TATTOO_MAX,
+                    self.loyal_tattoo_stacks,
+                ),
+            )
         if self.soul_fire > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - self.soul_fire * SOUL_FIRE_REDUCTION_PER)
         if self.soul_fire_luck_timer > 0 and not is_true_damage:
@@ -9483,7 +9498,9 @@ class Character:
                 and (source_character.pos - self.pos).length() <= self.get_current_attack_range()
             ):
                 self.loyal_revenge_cd = LOYAL_COUNTER_CD
-                counter_damage = LOYAL_COUNTER_MULT * self.get_current_basic_damage()
+                counter_damage = (
+                    LOYAL_COUNTER_MULT * self.base_attack_damage
+                )
                 source_character.take_damage(counter_damage, source=self, damage_type="design_physical_loyal_counter", game_state=game_state)
                 if isinstance(source_character, Character):
                     source_character.apply_bleed(LOYAL_COUNTER_BLEED)

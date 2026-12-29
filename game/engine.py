@@ -8757,10 +8757,14 @@ def cast_design_skill(caster, game_state, token=None):
                     target.apply_bleed(PRELATE_ULT_BLEED)
         return True
     elif token == "loyal_vanguard":
-        # 忠义的证明：对最近敌人造成 40+1×普攻 物理伤害并眩晕 3 秒
+    # 忠义的证明：对最近敌人造成 40+2×攻击力 物理伤害并眩晕 3 秒
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None:
-            ult_damage = LOYAL_ULT_DAMAGE_BASE + LOYAL_ULT_ATTACK * caster.get_current_basic_damage()
+            ult_damage = (
+                LOYAL_ULT_DAMAGE_BASE
+                + LOYAL_ULT_ATTACK
+                * caster.base_attack_damage
+            )
             target.take_damage(ult_damage, source=caster, damage_type="design_physical_loyal_ult", game_state=game_state)
             if isinstance(target, Character):
                 target.apply_stun(LOYAL_ULT_STUN)

@@ -10896,6 +10896,202 @@ def check_envy_priest_rework():
     print("[envy] 嫉妒司教重做 OK（怒火条件+记录本 / 6秒反击 / 100半径尝尝 / 80%减伤清算+40%自损保1血）")
 
 
+def check_loyalguard_rework():
+    """忠印卫士：3200HP、纹身减伤、6秒反击与2秒报复标记。"""
+    from game.character import Character
+
+    job = "DesignRole124_loyalguard"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "忠印卫士"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 3200.0) < 1e-6
+    assert abs(data["attack_damage"] - 18.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert abs(game.LOYAL_TATTOO_HITS_PER_STACK - 3) < 1e-6
+    assert abs(game.LOYAL_TATTOO_MAX - 5) < 1e-6
+    assert abs(game.LOYAL_TATTOO_REDUCTION_PER - 0.04) < 1e-6
+    assert abs(game.LOYAL_REVENGE_REFRESH - 2.0) < 1e-6
+    assert abs(game.LOYAL_REVENGE_SKILL_BONUS - 0.20) < 1e-6
+    assert abs(game.LOYAL_PROTECT_HITS - 8) < 1e-6
+    assert abs(game.LOYAL_PROTECT_DAMAGE - 0.30) < 1e-6
+    assert abs(game.LOYAL_PROTECT_DURATION - 4.2) < 1e-6
+    assert abs(game.LOYAL_COUNTER_CD - 6.0) < 1e-6
+    assert abs(game.LOYAL_COUNTER_MULT - 1.5) < 1e-6
+    assert abs(game.LOYAL_COUNTER_BLEED - 3) < 1e-6
+    assert abs(game.LOYAL_ULT_DAMAGE_BASE - 40.0) < 1e-6
+    assert abs(game.LOYAL_ULT_ATTACK - 2.0) < 1e-6
+    assert abs(game.LOYAL_ULT_STUN - 3.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每层减伤 +4%，上限 5 层",
+                   "每 2 秒标记「对友方造成最多伤害的 1 名敌人」为【报复对象】",
+                   "持续 4.2 秒",
+                   "冷却 6 秒",
+                   "造成 1.5×攻击力伤害并使它获得 3 层流血",
+                   "造成 40+2×攻击力 物理伤害，并使其眩晕 3 秒"):
+        assert phrase in description, "忠印卫士技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每累计受到3次攻击，自身+1层纹身（每层减伤+4%，上限5层）",
+                   "每2秒标记对友方造成最多伤害的1名敌人为报复对象",
+                   "除体力上限最低1名友方外的友方每累计受到8次攻击",
+                   "体力上限最低友方获得伤害+30%持续4.2秒",
+                   "冷却6秒：受到自身攻击范围内敌人攻击时立即反击",
+                   "造成1.5×攻击力物理伤害并使其获得3层流血",
+                   "对最近一名敌人造成（40+2×攻击力=76）物理伤害并眩晕3秒"):
+        assert phrase in rows_text, "忠印卫士技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, enemy_positions=((500, 300),), allies=()):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 3200.0
+        caster.hp = 3200.0
+        caster.faction_tag = "嫉妒"
+        team = [caster]
+        for index, spec in enumerate(allies):
+            ally_job, ally_max_hp = spec
+            ally = Character(ally_job, id_base + 30 + index, (360 + index * 40, 300), owner_id=1)
+            ally.spawn_fx_timer = 0.0
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.max_hp = float(ally_max_hp)
+            ally.hp = float(ally_max_hp)
+            team.append(ally)
+        enemies = []
+        for index, pos in enumerate(enemy_positions):
+            enemy = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            enemy.spawn_fx_timer = 0.0
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.max_hp = 5000.0
+            enemy.hp = 5000.0
+            enemies.append(enemy)
+        state["characters"] = team + enemies
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, team[1:], enemies
+
+    # 纹身：友方嫉妒单位累计每3次受击1层，上限5；5层=20%减伤；不再加普攻伤害
+    state0, caster0, allies0, enemies0 = duel(
+        124001, allies=(("DesignRole79_outlaw", 2000),),
+    )
+    ally0 = allies0[0]
+    ally0.faction_tag = "嫉妒"
+    enemy0 = enemies0[0]
+    caster0.loyal_revenge_target_id = None
+    for _ in range(3):
+        ally0.take_damage(
+            10.0, source=enemy0, damage_type="design_physical_probe",
+            game_state=state0,
+        )
+    caster0.update_loyal_guard(0.01, state0)
+    assert caster0.loyal_tattoo_stacks == 1, "友方嫉妒单位3次受击没有+1层纹身"
+    for _ in range(12):
+        ally0.take_damage(
+            10.0, source=enemy0, damage_type="design_physical_probe",
+            game_state=state0,
+        )
+    caster0.update_loyal_guard(0.01, state0)
+    assert caster0.loyal_tattoo_stacks == 5, "纹身没有封顶5层"
+    assert abs(caster0.get_current_basic_damage() - 18.0) < 1e-6, \
+        "旧版纹身普攻+10%/层仍在生效"
+    caster0.hp = 3200.0
+    caster0.physical_resistance = 1.0
+    caster0.take_damage(
+        100.0, source=enemy0, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert abs((3200.0 - caster0.hp) - 80.0) < 1e-6, \
+        "5层纹身没有提供20%减伤（100→80）"
+
+    # 报复对象每2秒刷新一次
+    state1, caster1, _, enemies1 = duel(
+        124011, enemy_positions=((500, 300), (560, 300)),
+    )
+    enemy1a, enemy1b = enemies1
+    enemy1a.envy_harm = 300.0
+    enemy1b.envy_harm = 100.0
+    caster1.loyal_ledger_timer = 0.0
+    caster1.update_loyal_guard(1.9, state1)
+    assert caster1.loyal_revenge_target_id is None, "未到2秒就标记报复对象"
+    caster1.update_loyal_guard(0.2, state1)
+    assert caster1.loyal_revenge_target_id == enemy1a.id, \
+        "2秒后没有标记对友方造成最多伤害的敌人"
+
+    # 主动忠义的证明：40+2×18=76；标记目标技能伤害+20%→91.2；眩晕3秒
+    state2, caster2, _, enemies2 = duel(124021, enemy_positions=((330, 300),))
+    enemy2 = enemies2[0]
+    caster2.loyal_revenge_target_id = enemy2.id
+    caster2.mp = caster2.max_mp
+    caster2.cast_skill(state2)
+    assert abs((5000.0 - enemy2.hp) - (40.0 + 2.0 * 18.0) * 1.20) < 1e-6, \
+        "忠义的证明伤害/报复对象+20%不正确"
+    assert abs(enemy2.stun_timer - 3.0) < 1e-6, "忠义的证明眩晕不是3秒"
+
+    # 报复反击：6秒冷却、1.5×攻击力=27物理、3层流血
+    state3, caster3, _, enemies3 = duel(124031, enemy_positions=((330, 300),))
+    enemy3 = enemies3[0]
+    caster3.loyal_revenge_target_id = None
+    caster3.take_damage(
+        100.0, source=enemy3, damage_type="design_physical_probe",
+        game_state=state3,
+    )
+    assert abs(caster3.loyal_revenge_cd - 6.0) < 1e-6, "报复反击冷却不是6秒"
+    assert abs((5000.0 - enemy3.hp) - 27.0) < 1e-6, \
+        "报复反击伤害不是1.5×18=27"
+    assert enemy3.bleed_stacks == 3, "报复反击没有施加3层流血"
+
+    # 保护：除体力上限最低友方外的友方每8次受击，最低友方+30%伤害4.2秒
+    state4, caster4, allies4, enemies4 = duel(
+        124041,
+        enemy_positions=((500, 300),),
+        allies=(("DesignRole79_outlaw", 1000), ("DesignRole79_outlaw", 2000)),
+    )
+    lowest4, other4 = allies4
+    lowest4.faction_tag = "雷神"
+    other4.faction_tag = "雷神"
+    enemy4 = enemies4[0]
+    baseline_lowest_attack = lowest4.get_current_basic_damage()
+    for _ in range(4):
+        lowest4.take_damage(
+            10.0, source=enemy4, damage_type="design_physical_probe",
+            game_state=state4,
+        )
+    caster4.update_loyal_guard(0.01, state4)
+    assert lowest4.envy_blessing_timer == 0.0, \
+        "最低友方自身受击不应计入保护条件"
+    for _ in range(4):
+        caster4.take_damage(
+            10.0, source=enemy4, damage_type="design_physical_probe",
+            game_state=state4,
+        )
+    caster4.update_loyal_guard(0.01, state4)
+    assert lowest4.envy_blessing_timer == 0.0, \
+        "非最低友方累计4次就触发了保护"
+    for _ in range(4):
+        other4.take_damage(
+            10.0, source=enemy4, damage_type="design_physical_probe",
+            game_state=state4,
+        )
+    caster4.update_loyal_guard(0.01, state4)
+    assert abs(lowest4.envy_blessing_timer - 4.2) < 1e-6, \
+        "非最低友方累计8次受击没有触发4.2秒保护"
+    assert abs(
+        lowest4.get_current_basic_damage()
+        - baseline_lowest_attack * 1.30
+    ) < 1e-6, \
+        "保护没有使最低友方伤害+30%"
+    print("[loyal] 忠印卫士重做 OK（3200HP / 纹身4%减伤×5 / 2秒报复标记 / 6秒反击27+3流血 / 保护4.2秒）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -11014,5 +11210,6 @@ if __name__ == "__main__":
     check_thunderblade_rework()
     check_zashiki_rework()
     check_envy_priest_rework()
+    check_loyalguard_rework()
     check_boss_portraits()
     print("ALL PASS")
