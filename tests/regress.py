@@ -9716,6 +9716,158 @@ def check_sparrowhost_rework():
     print("[sparrowhost] 雀影重做 OK（20%腐血/8倍吸收/法伤-50%/禁疗 / 宿主死亡1秒重附 / 300MP惊雀换巢55伤+原宿主4秒+25%）")
 
 
+def check_raikiri_blademaster_rework():
+    """雷切剑豪：三段攻击力公式、雷痕与闪电链。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole117_raikiri_blademaster"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "雷切剑豪"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1150.0) < 1e-6
+    assert abs(data["attack_damage"] - 26.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 115.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(game.RAIKIRI_STAGE1_DASH - 90.0) < 1e-6
+    assert abs(game.RAIKIRI_STAGE1_ATTACK_RATIO - 1.5) < 1e-6
+    assert abs(game.RAIKIRI_STAGE1_DAMAGE - 39.0) < 1e-6
+    assert abs(game.RAIKIRI_STAGE1_SLOW - 0.25) < 1e-6
+    assert abs(game.RAIKIRI_STAGE2_JUMP - 50.0) < 1e-6
+    assert abs(game.RAIKIRI_STAGE2_RANGE - 80.0) < 1e-6
+    assert abs(game.RAIKIRI_STAGE2_ATTACK_RATIO - 2.0) < 1e-6
+    assert abs(game.RAIKIRI_STAGE2_DAMAGE - 52.0) < 1e-6
+    assert abs(game.RAIKIRI_STAGE2_ROOT - 0.8) < 1e-6
+    assert abs(game.RAIKIRI_STAGE3_RADIUS - 90.0) < 1e-6
+    assert abs(game.RAIKIRI_STAGE3_ATTACK_RATIO - 3.0) < 1e-6
+    assert abs(game.RAIKIRI_STAGE3_DAMAGE - 78.0) < 1e-6
+    assert abs(game.RAIKIRI_STAGE3_STUN - 1.0) < 1e-6
+    assert abs(game.RAIKIRI_MARK_MAX - 3) < 1e-6
+    assert abs(game.RAIKIRI_MARK_SLOW_PER - 0.05) < 1e-6
+    assert abs(game.RAIKIRI_CHAIN_RATIO - 0.5) < 1e-6
+    assert abs(game.RAIKIRI_CHAIN_RANGE - 90.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每层使目标减速5%",
+                   "普攻命中带雷痕的目标时触发【闪电链】",
+                   "对附近另一名敌人造成50%普攻伤害的法术伤害并消耗1层雷痕",
+                   "向最近敌人突进90距离，造成（1.5*攻击力）物理伤害并减速25%（1秒），叠1层雷痕",
+                   "向后跳50距离甩出雷鞭",
+                   "直线80距离内敌人受（2*攻击力）法术伤害并被定身0.8秒，叠1层雷痕",
+                   "原地引爆天雷，半径90内敌人受（3*攻击力）法术伤害并被眩晕1秒，直接叠满3层雷痕"):
+        assert phrase in description, "雷切剑豪技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每层使目标减速5%", "普攻命中带雷痕目标触发闪电链",
+                   "对附近另一敌人造成50%普攻伤害法术伤害并消耗1层",
+                   "突进90距离",
+                   "造成（1.5×攻击力=39）物理伤害",
+                   "减速25%持续1秒，叠1层雷痕",
+                   "向后跳50距离甩雷鞭",
+                   "直线80距离内敌人受（2×攻击力=52）法术伤害并被定身0.8秒",
+                   "原地引爆半径90天雷",
+                   "敌人受（3×攻击力=78）法术伤害并被眩晕1秒",
+                   "直接叠满3层雷痕"):
+        assert phrase in rows_text, "雷切剑豪技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, positions=((500, 300),), target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index, pos in enumerate(positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 段1：突进90，1.5×26=39物理，减速25%1秒，叠1层雷痕
+    state0, caster0, targets0 = duel(117001)
+    target0 = targets0[0]
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    assert abs(caster0.pos.x - 390.0) < 1e-6, "段1没有突进90距离"
+    assert abs((5000.0 - target0.hp) - 39.0) < 1e-6, \
+        "段1伤害不是1.5×26=39"
+    assert abs(target0.slow_factor - 0.25) < 1e-6, "段1减速不是25%"
+    assert target0.design_raikiri_mark == 1, "段1没有叠加1层雷痕"
+    assert caster0.design_raikiri_stage == 1
+
+    # 段2：后跳50，直线80内全部命中；2×26=52法术、定身0.8、叠1层
+    state1, caster1, targets1 = duel(
+        117011,
+        positions=((340, 300), (370, 300), (340, 350), (200, 300)),
+    )
+    primary1, aligned1, off1, behind1 = targets1
+    caster1.recent_move_dir = pg.Vector2(1, 0)
+    caster1.design_raikiri_stage = 1
+    caster1.mp = caster1.max_mp
+    caster1.cast_skill(state1)
+    assert abs(caster1.pos.x - 250.0) < 1e-6, "段2没有向后跳50距离"
+    for target in (primary1, aligned1):
+        assert abs((5000.0 - target.hp) - 52.0) < 1e-6, \
+            "段2直线伤害不是2×26=52"
+        assert abs(target.root_timer - 0.8) < 1e-6, "段2定身不是0.8秒"
+        assert target.design_raikiri_mark == 1, "段2没有叠1层雷痕"
+    assert off1.hp == 5000.0, "直线外的侧向敌人被雷鞭命中"
+    assert behind1.hp == 5000.0, "雷鞭身后的敌人被命中"
+    assert caster1.design_raikiri_stage == 2
+
+    # 段3：半径90内敌人受3×26=78法术、眩晕1秒、直接满3层雷痕
+    state2, caster2, targets2 = duel(
+        117021,
+        positions=((350, 300), (380, 300), (460, 300)),
+    )
+    near2, mid2, far2 = targets2
+    near2.design_raikiri_mark = 1
+    caster2.design_raikiri_stage = 2
+    caster2.mp = caster2.max_mp
+    caster2.cast_skill(state2)
+    for target in (near2, mid2):
+        assert abs((5000.0 - target.hp) - 78.0) < 1e-6, \
+            "段3伤害不是3×26=78"
+        assert abs(target.stun_timer - 1.0) < 1e-6, "段3眩晕不是1秒"
+        assert target.design_raikiri_mark == 3, "段3没有直接叠满3层雷痕"
+    assert far2.hp == 5000.0 and far2.design_raikiri_mark == 0, \
+        "半径90外敌人被天雷命中"
+    assert caster2.design_raikiri_stage == 0
+
+    # 被动：普攻命中带雷痕目标触发闪电链，50%普攻伤害法术并消耗1层
+    state3, caster3, targets3 = duel(
+        117031, positions=((340, 300), (390, 300)),
+    )
+    target3, chain3 = targets3
+    target3.design_raikiri_mark = 1
+    caster3.attack_cooldown = 0.0
+    caster3.fire_basic_attack(target3, state3)
+    assert abs((5000.0 - target3.hp) - 26.0) < 1e-6, "雷切普攻不是26物理"
+    assert abs((5000.0 - chain3.hp) - 26.0 * 0.5) < 1e-6, \
+        "闪电链伤害不是50%普攻伤害=13法术"
+    assert target3.design_raikiri_mark == 0, \
+        "闪电链触发后没有消耗1层雷痕"
+    # 没有附近另一名敌人时不触发闪电链，也不吞掉雷痕
+    state4, caster4, targets4 = duel(117041, positions=((340, 300),))
+    lone4 = targets4[0]
+    lone4.design_raikiri_mark = 1
+    caster4.attack_cooldown = 0.0
+    caster4.fire_basic_attack(lone4, state4)
+    assert lone4.design_raikiri_mark == 1, \
+        "没有闪电链目标时仍错误消耗雷痕"
+    print("[raikiri] 雷切剑豪重做 OK（段1 39物理+减速25% / 段2 52法术直线80定身0.8 / 段3 78法术半径90眩晕1 / 流光链50%并消耗1层）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -9827,5 +9979,6 @@ if __name__ == "__main__":
     check_soul_alchemist_rework()
     check_void_banisher_rework()
     check_sparrowhost_rework()
+    check_raikiri_blademaster_rework()
     check_boss_portraits()
     print("ALL PASS")

@@ -5071,17 +5071,29 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
         target.design_squad_mark_timer = SQUAD_MARK_DURATION
         target.design_squad_mark_owner_id = attacker.owner_id
     if role_num == 117 and getattr(target, "design_raikiri_mark", 0) > 0:
-        chain_target = None
-        for candidate in get_targetables(game_state):
-            if candidate.alive and candidate.owner_id != attacker.owner_id and candidate is not target:
-                if (candidate.pos - target.pos).length() <= RAIKIRI_CHAIN_RANGE:
-                    chain_target = candidate
-                    break
+        chain_candidates = [
+            candidate for candidate in get_targetables(game_state)
+            if candidate.alive
+            and candidate.owner_id != attacker.owner_id
+            and candidate is not target
+            and (candidate.pos - target.pos).length() <= RAIKIRI_CHAIN_RANGE
+        ]
+        chain_target = (
+            min(
+                chain_candidates,
+                key=lambda candidate: (
+                    candidate.pos - target.pos
+                ).length_squared(),
+            )
+            if chain_candidates else None
+        )
         if chain_target is not None:
             chain_damage = attacker.get_current_basic_damage() * RAIKIRI_CHAIN_RATIO
             chain_target.take_damage(chain_damage, source=attacker, damage_type="design_spell_raikiri_chain", game_state=game_state)
             game_state["beam_events"].append(BeamEvent(target.pos, chain_target.pos, (180, 230, 255)))
-        target.design_raikiri_mark = max(0, getattr(target, "design_raikiri_mark", 0) - 1)
+            target.design_raikiri_mark = max(
+                0, getattr(target, "design_raikiri_mark", 0) - 1
+            )
     if role_num == 69 and random.random() < 0.2:
         call_target_method(target, "apply_stun", 0.3)
     if role_num == 50 and attacker.design_element_mode:
@@ -6773,31 +6785,98 @@ def cast_design_skill(caster, game_state, token=None):
             caster.pos.y = clamp(caster.pos.y, ARENA_RECT.top + caster.radius, ARENA_RECT.bottom - caster.radius)
             caster.update_rect()
             game_state["beam_events"].append(BeamEvent(start_pos, caster.pos, RAIKIRI_COLOR))
-            dealt = target.take_damage(RAIKIRI_STAGE1_DAMAGE, source=caster, damage_type="design_physical_raikiri_1", game_state=game_state)
+            dealt = target.take_damage(
+                caster.base_attack_damage
+                * RAIKIRI_STAGE1_ATTACK_RATIO,
+                source=caster,
+                damage_type="design_physical_raikiri_1",
+                game_state=game_state,
+            )
             if dealt > 0:
                 target.apply_slow(RAIKIRI_STAGE1_SLOW, 1.0)
                 apply_raikiri_mark(caster, target, 1, game_state)
             spawn_attack_impact(game_state, target.pos, RAIKIRI_COLOR, radius=12, thickness=2, burst_count=8)
         elif stage == 1:
             target = select_nearest_enemy(caster, game_state["characters"])
-            back = -caster.recent_move_dir if caster.recent_move_dir.length_squared() > 0 else random_unit_vector()
-            back = back.normalize()
             pre_pos = pygame.Vector2(caster.pos)
+            if caster.recent_move_dir.length_squared() > 0:
+                back = -pygame.Vector2(caster.recent_move_dir)
+            elif (
+                target is not None
+                and (target.pos - pre_pos).length_squared() > 0
+            ):
+                back = -(target.pos - pre_pos)
+            else:
+                back = random_unit_vector()
+            back = back.normalize()
             caster.pos += back * RAIKIRI_STAGE2_JUMP
             caster.pos.x = clamp(caster.pos.x, ARENA_RECT.left + caster.radius, ARENA_RECT.right - caster.radius)
             caster.pos.y = clamp(caster.pos.y, ARENA_RECT.top + caster.radius, ARENA_RECT.bottom - caster.radius)
             caster.update_rect()
-            if target is not None and (target.pos - pre_pos).length() <= RAIKIRI_STAGE2_RANGE + getattr(target, "radius", 0):
-                game_state["beam_events"].append(BeamEvent(pre_pos, target.pos, (180, 230, 255)))
-                dealt = target.take_damage(RAIKIRI_STAGE2_DAMAGE, source=caster, damage_type="design_spell_raikiri_2", game_state=game_state)
+            if (
+                target is not None
+                and (target.pos - pre_pos).length_squared() > 0
+            ):
+                whip_dir = (target.pos - pre_pos).normalize()
+            elif caster.recent_move_dir.length_squared() > 0:
+                whip_dir = pygame.Vector2(caster.recent_move_dir).normalize()
+            else:
+                whip_dir = -back
+            whip_end = pre_pos + whip_dir * RAIKIRI_STAGE2_RANGE
+            whip_damage = (
+                caster.base_attack_damage
+                * RAIKIRI_STAGE2_ATTACK_RATIO
+            )
+            beam_spawned = False
+            for victim in enemies:
+                if not victim.alive:
+                    continue
+                offset = victim.pos - pre_pos
+                along = offset.dot(whip_dir)
+                perp = abs(
+                    offset.x * (-whip_dir.y)
+                    + offset.y * whip_dir.x
+                )
+                victim_radius = getattr(victim, "radius", 0.0)
+                if (
+                    along < -victim_radius
+                    or along > RAIKIRI_STAGE2_RANGE + victim_radius
+                    or perp > RAIKIRI_STAGE2_HALF_WIDTH + victim_radius
+                ):
+                    continue
+                if not beam_spawned:
+                    game_state["beam_events"].append(
+                        BeamEvent(
+                            pre_pos, whip_end, (180, 230, 255)
+                        )
+                    )
+                    beam_spawned = True
+                dealt = victim.take_damage(
+                    whip_damage, source=caster,
+                    damage_type="design_spell_raikiri_2",
+                    game_state=game_state,
+                )
                 if dealt > 0:
-                    target.apply_root(RAIKIRI_STAGE2_ROOT)
-                    apply_raikiri_mark(caster, target, 1, game_state)
+                    call_target_method(
+                        victim, "apply_root",
+                        RAIKIRI_STAGE2_ROOT,
+                    )
+                    apply_raikiri_mark(
+                        caster, victim, 1, game_state
+                    )
+                    spawn_attack_impact(
+                        game_state, victim.pos, RAIKIRI_COLOR,
+                        radius=12, thickness=2, burst_count=8,
+                    )
         else:
             hit_any = False
+            stage3_damage = (
+                caster.base_attack_damage
+                * RAIKIRI_STAGE3_ATTACK_RATIO
+            )
             for victim in enemies:
                 if victim.alive and (victim.pos - caster.pos).length() <= RAIKIRI_STAGE3_RADIUS + getattr(victim, "radius", 0):
-                    dealt = victim.take_damage(RAIKIRI_STAGE3_DAMAGE, source=caster, damage_type="design_spell_raikiri_3", game_state=game_state)
+                    dealt = victim.take_damage(stage3_damage, source=caster, damage_type="design_spell_raikiri_3", game_state=game_state)
                     if dealt > 0:
                         call_target_method(victim, "apply_stun", RAIKIRI_STAGE3_STUN)
                         apply_raikiri_mark(caster, victim, 3, game_state)

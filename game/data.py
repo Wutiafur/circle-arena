@@ -1227,14 +1227,18 @@ SPARROW_BLOOD_COLOR = (150, 70, 200)
 # 117 雷切剑豪
 RAIKIRI_JOB_NAME = "DesignRole117_raikiri_blademaster"
 RAIKIRI_STAGE1_DASH = 90.0
-RAIKIRI_STAGE1_DAMAGE = 38.0
+RAIKIRI_STAGE1_DAMAGE = 39.0
+RAIKIRI_STAGE1_ATTACK_RATIO = 1.5
 RAIKIRI_STAGE1_SLOW = 0.25
 RAIKIRI_STAGE2_JUMP = 50.0
 RAIKIRI_STAGE2_RANGE = 80.0
-RAIKIRI_STAGE2_DAMAGE = 44.0
+RAIKIRI_STAGE2_DAMAGE = 52.0
+RAIKIRI_STAGE2_ATTACK_RATIO = 2.0
+RAIKIRI_STAGE2_HALF_WIDTH = 16.0
 RAIKIRI_STAGE2_ROOT = 0.8
 RAIKIRI_STAGE3_RADIUS = 90.0
-RAIKIRI_STAGE3_DAMAGE = 88.0
+RAIKIRI_STAGE3_DAMAGE = 78.0
+RAIKIRI_STAGE3_ATTACK_RATIO = 3.0
 RAIKIRI_STAGE3_STUN = 1.0
 RAIKIRI_MARK_MAX = 3
 RAIKIRI_MARK_SLOW_PER = 0.05
@@ -4556,6 +4560,12 @@ TOKEN_DAMAGE_ROWS = {
         ("季风骤雨", "全屏大雨持续 {DESIGN_RAIN_DURATION:g} 秒；每 {DESIGN_RAIN_INTERVAL:g} 秒造成 {DESIGN_RAIN_ATTACK_RATIO:.0%} 攻击力法术伤害"),
         ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
         ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
+    ],
+    "raikiri_first": [
+        ("雷痕", "技能命中叠1层（上限3层），每层使目标减速5%；普攻命中带雷痕目标触发闪电链：对附近另一敌人造成50%普攻伤害法术伤害并消耗1层"),
+        ("雷切突进", "向最近敌人突进90距离，造成（1.5×攻击力=39）物理伤害，减速25%持续1秒，叠1层雷痕"),
+        ("祸影残心", "向后跳50距离甩雷鞭，直线80距离内敌人受（2×攻击力=52）法术伤害并被定身0.8秒，叠1层雷痕"),
+        ("天雷终结", "原地引爆半径90天雷，敌人受（3×攻击力=78）法术伤害并被眩晕1秒，直接叠满3层雷痕"),
     ],
     "sparrow_swap": [
         ("寄巢", "开局附着最近同队角色（无腐血）；附着时不可选中、不普攻、不占位；附着瞬间扣宿主20%最大生命（最低留1血）转紫色腐血；每点腐血吸收8点伤害；腐血期间宿主法术受伤-50%；腐血不可被治疗或恢复；宿主阵亡后腐血消散、雀影现身并延迟重附其他队友"),
