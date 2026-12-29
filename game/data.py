@@ -1710,6 +1710,13 @@ SWORD_SPIRIT_GIANT_SWORD_DURATION = 0.45
 SWORD_SPIRIT_GIANT_SWORD_LENGTH = 150.0
 SWORD_SPIRIT_GIANT_SWORD_WIDTH = 34.0
 SWORD_SPIRIT_COLOR = (240, 248, 255)
+SOULBINDER_JOB_NAME = "DesignRole86_soulbinder"
+SOULBINDER_MARK_BASE_CAP = 5
+SOULBINDER_MARK_CAP_GAIN = 2
+SOULBINDER_MARK_DURATION = 8.0
+SOULBINDER_LINK_BASE_RATIO = 0.10
+SOULBINDER_LINK_PER_LAYER_RATIO = 0.05
+SOULBINDER_COLOR = (216, 178, 96)
 DESIGN_IRONCLAD_HIT_CAP = 0.04
 DESIGN_ORACLE_LINK_DURATION = 8.0
 DESIGN_ORACLE_LINK_SHARE = 1.0
@@ -4549,6 +4556,11 @@ TOKEN_DAMAGE_ROWS = {
         ("流血", "普攻有 {BLOODHUNTER_BLEED_CHANCE:.0%} 概率施加 1 层流血；流血每 2 秒失去 1 层，并造成目标最大生命值（流血层数×0.2%）真实伤害"),
         ("撕裂", "对最近敌人造成 {BLOODHUNTER_REND_ATTACK_RATIO:.0%} 攻击力物理伤害并施加 {BLOODHUNTER_REND_BLEED_STACKS:g} 层流血"),
     ],
+    "chain_net": [
+        ("灵魂链接", "普攻留下印记，印记上限 {SOULBINDER_MARK_BASE_CAP:g} 层；带印记敌人受到攻击时，其他带印记敌人承受该次伤害的 {SOULBINDER_LINK_BASE_RATIO:.0%}，每多 1 层印记再 +{SOULBINDER_LINK_PER_LAYER_RATIO:.0%}"),
+        ("印记叠加", "每层印记在基础 {SOULBINDER_LINK_BASE_RATIO:.0%} 上再 +{SOULBINDER_LINK_PER_LAYER_RATIO:.0%}；基础最多 {SOULBINDER_MARK_BASE_CAP:g} 层"),
+        ("加印", "本次战斗内所有敌人印记可叠加层数上限 +{SOULBINDER_MARK_CAP_GAIN:g}，可重复释放叠加"),
+    ],
     "sword_dash": [
         ("兵器共鸣", "场上存在其他近战角色时，自身攻击力提升 {SWORD_SPIRIT_MELEE_RESONANCE_BONUS:.0%}"),
         ("御剑飞刺", "普攻造成 {SWORD_SPIRIT_BASIC_HITS:g} 次，每次 {SWORD_SPIRIT_BASIC_RATIO:.0%} 攻击力物理伤害"),
@@ -5677,6 +5689,7 @@ POKEDEX_CATEGORY_SUPPORT = [
     "DesignRole143_undying_rites", "DesignRole147_hymnweaver", "DesignRole149_resonance_chanter",
     "DesignRole153_battle_medic", "DesignRole157_ammo_relay",
     "DesignRole161_necro_puppeteer",
+    "DesignRole86_soulbinder",
 ]
 POKEDEX_CATEGORY_ORDER = ["输出", "辅助", "坦克"]
 POKEDEX_CATEGORY_COLORS = {

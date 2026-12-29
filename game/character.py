@@ -893,6 +893,9 @@ class Character:
         self.design_hell_trail_distance = 0.0
         self.design_disarm_source = None
         self.design_mark_owner_id = None
+        self.design_mark_stacks = 0
+        self.design_soulbinder_mark = False
+        self.design_soulbinder_mark_cap_bonus = 0
         self.design_last_position = pygame.Vector2(self.pos)
         self.design_level = 1
         self.design_xp = 0.0
@@ -2217,6 +2220,83 @@ class Character:
             game_state["design_summons"].append(summon)
             spawned.append(summon)
         return spawned
+
+    def soulbinder_mark_cap(self):
+        """86 缚魂者：当前印记可叠加层数上限（基础5 + 每次加印2）。"""
+        if self.job_name != SOULBINDER_JOB_NAME:
+            return 0
+        return SOULBINDER_MARK_BASE_CAP + max(
+            0, int(getattr(self, "design_soulbinder_mark_cap_bonus", 0))
+        )
+
+    def apply_soulbinder_mark(self, attacker):
+        """86 缚魂者普攻留印记：每层刷新持续时间并叠加至当前上限。"""
+        if attacker is None:
+            return 0
+        if hasattr(attacker, "soulbinder_mark_cap"):
+            cap = max(1, int(attacker.soulbinder_mark_cap()))
+        else:
+            cap = SOULBINDER_MARK_BASE_CAP
+        owner_id = attacker.owner_id
+        current = int(getattr(self, "design_mark_stacks", 0))
+        if (
+            not getattr(self, "design_marked", False)
+            or getattr(self, "design_mark_owner_id", None) != owner_id
+            or current <= 0
+        ):
+            current = 1
+        else:
+            current = min(cap, current + 1)
+        self.design_marked = True
+        self.design_mark_owner_id = owner_id
+        self.design_mark_duration = max(
+            float(getattr(self, "design_mark_duration", 0.0)),
+            SOULBINDER_MARK_DURATION,
+        )
+        self.design_mark_stacks = current
+        self.design_soulbinder_mark = True
+        return current
+
+    def trigger_soulbinder_link(self, damage, damage_type, source_character, game_state):
+        """86 缚魂者：带印记目标受击时，其他带印记敌人按层数分摊伤害。"""
+        if (
+            game_state is None
+            or damage <= 0
+            or not getattr(self, "design_marked", False)
+            or not getattr(self, "design_soulbinder_mark", False)
+            or getattr(self, "design_mark_owner_id", None) is None
+            or str(damage_type).startswith("true_design_soulbinder_link")
+        ):
+            return
+        stacks = max(1, int(getattr(self, "design_mark_stacks", 0)))
+        if source_character is self:
+            return
+        ratio = (
+            SOULBINDER_LINK_BASE_RATIO
+            + SOULBINDER_LINK_PER_LAYER_RATIO * max(0, stacks - 1)
+        )
+        share_damage = damage * ratio
+        if share_damage <= 0:
+            return
+        owner_id = self.design_mark_owner_id
+        for other in list(game_state.get("characters", [])):
+            if other is self or not getattr(other, "alive", False):
+                continue
+            if (
+                not getattr(other, "design_marked", False)
+                or not getattr(other, "design_soulbinder_mark", False)
+                or getattr(other, "design_mark_owner_id", None) != owner_id
+            ):
+                continue
+            other.take_damage(
+                share_damage,
+                source=source_character,
+                damage_type="true_design_soulbinder_link",
+                game_state=game_state,
+            )
+            game_state["beam_events"].append(
+                BeamEvent(self.pos, other.pos, SOULBINDER_COLOR)
+            )
 
     def apply_equilibrium_mark(self, duration=EQUILIBRIUM_MARK_DURATION):
         self.equilibrium_mark_timer = max(self.equilibrium_mark_timer, duration)
@@ -8634,6 +8714,11 @@ class Character:
                     self.design_damage_contributors = contributors
                 contributors[id(source_character)] = source_character
             # 53 哨兵【巩固】：每受到一次实际伤害消耗 1 层，并获得 10 秒的 1% 最大生命值护盾
+        # 86 缚魂者【灵魂链接】：带印记目标受到攻击后，其余带印记敌人分摊伤害
+        if damage > 0:
+            self.trigger_soulbinder_link(
+                actual_damage_taken, damage_type, source_character, game_state,
+            )
         if damage > 0 and self.design_fortify_stack_timers:
             self.trigger_fortify_on_damage(game_state)
         # 60 巨石魔【坚硬护甲】：每受到累计 100 点实际伤害失去 1 层
@@ -8974,6 +9059,8 @@ class Character:
                 self.design_marked = False
                 self.design_mark_duration = 0.0
                 self.design_mark_owner_id = None
+                self.design_mark_stacks = 0
+                self.design_soulbinder_mark = False
                 self.design_link_target_id = None
                 self.design_link_timer = 0.0
                 self.design_taunt_timer = 0.0
@@ -10865,8 +10952,10 @@ class Character:
             self.equilibrium_mark_timer = max(0.0, self.equilibrium_mark_timer - dt)
         if self.design_mark_duration > 0:
             self.design_mark_duration = max(0.0, self.design_mark_duration - dt)
-            if self.design_mark_duration == 0:
-                self.design_marked = False
+        if self.design_mark_duration == 0:
+            self.design_marked = False
+            self.design_mark_stacks = 0
+            self.design_soulbinder_mark = False
         if self.gravekeeper_rot_timer > 0:
             self.gravekeeper_rot_timer = max(0.0, self.gravekeeper_rot_timer - dt)
             if self.gravekeeper_rot_timer == 0:

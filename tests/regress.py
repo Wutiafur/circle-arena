@@ -5437,6 +5437,145 @@ def check_sword_spirit_rework():
     print("[swordspirit] 剑灵重做 OK（870HP/36攻 / 3×60%普攻 / 共鸣+20% / 250%巨剑贯穿+动画）")
 
 
+def check_soulbinder_rework():
+    """缚魂者：普攻叠印记、其他印记敌人按层数分摊与可叠加加印。"""
+    from game.character import Character
+
+    job = "DesignRole86_soulbinder"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "缚魂者"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1500.0) < 1e-6, "缚魂者生命不是 1500"
+    assert abs(data["attack_damage"] - 20.0) < 1e-6, "缚魂者攻击不是 20"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "缚魂者攻速不是 1s/次"
+    assert abs(data["move_speed"] - 100.0) < 1e-6, "缚魂者移速不是 100"
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(game.SOULBINDER_MARK_BASE_CAP - 5) < 1e-6
+    assert abs(game.SOULBINDER_MARK_CAP_GAIN - 2) < 1e-6
+    assert abs(game.SOULBINDER_LINK_BASE_RATIO - 0.10) < 1e-6
+    assert abs(game.SOULBINDER_LINK_PER_LAYER_RATIO - 0.05) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("普攻留印记", "其他带印记敌人也会受到相当于该次伤害 10%",
+                   "印记上限 5 层", "每一层在 10% 基础上再加 5%",
+                   "主动-加印", "层数上限 +2", "可重复释放技能叠加"):
+        assert phrase in description, "缚魂者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("印记上限 5 层", "10%", "每多 1 层印记再 +5%",
+                   "层数上限 +2", "可重复释放叠加"):
+        assert phrase in rows_text, "缚魂者技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_count=2):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index in range(target_count):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 1 + index,
+                (340 + 60 * index, 300), owner_id=2,
+            )
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = 1500.0
+            target.hp = 1500.0
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    def basic_attack(caster, target, state):
+        before = target.hp
+        caster.fire_basic_attack(target, state)
+        return before - target.hp
+
+    # 普攻留印记：A 先被标记、B 后标记；A 再受击时 B 按 A 的印记层数分摊
+    state0, caster0, targets0 = duel(98601)
+    enemy_a, enemy_b = targets0
+    assert basic_attack(caster0, enemy_a, state0) >= 20.0
+    assert enemy_a.design_marked and enemy_a.design_mark_stacks == 1
+    assert not enemy_b.design_marked and enemy_b.design_mark_stacks == 0
+    assert basic_attack(caster0, enemy_b, state0) >= 20.0
+    assert enemy_b.design_marked and enemy_b.design_mark_stacks == 1
+    # 让 B 的抗性不同，验证灵魂链接是真实伤害（按 A 的层数直接分摊）
+    enemy_b.physical_resistance = 0.5
+    enemy_b.spell_resistance = 0.5
+    b_before = enemy_b.hp
+    a_loss = basic_attack(caster0, enemy_a, state0)
+    assert abs((b_before - enemy_b.hp) - 20.0 * 0.10) < 1e-6, \
+        "1 层印记时其他带印记敌人分摊不是本次伤害的 10%"
+    assert enemy_a.design_mark_stacks == 2, "普攻后印记没有叠加"
+    # 印记 2→5 层：分摊比例 15%/20%/25%/30%
+    expected_shares = [3.0, 4.0, 5.0, 6.0]
+    for expected_share in expected_shares:
+        b_before = enemy_b.hp
+        basic_attack(caster0, enemy_a, state0)
+        assert abs((b_before - enemy_b.hp) - expected_share) < 1e-6, \
+            "印记层数增伤分摊不正确（期望 %.1f）" % expected_share
+    assert enemy_a.design_mark_stacks == 5, "印记叠加上限基础应为 5 层"
+    assert caster0.soulbinder_mark_cap() == 5
+    # 满层后继续普攻：仍保持5层，分摊30%
+    b_before = enemy_b.hp
+    basic_attack(caster0, enemy_a, state0)
+    assert abs((b_before - enemy_b.hp) - 6.0) < 1e-6, "5层印记分摊不是30%"
+    assert enemy_a.design_mark_stacks == 5, "未加印时印记不应突破5层"
+
+    # 加印：本次战斗内所有敌人印记叠加上限+2，可重复释放
+    mark_count_a = enemy_a.design_mark_stacks
+    mark_count_b = enemy_b.design_mark_stacks
+    a_hp_before = enemy_a.hp
+    b_hp_before = enemy_b.hp
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    assert caster0.soulbinder_mark_cap() == 7, "加印没有令印记上限+2"
+    assert abs(caster0.mp) < 1e-6, "加印没有消耗充能"
+    assert abs(enemy_a.hp - a_hp_before) < 1e-6 and abs(enemy_b.hp - b_hp_before) < 1e-6, \
+        "加印不应直接造成伤害"
+    assert enemy_a.stun_timer == 0.0 and enemy_b.stun_timer == 0.0, \
+        "新版加印不应再引爆眩晕"
+    assert enemy_a.design_mark_stacks == mark_count_a and enemy_b.design_mark_stacks == mark_count_b, \
+        "加印不应直接增加现有层数"
+    # 5→6、6→7 层：分摊 30%（当前层）后叠层，下一跳 35%、40%
+    for pre_stacks, expected_share, expected_after in ((5, 6.0, 6), (6, 7.0, 7)):
+        b_before = enemy_b.hp
+        basic_attack(caster0, enemy_a, state0)
+        assert abs((b_before - enemy_b.hp) - expected_share) < 1e-6, \
+            "加印后 %d 层印记分摊不正确" % pre_stacks
+        assert enemy_a.design_mark_stacks == expected_after
+    b_before = enemy_b.hp
+    basic_attack(caster0, enemy_a, state0)
+    assert abs((b_before - enemy_b.hp) - 8.0) < 1e-6, "7层印记分摊不是40%"
+    assert enemy_a.design_mark_stacks == 7, "7层后不应突破当前印记上限"
+    # 第二次加印：上限再+2→9；第三次→11，可重复叠加
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    assert caster0.soulbinder_mark_cap() == 9, "重复加印没有继续叠加+2"
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    assert caster0.soulbinder_mark_cap() == 11, "加印可重复叠加未生效"
+    # 10层为49%? 层数上限已提高，继续普攻可超过7层
+    b_before = enemy_b.hp
+    basic_attack(caster0, enemy_a, state0)
+    assert enemy_a.design_mark_stacks == 8, "第二次加印后无法突破7层上限"
+    assert abs((b_before - enemy_b.hp) - 20.0 * (0.10 + 0.05 * 6)) < 1e-6, \
+        "8层前的7层分摊比例不正确"
+
+    # 印记持续8秒，超时后层数清零
+    enemy_a.design_mark_duration = 0.1
+    enemy_a.process_effects(0.2, state0)
+    assert not enemy_a.design_marked and enemy_a.design_mark_stacks == 0, \
+        "印记到期后没有清除层数"
+    assert not enemy_a.design_soulbinder_mark, "印记到期后没有清除缚魂印记标记"
+    print("[soulbinder] 缚魂者重做 OK（1500HP/辅助 / 印记5层+加印2层可叠 / 10%+每层5%分摊）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -5524,5 +5663,6 @@ if __name__ == "__main__":
     check_aurora_rework()
     check_hive_mind_rework()
     check_sword_spirit_rework()
+    check_soulbinder_rework()
     check_boss_portraits()
     print("ALL PASS")

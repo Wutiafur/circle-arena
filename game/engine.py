@@ -4781,9 +4781,12 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
         attacker.design_bonus_speed = min(0.25, attacker.design_bonus_speed + 0.05)
         attacker.design_time_theft_stacks = min(5, attacker.design_time_theft_stacks + 1)
     if role_num == 86:
-        target.design_marked = True
-        target.design_mark_duration = max(target.design_mark_duration, 8.0)
-        target.design_mark_owner_id = attacker.owner_id
+        if hasattr(target, "apply_soulbinder_mark"):
+            target.apply_soulbinder_mark(attacker)
+        else:
+            target.design_marked = True
+            target.design_mark_duration = max(target.design_mark_duration, SOULBINDER_MARK_DURATION)
+            target.design_mark_owner_id = attacker.owner_id
     if role_num == 99:
         if attacker.design_phoenix_same_target_id != id(target):
             attacker.design_phoenix_same_target_id = id(target)
@@ -7995,12 +7998,21 @@ def cast_design_skill(caster, game_state, token=None):
         caster.pos = pygame.Vector2(corner)
         caster.update_rect()
     elif token == "chain_net":
-        for enemy in enemies:
-            if isinstance(enemy, Character) and getattr(enemy, "design_marked", False) and enemy.design_mark_owner_id == caster.owner_id:
-                enemy.design_marked = False
-                enemy.design_mark_duration = 0.0
-                enemy.take_damage(15.0, source=caster, damage_type="true_design_chain_net", game_state=game_state)
-                enemy.apply_stun(1.0)
+        # 86 缚魂者【加印】：本场战斗所有敌人印记叠加上限 +2，可重复叠加
+        caster.design_soulbinder_mark_cap_bonus = (
+            int(getattr(caster, "design_soulbinder_mark_cap_bonus", 0))
+            + SOULBINDER_MARK_CAP_GAIN
+        )
+        if game_state is not None:
+            spawn_damage_text(
+                game_state, caster, 0.0,
+                text="印记上限+%d" % SOULBINDER_MARK_CAP_GAIN,
+                color=SOULBINDER_COLOR,
+            )
+            spawn_attack_impact(
+                game_state, caster.pos, SOULBINDER_COLOR,
+                radius=24, thickness=3, burst_count=12,
+            )
     elif token == "glacier_shock":
         for enemy in enemies:
             if getattr(enemy, "vel", pygame.Vector2()).length() <= 20.0:
