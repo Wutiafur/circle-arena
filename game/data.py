@@ -950,7 +950,7 @@ XUANWU_BULWARK_COLOR = (96, 190, 236)
 TIGER_JOB_NAME = "DesignRole101_tiger"
 TIGER_LACERATION_MAX = 4
 TIGER_LACERATION_DURATION = 5.0
-TIGER_LACERATION_DAMAGE_PER = 0.06
+TIGER_LACERATION_DAMAGE_PER = 0.18
 TIGER_LACERATION_LIFESTEAL = 0.25
 TIGER_TRAIL_MOVE_PER_ENEMY = 0.05
 TIGER_TRAIL_MOVE_MAX = 0.20
@@ -962,8 +962,10 @@ TIGER_EXECUTE_SLOW_DURATION = 2.0
 TIGER_EXECUTE_PATH_WIDTH = 30.0
 TIGER_EXECUTE_DASH_RANGE = 240.0
 TIGER_EXECUTE_HEAL_RATIO = 0.25
-TIGER_POWER_MAX = 3
+TIGER_POWER_MAX = 5
 TIGER_POWER_DAMAGE_PER = 0.15
+TIGER_UNDYING_POWER_COST = 3
+TIGER_UNDYING_DURATION = 10.0
 TIGER_HUNT_MARKER_COLOR = (255, 132, 84)
 TIGER_WOUND_COLOR = (214, 70, 60)
 DRAGON_JOB_NAME = "DesignRole102_azure_dragon"
@@ -4463,8 +4465,12 @@ TOKEN_DAMAGE_ROWS = {
     "crimson_frenzy": [("癫狂持续", "{CRIMSON_FRENZY_DURATION:g} 秒"),
                        ("癫狂攻击加成", "{CRIMSON_FRENZY_ATTACK_BONUS:.0%}")],
     # ---- 第三批 ----
-    "tiger_roar": [("处决基础伤害", "{TIGER_EXECUTE_DAMAGE_BASE:g}"),
-                   ("损失生命加成", "目标已损生命 × {TIGER_EXECUTE_DAMAGE_LOST_HP_RATIO:.0%}")],
+    "tiger_roar": [
+        ("嗜血裂伤", "普攻叠1层裂伤，最多4层、持续5秒刷新；每层使自身对其伤害+18%；命中带裂伤目标回复该次伤害25%生命"),
+        ("血影追击", "每名带裂伤敌人使自身移速+5%（最多+20%）；带裂伤敌人阵亡立即获得40%充能"),
+        ("虎啸处决", "扑向最近带裂伤最多的敌人，对沿途及目标造成（60+已损失生命25%）物理伤害并减速30%持续2秒；击杀则刷新普攻冷却、回复25%最大生命、获得1层虎魄"),
+        ("虎魄", "每层普攻伤害+15%，最多5层，死亡清空；可消耗3层在濒死时血量保持1持续10秒"),
+    ],
     "charge_drain": [("汲取伤害", "{CHARGE_DRAIN_DAMAGE:g}")],
     "arrow_rain": [
         ("大箭伤害", "{RANGER_BIG_ARROW_BASE:g} + {RANGER_BIG_ARROW_ATTACK_RATIO:.0%} × 攻击力"),

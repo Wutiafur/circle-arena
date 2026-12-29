@@ -7269,6 +7269,185 @@ def check_xuanwu_rework():
     print("[xuanwu] 玄武重做 OK（4000HP/坦克 / 每层5%最大生命+2%减伤 / 击杀助攻+5上限 / 玄甲守 / 蛇影反击 / 壁垒470盾+1070破盾）")
 
 
+def check_tiger_rework():
+    """白虎：18%裂伤、5层虎魄、血影追击与濒死保血。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole101_tiger"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "白虎"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1150.0) < 1e-6
+    assert abs(data["attack_damage"] - 22.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.7) < 1e-6, "白虎攻速不是 0.7s/次"
+    assert abs(data["move_speed"] - 210.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(game.TIGER_LACERATION_DAMAGE_PER - 0.18) < 1e-6
+    assert abs(game.TIGER_POWER_MAX - 5) < 1e-6
+    assert abs(game.TIGER_UNDYING_POWER_COST - 3) < 1e-6
+    assert abs(game.TIGER_UNDYING_DURATION - 10.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每层使自身对其伤害 +18%",
+                   "回复该次伤害 25% 的生命",
+                   "自身移速 +5%（最多 +20%）",
+                   "带【裂伤】的敌人阵亡时，自身立即获得 40% 充能",
+                   "扑向最近带【裂伤】最多的敌人",
+                   "（60 + 目标已损失生命 25%）物理伤害",
+                   "减速 30%/2 秒", "刷新普攻冷却", "回复 25% 最大生命",
+                   "获得 1 层【虎魄】",
+                   "每层普攻伤害 +15%，上限 5 层，死亡清空",
+                   "可以消耗 3 层【虎魄】在濒死时候血量保持为 1 持续 10 秒"):
+        assert phrase in description, "白虎技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每层使自身对其伤害+18%", "回复该次伤害25%生命",
+                   "移速+5%（最多+20%）", "带裂伤敌人阵亡立即获得40%充能",
+                   "（60+已损失生命25%）物理伤害",
+                   "减速30%持续2秒", "刷新普攻冷却", "回复25%最大生命",
+                   "获得1层虎魄", "每层普攻伤害+15%，最多5层，死亡清空",
+                   "消耗3层在濒死时血量保持1持续10秒"):
+        assert phrase in rows_text, "白虎技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_pos=(340, 300), target_hp=5000.0, target_num=1):
+        state = game.create_game_state(2, False)
+        tiger = Character(job, id_base, (300, 300), owner_id=1)
+        tiger.spawn_fx_timer = 0.0
+        tiger.physical_resistance = 1.0
+        tiger.spell_resistance = 1.0
+        targets = []
+        for index in range(target_num):
+            pos = target_pos if index == 0 else (target_pos[0] + 40 * index, target_pos[1])
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [tiger] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, tiger, targets
+
+    # 裂伤：每层使白虎伤害+18%；命中带裂伤目标回复该次伤害25%
+    state0, tiger0, targets0 = duel(101001)
+    target0 = targets0[0]
+    target0.apply_tiger_wound(2)
+    tiger0.hp = 500.0
+    tiger0.fire_basic_attack(target0, state0)
+    expected_hit = 22.0 * (1.0 + 0.18 * 2)
+    assert abs((5000.0 - target0.hp) - expected_hit) < 1e-6, \
+        "2层裂伤下白虎普攻应为22×1.36=29.92"
+    assert abs((tiger0.hp - 500.0) - expected_hit * 0.25) < 1e-6, \
+        "命中带裂伤目标没有回复该次伤害25%"
+    assert target0.design_tiger_wound == 3, "普攻没有叠加裂伤"
+    target0.apply_tiger_wound(99)
+    assert target0.design_tiger_wound == 4, "裂伤层数超过4层"
+
+    # 虎魄：每层普攻+15%，最多5层（+75%）
+    state1, tiger1, targets1 = duel(101011)
+    target1 = targets1[0]
+    tiger1.tiger_gain_power()
+    tiger1.tiger_gain_power()
+    tiger1.tiger_gain_power()
+    tiger1.tiger_gain_power()
+    tiger1.tiger_gain_power()
+    assert tiger1.design_tiger_power == 5, "虎魄没有上限5层"
+    tiger1.tiger_gain_power()
+    assert tiger1.design_tiger_power == 5
+    assert abs(tiger1.get_target_attack_bonus(target1) - 1.75) < 1e-6, \
+        "5层虎魄普攻加成不是+75%"
+    tiger1.fire_basic_attack(target1, state1)
+    assert abs((5000.0 - target1.hp) - 22.0 * 1.75) < 1e-6, \
+        "5层虎魄没有使普攻伤害+75%"
+
+    # 血影追击：每名带裂伤敌人+5%移速，最多+20%
+    state2, tiger2, targets2 = duel(101021, target_num=5)
+    for index, target in enumerate(targets2):
+        if index < 2:
+            target.apply_tiger_wound(1)
+    tiger2.process_effects(0.01, state2)
+    assert abs(tiger2.design_tiger_trail_bonus - 0.10) < 1e-6, \
+        "2名裂伤敌人没有提供+10%移速"
+    assert abs(tiger2.get_speed_modifier() - 1.10) < 1e-6
+    for target in targets2:
+        target.apply_tiger_wound(1)
+    tiger2.process_effects(0.01, state2)
+    assert abs(tiger2.design_tiger_trail_bonus - 0.20) < 1e-6, \
+        "5名裂伤敌人的移速加成没有封顶20%"
+
+    # 带裂伤敌人阵亡：白虎立即获得40%充能（90×40%=36）
+    state3, tiger3, targets3 = duel(101031)
+    target3 = targets3[0]
+    ally3 = Character("Knight", 101033, (380, 300), owner_id=1)
+    ally3.spawn_fx_timer = 0.0
+    state3["characters"].append(ally3)
+    target3.apply_tiger_wound(1)
+    tiger3.mp = 0.0
+    target3.take_damage(
+        99999.0, source=ally3, damage_type="design_physical_probe", game_state=state3,
+    )
+    assert not target3.alive
+    assert abs(tiger3.mp - 36.0) < 1e-6, "裂伤敌人阵亡没有获得40%充能"
+
+    # 虎啸处决：选中目标(4层裂伤、100/1000血)；伤害含已损生命25%与裂伤加成
+    state4, tiger4, targets4 = duel(101041, target_pos=(500, 300), target_hp=1000.0)
+    target4 = targets4[0]
+    target4.hp = 100.0
+    target4.apply_tiger_wound(4)
+    tiger4.hp = 500.0
+    tiger4.mp = tiger4.max_mp
+    tiger4.cast_skill(state4)
+    assert not target4.alive, "虎啸处决没有击杀残血目标"
+    assert abs(tiger4.attack_cooldown) < 1e-6, "处决击杀没有刷新普攻冷却"
+    assert abs(tiger4.design_tiger_power - 1) < 1e-6, "处决击杀没有获得1层虎魄"
+    assert abs((tiger4.hp - 500.0) - 1150.0 * 0.25) < 1e-6, \
+        "处决击杀没有回复25%最大生命"
+
+    # 濒死消耗3层虎魄：血量保持1持续10秒，期间免伤免治疗
+    state5, tiger5, targets5 = duel(101051, target_hp=5000.0)
+    target5 = targets5[0]
+    tiger5.design_tiger_power = 3
+    tiger5.hp = 1150.0
+    tiger5.take_damage(
+        99999.0, source=target5, damage_type="design_physical_probe", game_state=state5,
+    )
+    assert tiger5.alive, "3层虎魄没有触发濒死保血"
+    assert abs(tiger5.hp - 1.0) < 1e-6
+    assert tiger5.design_tiger_power == 0, "濒死保血没有消耗3层虎魄"
+    assert abs(tiger5.design_tiger_undying_timer - 10.0) < 1e-6
+    # 10秒内受伤不扣血、治疗不生效
+    assert tiger5.take_damage(
+        5000.0, source=target5, damage_type="design_physical_probe", game_state=state5,
+    ) == 0.0
+    assert abs(tiger5.hp - 1.0) < 1e-6
+    assert tiger5.heal(500.0) == 0.0 and abs(tiger5.hp - 1.0) < 1e-6
+    tiger5.process_effects(9.9, state5)
+    assert abs(tiger5.design_tiger_undying_timer - 0.1) < 1e-6
+    assert tiger5.take_damage(
+        5000.0, source=target5, damage_type="design_physical_probe", game_state=state5,
+    ) == 0.0
+    tiger5.process_effects(0.2, state5)
+    assert abs(tiger5.design_tiger_undying_timer) < 1e-6
+    tiger5.take_damage(
+        5000.0, source=target5, damage_type="design_physical_probe", game_state=state5,
+    )
+    assert not tiger5.alive, "10秒保血结束后仍无法被击杀"
+    # 少于3层时无法触发濒死保血
+    state6, tiger6, targets6 = duel(101061)
+    target6 = targets6[0]
+    tiger6.design_tiger_power = 2
+    tiger6.take_damage(
+        99999.0, source=target6, damage_type="design_physical_probe", game_state=state6,
+    )
+    assert not tiger6.alive, "虎魄不足3层仍触发濒死保血"
+    print("[tiger] 白虎重做 OK（1150HP/22攻/0.7攻速 / 每层18%裂伤 / 5层虎魄+15% / 3层虎魄10秒保血）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -7366,5 +7545,6 @@ if __name__ == "__main__":
     check_sea_sage_rework()
     check_hero_rework()
     check_xuanwu_rework()
+    check_tiger_rework()
     check_boss_portraits()
     print("ALL PASS")

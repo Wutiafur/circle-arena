@@ -974,6 +974,7 @@ class Character:
         self.design_tiger_wound_timer = 0.0
         self.design_tiger_power = 0
         self.design_tiger_trail_bonus = 0.0
+        self.design_tiger_undying_timer = 0.0
         self.design_aurora_burn = 0
         self.design_aurora_burn_timer = 0.0
         self.design_aurora_burn_source = None
@@ -8031,6 +8032,8 @@ class Character:
     def heal(self, amount):
         if not self.alive or amount <= 0:
             return 0.0
+        if self.is_tiger() and getattr(self, "design_tiger_undying_timer", 0.0) > 0:
+            return 0.0
 
         # 闯关藏品【献祭面具】：无法被治疗
         if getattr(self, "campaign_no_heal", False):
@@ -8361,6 +8364,9 @@ class Character:
         if not self.alive or amount <= 0:
             return 0.0
         if self.job_name == POWDER_KEG_JOB_NAME and getattr(self, "design_powder_dying", False):
+            return 0.0
+        if self.is_tiger() and getattr(self, "design_tiger_undying_timer", 0.0) > 0:
+            self.hp = 1.0
             return 0.0
         xuanwu_bulwark_gained = False
         # 62 霜巫妖【命匣】：自身冻结等待复活期间免疫后续伤害
@@ -9405,6 +9411,24 @@ class Character:
             self.hp = 1.0
             if game_state is not None:
                 spawn_damage_text(game_state, self, 0.0, text="玄血护体", color=BLOOD_ESSENCE_COLOR)
+        if (
+            self.hp <= 0
+            and self.is_tiger()
+            and self.design_tiger_power >= TIGER_UNDYING_POWER_COST
+            and getattr(self, "design_tiger_undying_timer", 0.0) <= 0
+        ):
+            self.design_tiger_power -= TIGER_UNDYING_POWER_COST
+            self.hp = 1.0
+            self.design_tiger_undying_timer = TIGER_UNDYING_DURATION
+            if game_state is not None:
+                spawn_damage_text(
+                    game_state, self, 0.0, text="虎魄护命",
+                    color=TIGER_HUNT_MARKER_COLOR,
+                )
+                spawn_attack_impact(
+                    game_state, self.pos, TIGER_HUNT_MARKER_COLOR,
+                    radius=28, thickness=3, burst_count=16,
+                )
         if self.hp <= 0 and self.design_corrupted_blood <= 0:
             self.design_corrupted_blood = 0.0
             if game_state is not None:
@@ -12043,6 +12067,13 @@ class Character:
         if self.is_tiger():
             # 血影追击：按带裂伤敌人数量结算移速加成
             self.tiger_refresh_move_bonus(game_state)
+            if self.design_tiger_undying_timer > 0:
+                self.design_tiger_undying_timer = max(
+                    0.0, self.design_tiger_undying_timer - dt
+                )
+                if self.design_tiger_undying_timer <= 1e-9:
+                    self.design_tiger_undying_timer = 0.0
+                self.hp = 1.0
         if self.is_dragon():
             if self.design_dragon_sweep_cooldown > 0:
                 self.design_dragon_sweep_cooldown = max(0.0, self.design_dragon_sweep_cooldown - dt)
