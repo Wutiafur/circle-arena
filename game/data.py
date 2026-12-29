@@ -1273,15 +1273,17 @@ BLOODSUCKER_FEAST_TRUE_RATIO = 0.03
 BLOODSUCKER_COLOR = (214, 64, 64)
 # 120 白狐武士 藏势
 KENSHI_JOB_NAME = "DesignRole120_shiro_kenshi"
-KENSHI_COUNTER_CD = 4.0
+KENSHI_COUNTER_CD = 3.0
 KENSHI_COUNTER_JUMP = 40.0
-KENSHI_COUNTER_DAMAGE = 35.0
+KENSHI_COUNTER_DAMAGE = 48.0
+KENSHI_COUNTER_ATTACK_RATIO = 2.4
 KENSHI_COUNTER_MP = 30.0
 KENSHI_MARK_MAX = 4
-KENSHI_MARK_DAMAGE_PER = 0.05
+KENSHI_MARK_DAMAGE_PER = 0.25
 KENSHI_MARK_DURATION = 6.0
 KENSHI_FLASH_DASH = 70.0
-KENSHI_FLASH_DAMAGE = 50.0
+KENSHI_FLASH_DAMAGE = 60.0
+KENSHI_FLASH_ATTACK_RATIO = 3.0
 KENSHI_FLASH_EXECUTE_MIN_MARK = 2
 KENSHI_FLASH_EXECUTE_RATIO = 0.08
 KENSHI_COLOR = (240, 240, 248)
@@ -4562,6 +4564,11 @@ TOKEN_DAMAGE_ROWS = {
         ("季风骤雨", "全屏大雨持续 {DESIGN_RAIN_DURATION:g} 秒；每 {DESIGN_RAIN_INTERVAL:g} 秒造成 {DESIGN_RAIN_ATTACK_RATIO:.0%} 攻击力法术伤害"),
         ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
         ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
+    ],
+    "kenshi_flash": [
+        ("藏势反击", "受到敌方普攻或技能伤害时（冷却3秒）向后跳40并反击攻击者，造成（2.4×攻击力=48）物理伤害并叠1层狐印；反击成功额外充能30%"),
+        ("狐印", "白藏主对带狐印目标伤害每层+25%（上限4层，6秒衰减）"),
+        ("藏刀一闪", "向最近敌人瞬移70并斩击造成（3×攻击力=60）物理伤害；目标已有2层以上狐印时追加其已损失生命值8%真实伤害"),
     ],
     "blood_feast": [
         ("血怒", "造成伤害后回复20%伤害值的生命"),

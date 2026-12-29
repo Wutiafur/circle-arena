@@ -8657,7 +8657,13 @@ class Character:
                 self.pos.x = clamp(self.pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
                 self.pos.y = clamp(self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
                 self.update_rect()
-            counter_dealt = src_char.take_damage(KENSHI_COUNTER_DAMAGE, source=self, damage_type="design_physical_kenshi_counter", game_state=game_state)
+            counter_dealt = src_char.take_damage(
+                self.base_attack_damage
+                * KENSHI_COUNTER_ATTACK_RATIO,
+                source=self,
+                damage_type="design_physical_kenshi_counter",
+                game_state=game_state,
+            )
             if counter_dealt > 0:
                 apply_kenshi_mark(self, src_char, 1, game_state)
             self.gain_mp_scaled(KENSHI_COUNTER_MP, "kenshi_counter")

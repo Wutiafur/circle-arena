@@ -6736,7 +6736,12 @@ def cast_design_skill(caster, game_state, token=None):
         caster.pos.x = clamp(caster.pos.x, ARENA_RECT.left + caster.radius, ARENA_RECT.right - caster.radius)
         caster.pos.y = clamp(caster.pos.y, ARENA_RECT.top + caster.radius, ARENA_RECT.bottom - caster.radius)
         caster.update_rect()
-        dealt = target.take_damage(KENSHI_FLASH_DAMAGE, source=caster, damage_type="design_physical_kenshi_flash", game_state=game_state)
+        dealt = target.take_damage(
+            caster.base_attack_damage * KENSHI_FLASH_ATTACK_RATIO,
+            source=caster,
+            damage_type="design_physical_kenshi_flash",
+            game_state=game_state,
+        )
         mark_count = getattr(target, "design_kenshi_mark", 0)
         if dealt > 0 and mark_count >= KENSHI_FLASH_EXECUTE_MIN_MARK:
             lost_hp = max(0.0, target.max_hp - target.hp)

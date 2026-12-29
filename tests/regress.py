@@ -10144,6 +10144,169 @@ def check_bloodsucker_rework():
     print("[bloodsucker] 血裔狂徒重做 OK（20%血怒 / 盛宴5秒双倍吸血+3%已损真伤 / 血咒5层×2%持续3秒）")
 
 
+def check_kenshi_rework():
+    """白狐武士：3秒藏势反击、每层狐印25%增伤与藏刀一闪。"""
+    from game.character import Character
+    from game.engine import apply_kenshi_mark
+    import pygame as pg
+
+    job = "DesignRole120_shiro_kenshi"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "白狐武士 藏势"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1200.0) < 1e-6
+    assert abs(data["attack_damage"] - 20.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 115.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 120.0) < 1e-6
+    assert abs(game.KENSHI_COUNTER_CD - 3.0) < 1e-6
+    assert abs(game.KENSHI_COUNTER_JUMP - 40.0) < 1e-6
+    assert abs(game.KENSHI_COUNTER_ATTACK_RATIO - 2.4) < 1e-6
+    assert abs(game.KENSHI_COUNTER_DAMAGE - 48.0) < 1e-6
+    assert abs(game.KENSHI_COUNTER_MP - 30.0) < 1e-6
+    assert abs(game.KENSHI_MARK_MAX - 4) < 1e-6
+    assert abs(game.KENSHI_MARK_DAMAGE_PER - 0.25) < 1e-6
+    assert abs(game.KENSHI_MARK_DURATION - 6.0) < 1e-6
+    assert abs(game.KENSHI_FLASH_DASH - 70.0) < 1e-6
+    assert abs(game.KENSHI_FLASH_ATTACK_RATIO - 3.0) < 1e-6
+    assert abs(game.KENSHI_FLASH_DAMAGE - 60.0) < 1e-6
+    assert abs(game.KENSHI_FLASH_EXECUTE_MIN_MARK - 2) < 1e-6
+    assert abs(game.KENSHI_FLASH_EXECUTE_RATIO - 0.08) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("受到敌方普攻或技能伤害时（冷却 3 秒）自动向后小跳 40 并反击攻击者",
+                   "造成（2.4*攻击力）物理伤害并叠 1 层【狐印】",
+                   "反击成功额外充能 30%",
+                   "白藏主对带狐印目标的伤害每层 +25%（上限 4 层，6 秒衰减）",
+                   "向最近敌人瞬移 70 并斩击造成（3*攻击力）物理伤害",
+                   "若目标已有 2 层以上狐印，额外造成其已损失生命值 8% 的真实伤害"):
+        assert phrase in description, "白狐武士技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("受到敌方普攻或技能伤害时（冷却3秒）向后跳40并反击攻击者",
+                   "造成（2.4×攻击力=48）物理伤害并叠1层狐印",
+                   "反击成功额外充能30%",
+                   "白藏主对带狐印目标伤害每层+25%（上限4层，6秒衰减）",
+                   "向最近敌人瞬移70并斩击造成（3×攻击力=60）物理伤害",
+                   "目标已有2层以上狐印时追加其已损失生命值8%真实伤害"):
+        assert phrase in rows_text, "白狐武士技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, positions=((340, 300),), target_hp=5000.0, caster_pos=(300, 300)):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, caster_pos, owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 5000.0
+        caster.hp = 5000.0
+        targets = []
+        for index, pos in enumerate(positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = 5000.0
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 狐印每层+25%：2层时普攻20→30；最多4层、6秒衰减
+    state0, caster0, targets0 = duel(120001)
+    target0 = targets0[0]
+    target0.design_kenshi_mark = 2
+    target0.design_kenshi_mark_timer = 6.0
+    caster0.attack_cooldown = 0.0
+    caster0.fire_basic_attack(target0, state0)
+    assert abs((5000.0 - target0.hp) - 20.0 * 1.5) < 1e-6, \
+        "2层狐印没有使白藏主伤害+50%（20→30）"
+    state1, caster1, targets1 = duel(120011)
+    mark_target = targets1[0]
+    for _ in range(7):
+        apply_kenshi_mark(caster1, mark_target, 1, state1)
+    assert mark_target.design_kenshi_mark == 4, "狐印没有封顶4层"
+    assert abs(mark_target.design_kenshi_mark_timer - 6.0) < 1e-6
+    mark_target.process_effects(6.1, state1)
+    assert mark_target.design_kenshi_mark == 0, "狐印6秒后没有衰减清空"
+
+    # 藏势反击：AOE伤害触发，后跳40、2.4×20=48物理、叠1层狐印、额外充能30%=36、冷却3秒
+    state2, caster2, targets2 = duel(120021, positions=((340, 300),))
+    enemy2 = targets2[0]
+    caster2.mp = 0.0
+    caster2.take_damage(
+        100.0, source=enemy2, damage_type="design_physical_probe",
+        game_state=state2,
+    )
+    assert abs(caster2.pos.x - 260.0) < 1e-6, "藏势反击没有向后跳40距离"
+    assert abs((5000.0 - enemy2.hp) - 48.0) < 1e-6, \
+        "藏势反击伤害不是2.4×20=48"
+    assert enemy2.design_kenshi_mark == 1, "反击成功没有叠1层狐印"
+    expected_mp2 = min(
+        caster2.max_mp,
+        48.0 * float(caster2.config.get("mp_rate", 0.0)) + 36.0,
+    )
+    assert abs(caster2.mp - expected_mp2) < 1e-6, \
+        "反击伤害充能+额外30%充能数值不正确"
+    assert abs(caster2.design_kenshi_counter_cd - 3.0) < 1e-6, \
+        "藏势反击冷却不是3秒"
+    hp_enemy_after_counter = enemy2.hp
+    caster2.take_damage(
+        100.0, source=enemy2, damage_type="design_spell_probe",
+        game_state=state2,
+    )
+    assert enemy2.hp == hp_enemy_after_counter, "冷却期间再次触发反击"
+    assert abs(caster2.design_kenshi_counter_cd - 3.0) < 1e-6
+    caster2.process_effects(3.1, state2)
+    assert caster2.design_kenshi_counter_cd <= 1e-6
+    caster2.pos = pg.Vector2(300, 300)
+    caster2.update_rect()
+    caster2.take_damage(
+        100.0, source=enemy2, damage_type="design_spell_probe",
+        game_state=state2,
+    )
+    assert abs(caster2.pos.x - 260.0) < 1e-6
+    assert abs((hp_enemy_after_counter - enemy2.hp) - 48.0 * 1.25) < 1e-6, \
+        "反击再次触发时未享受1层狐印+25%（60）"
+    assert enemy2.design_kenshi_mark == 2
+    expected_mp2_after_second = min(
+        caster2.max_mp,
+        expected_mp2
+        + 48.0 * 1.25 * float(caster2.config.get("mp_rate", 0.0))
+        + 36.0,
+    )
+    assert abs(caster2.mp - expected_mp2_after_second) < 1e-6
+
+    # 藏刀一闪：瞬移70、3×20=60物理；2层以上狐印追加已损生命8%真实（真伤也吃狐印+25%）
+    state3, caster3, targets3 = duel(120031, positions=((500, 300),))
+    target3 = targets3[0]
+    target3.design_kenshi_mark = 2
+    target3.design_kenshi_mark_timer = 6.0
+    caster3.mp = caster3.max_mp
+    caster3.cast_skill(state3)
+    assert abs(caster3.pos.x - 370.0) < 1e-6, "藏刀一闪没有瞬移70"
+    hp_after_phys3 = 5000.0 - 60.0 * 1.5
+    lost3 = 5000.0 - hp_after_phys3
+    true3 = lost3 * 0.08 * 1.5
+    assert abs((5000.0 - target3.hp) - (60.0 * 1.5 + true3)) < 1e-6, \
+        "藏刀一闪2层狐印伤害/追加真伤不正确"
+    assert target3.design_kenshi_mark == 2, "藏刀一闪不应消耗狐印"
+    # 1层狐印不追加真伤：60×1.25=75
+    state4, caster4, targets4 = duel(120041, positions=((500, 300),))
+    target4 = targets4[0]
+    target4.design_kenshi_mark = 1
+    target4.design_kenshi_mark_timer = 6.0
+    caster4.mp = caster4.max_mp
+    caster4.cast_skill(state4)
+    assert abs((5000.0 - target4.hp) - 60.0 * 1.25) < 1e-6, \
+        "1层狐印不应触发8%已损生命真伤"
+    print("[kenshi] 白狐武士重做 OK（3秒反击48+跳40+30%充能 / 每层狐印+25%最多4层 / 藏刀60+2层8%已损真伤）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -10258,5 +10421,6 @@ if __name__ == "__main__":
     check_raikiri_blademaster_rework()
     check_tide_sprite_rework()
     check_bloodsucker_rework()
+    check_kenshi_rework()
     check_boss_portraits()
     print("ALL PASS")
