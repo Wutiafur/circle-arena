@@ -6653,6 +6653,163 @@ def check_twin_mirror_rework():
     print("[twinmirror] 双生镜灵重做 OK（黑1000/白700 / 致死换形+后台恢复20%解锁 / 白莲35盾+黑曜3×20 / 昭回70治疗 / 落影吟诵60+50%减速）")
 
 
+def check_sea_sage_rework():
+    """沧海水翁：誓约水祭水灵鱼、5%护盾减伤与惊涛骇浪回浪。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole96_sea_sage"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "沧海水翁"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 2000.0) < 1e-6, "沧海水翁生命不是 2000"
+    assert abs(data["attack_damage"] - 18.0) < 1e-6, "沧海水翁攻击不是 18"
+    assert abs(data["attack_interval"] - 0.74) < 1e-6
+    assert abs(data["move_speed"] - 95.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 260.0) < 1e-6
+    assert abs(game.SEA_SAGE_FISH_AUTO_INTERVAL - 6.0) < 1e-6
+    assert abs(game.SEA_SAGE_FISH_HEAL - 30.0) < 1e-6
+    assert abs(game.SEA_SAGE_FISH_SHIELD_RATIO - 0.05) < 1e-6
+    assert abs(game.SEA_SAGE_FISH_SHIELD_DURATION - 3.0) < 1e-6
+    assert abs(game.SEA_SAGE_DAMAGE_BANK_THRESHOLD - 50.0) < 1e-6
+    assert abs(game.SEA_SAGE_REDUCTION_PER_STACK - 0.05) < 1e-6
+    assert abs(game.SEA_SAGE_REDUCTION_DURATION - 6.0) < 1e-6
+    assert abs(game.SEA_SAGE_REDUCTION_MAX_STACKS - 4) < 1e-6
+    assert abs(game.SEA_SAGE_WAVE_RETURN_HEAL - 30.0) < 1e-6
+    assert abs(game.SEA_SAGE_WAVE_RETURN_ATTACK_RATIO - 1.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每次释放技能或累计受到50点伤害", "生成1朵水灵鱼",
+                   "每6秒自动拾取1朵水灵鱼", "恢复30点生命值",
+                   "（5%最大生命值）点护盾（持续3秒）",
+                   "叠加1层5%减伤（持续6秒）", "最多4层",
+                   "最后一重会回浪", "（30+100%攻击力）点生命值",
+                   "拾取场上全部水灵鱼", "巨浪晕眩时长减少50%"):
+        assert phrase in description, "沧海水翁技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每次释放技能或累计受到 50 点伤害", "每 6 秒自动拾取 1 朵",
+                   "回复 30 生命", "5% 最大生命值护盾（持续 3 秒）",
+                   "5% 减伤（持续 6 秒，最多 4 层）", "3 重矩形巨浪",
+                   "（30 + 100% 攻击力）生命", "拾取场上全部水灵鱼",
+                   "眩晕时长减少 50%"):
+        assert phrase in rows_text, "沧海水翁技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        target = Character("DesignRole79_outlaw", id_base + 1, (500, 300), owner_id=2)
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = 1.0
+        target.max_hp = target_hp
+        target.hp = target_hp
+        state["characters"] = [caster, target]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, target
+
+    def fish_count(caster, state):
+        return len(caster.get_sea_fish_effects(state))
+
+    def advance_effects(state, seconds, dt=0.05):
+        for _ in range(int(round(seconds / dt))):
+            for effect in list(state["design_effects"]):
+                if effect.alive:
+                    effect.update(dt, state)
+            state["design_effects"] = [
+                effect for effect in state["design_effects"] if effect.alive
+            ]
+
+    # 释放技能生成1朵水灵鱼
+    state0, caster0, target0 = duel(99601)
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    assert fish_count(caster0, state0) == 1, "释放技能没有生成1朵水灵鱼"
+    assert len([
+        e for e in state0["design_effects"] if e.effect_type == "sea_wave"
+    ]) == 3, "惊涛骇浪没有3重巨浪"
+
+    # 累计受到50伤害生成1朵水灵鱼
+    state1, caster1, target1 = duel(99611)
+    caster1.take_damage(
+        49.0, source=target1, damage_type="design_physical_probe", game_state=state1,
+    )
+    assert fish_count(caster1, state1) == 0, "累计未满50伤害就生成水灵鱼"
+    caster1.take_damage(
+        1.0, source=target1, damage_type="design_physical_probe", game_state=state1,
+    )
+    assert fish_count(caster1, state1) == 1, "累计受到50伤害没有生成水灵鱼"
+    caster1.take_damage(
+        100.0, source=target1, damage_type="design_physical_probe", game_state=state1,
+    )
+    assert fish_count(caster1, state1) == 3, "额外受到100伤害没有再生成2朵水灵鱼"
+
+    # 每6秒自动拾取1朵：+30生命、5%最大生命=100护盾3秒、1层5%减伤6秒
+    state2, caster2, target2 = duel(99621)
+    caster2.hp = 1000.0
+    caster2.spawn_sea_fish(state2, caster2.pos)
+    caster2.sea_tide_pick_timer = 5.9
+    caster2.process_effects(0.2, state2)
+    assert fish_count(caster2, state2) == 0, "每6秒没有自动拾取水灵鱼"
+    assert abs(caster2.hp - 1030.0) < 1e-6, "拾取水灵鱼没有回复30生命"
+    assert abs(caster2.sea_tide_shield_hp - 100.0) < 1e-6, \
+        "水灵鱼护盾不是5%最大生命=100"
+    assert 2.5 < caster2.sea_tide_shield_timer <= 3.0, "水灵鱼护盾持续时间不是3秒"
+    assert len(caster2.sea_tide_reduction_timers) == 1, "拾取水灵鱼没有叠加减伤"
+    assert 5.5 < caster2.sea_tide_reduction_timers[0] <= 6.0, "减伤持续时间不是6秒"
+    # 减伤最多4层：再拾取4朵仍为4层，护盾/减伤继续刷新
+    for _ in range(4):
+        caster2.consume_sea_fish(state2)
+    assert len(caster2.sea_tide_reduction_timers) == 4, "减伤层数超过4层"
+    assert all(abs(timer - 6.0) < 1e-6 for timer in caster2.sea_tide_reduction_timers)
+    assert abs(caster2.sea_tide_shield_hp - 500.0) < 1e-6
+    # 4层减伤使非真实伤害降低20%
+    caster2.sea_tide_shield_hp = 0.0
+    caster2.hp = 1000.0
+    caster2.take_damage(
+        100.0, source=target2, damage_type="design_physical_probe", game_state=state2,
+    )
+    assert abs(caster2.hp - 920.0) < 1e-6, "4层5%减伤没有生效（应为80伤害）"
+    # 护盾3秒后消失、减伤6秒后消失
+    state3, caster3, target3 = duel(99631)
+    caster3.hp = 500.0
+    caster3.consume_sea_fish(state3)
+    caster3.consume_sea_fish(state3)
+    assert caster3.sea_tide_shield_hp > 0 and len(caster3.sea_tide_reduction_timers) == 2
+    caster3.process_effects(3.1, state3)
+    assert caster3.sea_tide_shield_hp == 0.0, "护盾超过3秒没有消失"
+    assert len(caster3.sea_tide_reduction_timers) == 2, "减伤在3秒时过早消失"
+    caster3.process_effects(3.1, state3)
+    assert not caster3.sea_tide_reduction_timers, "减伤超过6秒没有消失"
+
+    # 惊涛骇浪：3重巨浪；回浪回复（30+100%×18）=48 + 拾取全部水灵鱼（1朵=30）
+    # 最终再给100护盾与1层减伤；巨浪眩晕时长已减半(0.4/0.4/1.0)
+    state4, caster4, target4 = duel(99641)
+    caster4.hp = 500.0
+    caster4.mp = caster4.max_mp
+    caster4.cast_skill(state4)
+    assert fish_count(caster4, state4) == 1
+    advance_effects(state4, 0.6)
+    assert fish_count(caster4, state4) == 1, "激浪命中不应额外生成水灵鱼"
+    advance_effects(state4, 2.5)
+    assert fish_count(caster4, state4) == 0, "回浪没有拾取全部水灵鱼"
+    assert abs(caster4.hp - 578.0) < 1e-6, \
+        "回浪回复48+水灵鱼30，总回复应为78"
+    assert abs(caster4.sea_tide_shield_hp - 100.0) < 1e-6
+    assert len(caster4.sea_tide_reduction_timers) == 1
+    assert abs((5000.0 - target4.hp) - 110.0) < 1e-6, \
+        "3重巨浪总伤害应为20+30+60=110"
+    assert abs(target4.slow_factor - 0.4) < 1e-6
+    assert abs(target4.slow_timer - 2.0) < 1e-6
+    print("[seasage] 沧海水翁重做 OK（2000HP/坦克 / 50伤害生鱼 / 6秒拾取5%盾+6秒减伤 / 回浪48+全鱼）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -6747,5 +6904,6 @@ if __name__ == "__main__":
     check_collector_rework()
     check_soul_arbiter_rework()
     check_twin_mirror_rework()
+    check_sea_sage_rework()
     check_boss_portraits()
     print("ALL PASS")

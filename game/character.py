@@ -1235,7 +1235,7 @@ class Character:
         if fish_effect is not None:
             fish_effect.alive = False
         self.heal(SEA_SAGE_FISH_HEAL)
-        self.sea_tide_shield_hp += SEA_SAGE_FISH_SHIELD
+        self.sea_tide_shield_hp += self.max_hp * SEA_SAGE_FISH_SHIELD_RATIO
         self.sea_tide_shield_timer = max(self.sea_tide_shield_timer, SEA_SAGE_FISH_SHIELD_DURATION)
         if len(self.sea_tide_reduction_timers) < SEA_SAGE_REDUCTION_MAX_STACKS:
             self.sea_tide_reduction_timers.append(SEA_SAGE_REDUCTION_DURATION)
@@ -1270,7 +1270,10 @@ class Character:
                     speed=SEA_SAGE_WAVE_SPEED,
                     range=SEA_SAGE_WAVE_RANGE,
                     return_speed=SEA_SAGE_WAVE_RETURN_SPEED,
-                    return_heal=SEA_SAGE_WAVE_RETURN_HEAL,
+                    return_heal=(
+                        SEA_SAGE_WAVE_RETURN_HEAL
+                        + self.get_current_basic_damage() * SEA_SAGE_WAVE_RETURN_ATTACK_RATIO
+                    ),
                 ),
             )
 
@@ -11461,12 +11464,7 @@ class Character:
         if self.hammer_sanctuary_ally_shield_timer > 0:
             self.hammer_sanctuary_ally_shield_timer = max(0.0, self.hammer_sanctuary_ally_shield_timer - dt)
         if self.is_sea_sage():
-            self.sea_tide_pick_timer += dt
-            while self.sea_tide_pick_timer >= SEA_SAGE_FISH_AUTO_INTERVAL:
-                self.sea_tide_pick_timer -= SEA_SAGE_FISH_AUTO_INTERVAL
-                fishes = self.get_sea_fish_effects(game_state)
-                if fishes:
-                    self.consume_sea_fish(game_state, fishes[0])
+            # 先结算已有护盾/减伤，再拾取水灵鱼，避免同一帧的新护盾被大时间步立即耗尽
             if self.sea_tide_shield_timer > 0:
                 self.sea_tide_shield_timer = max(0.0, self.sea_tide_shield_timer - dt)
                 if self.sea_tide_shield_timer == 0:
@@ -11478,6 +11476,12 @@ class Character:
                     if timer > 0:
                         updated.append(timer)
                 self.sea_tide_reduction_timers = updated
+            self.sea_tide_pick_timer += dt
+            while self.sea_tide_pick_timer >= SEA_SAGE_FISH_AUTO_INTERVAL:
+                self.sea_tide_pick_timer -= SEA_SAGE_FISH_AUTO_INTERVAL
+                fishes = self.get_sea_fish_effects(game_state)
+                if fishes:
+                    self.consume_sea_fish(game_state, fishes[0])
         if self.killstreak_buff_timer > 0:
             self.killstreak_buff_timer = max(0.0, self.killstreak_buff_timer - dt)
             if self.killstreak_buff_timer <= 0:

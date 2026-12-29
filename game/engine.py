@@ -3165,8 +3165,6 @@ class DesignEffect:
                 target.take_damage(SEA_SAGE_WAVE_STAGE1_DAMAGE, source=self.owner, damage_type="design_spell_sea_wave_1", game_state=game_state)
                 if hasattr(target, "apply_stun"):
                     target.apply_stun(SEA_SAGE_WAVE_STAGE1_STUN)
-                if isinstance(self.owner, Character):
-                    self.owner.spawn_sea_fish(game_state, target.pos)
             elif stage == 2:
                 target.take_damage(SEA_SAGE_WAVE_STAGE2_DAMAGE, source=self.owner, damage_type="design_spell_sea_wave_2", game_state=game_state)
                 if hasattr(target, "apply_stun"):

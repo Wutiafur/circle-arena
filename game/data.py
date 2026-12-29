@@ -876,10 +876,11 @@ SEA_SAGE_WAVE_INNER_COLOR = (180, 232, 255)
 SEA_SAGE_FISH_AUTO_INTERVAL = 6.0
 SEA_SAGE_FISH_HEAL = 30.0
 SEA_SAGE_FISH_SHIELD = 15.0
+SEA_SAGE_FISH_SHIELD_RATIO = 0.05
 SEA_SAGE_FISH_SHIELD_DURATION = 3.0
-SEA_SAGE_DAMAGE_BANK_THRESHOLD = 80.0
+SEA_SAGE_DAMAGE_BANK_THRESHOLD = 50.0
 SEA_SAGE_REDUCTION_PER_STACK = 0.05
-SEA_SAGE_REDUCTION_DURATION = 8.0
+SEA_SAGE_REDUCTION_DURATION = 6.0
 SEA_SAGE_REDUCTION_MAX_STACKS = 4
 EQUILIBRIUM_JOB_NAME = "DesignRole97_equilibrium_arbiter"
 EQUILIBRIUM_GOLD_COLOR = (230, 196, 84)
@@ -1525,6 +1526,7 @@ SEA_SAGE_WAVE_STAGE3_STUN = 1.0
 SEA_SAGE_WAVE_STAGE2_SLOW = 0.4
 SEA_SAGE_WAVE_SLOW_DURATION = 2.0
 SEA_SAGE_WAVE_RETURN_HEAL = 30.0
+SEA_SAGE_WAVE_RETURN_ATTACK_RATIO = 1.0
 SEA_SAGE_WAVE_SPEED = 390.0
 SEA_SAGE_WAVE_RANGE = 300.0
 SEA_SAGE_WAVE_WIDTH = 60.0
@@ -3849,11 +3851,11 @@ JOB_RESISTANCE_PROFILES[WINDSTORM_FOX_JOB_NAME] = {
 JOB_DEFS[SEA_SAGE_JOB_NAME] = {
     "shape": "hexagon",
     "color": SEA_SAGE_BLUE_COLOR,
-    "max_hp": 1500.0,
+    "max_hp": 2000.0,
     "mp_mode": "attack_count",
     "mp_rate": 5.0,
     "attack_type": "ranged",
-    "attack_damage": 9.0,
+    "attack_damage": 18.0,
     "attack_range": 260.0,
     "attack_interval": 0.74,
     "projectile_speed": 330.0,
@@ -3869,7 +3871,7 @@ CHARACTER_DATA[SEA_SAGE_JOB_NAME] = {
     "name": "Sea Sage",
     "shape": "hexagon",
     "color": SEA_SAGE_BLUE_COLOR,
-    "max_hp": 1500.0,
+    "max_hp": 2000.0,
     "move_speed": 95.0,
     "attack_type": "ranged",
     "attack_range": 260.0,
@@ -3877,13 +3879,13 @@ CHARACTER_DATA[SEA_SAGE_JOB_NAME] = {
     "spell_resistance": 0.64,
     "mp_charge_style": "Gain 5% MP per attack and 3% per hit taken",
     "skill_name": "Oath of Tides / Tide Flood",
-    "skill_description": "Basic attacks fire water bullets. Skill casts or every 80 damage taken spawn a Water Fish. Every 6 seconds, one Water Fish is consumed to heal 30 HP, grant a 15 HP shield for 3 seconds, and add a 5% damage-reduction stack for 8 seconds, up to 4 stacks. The active skill unleashes 3 rectangular tidal waves one after another; the last wave returns to the caster, heals 30 HP on contact, and consumes all Water Fish. Wave stun durations are reduced by 50%.",
+    "skill_description": "Basic attacks fire water bullets. Skill casts or every 50 damage taken spawn a Water Fish. Every 6 seconds, one Water Fish is consumed to heal 30 HP, grant a shield equal to 5% of max HP for 3 seconds, and add a 5% damage-reduction stack for 6 seconds, up to 4 stacks. The active skill unleashes 3 rectangular tidal waves one after another; the last wave returns to the caster, heals (30 + 100% attack) HP on contact, and consumes all Water Fish. Wave stun durations are reduced by 50%.",
 }
 POKEDEX_LOCALIZATION[SEA_SAGE_JOB_NAME] = {
     "name": "沧海水翁",
     "mp_charge_style": "每次攻击充能5%，受击充能3%",
     "skill_name": "誓约水祭 / 惊涛骇浪",
-    "skill_description": "水流弹普攻。每次释放技能或累计受到80点伤害，会在自身周围生成1朵水灵鱼。每6秒自动拾取1朵水灵鱼，恢复30点生命值，获得15点护盾（持续3秒），并叠加1层5%减伤（持续8秒），最多4层。主动技能朝目标方向依次释放3重矩形巨浪，最后一重会回浪，命中自身后消失并回复30点生命值，同时拾取场上全部水灵鱼；巨浪晕眩时长减少50%。",
+    "skill_description": "水流弹普攻。每次释放技能或累计受到50点伤害，会在自身周围生成1朵水灵鱼。每6秒自动拾取1朵水灵鱼，恢复30点生命值，获得（5%最大生命值）点护盾（持续3秒），并叠加1层5%减伤（持续6秒），最多4层。主动技能朝目标方向依次释放3重矩形巨浪，最后一重会回浪，命中自身后消失并回复（30+100%攻击力）点生命值，同时拾取场上全部水灵鱼；巨浪晕眩时长减少50%。",
 }
 DESIGN_ROLE_METADATA[SEA_SAGE_JOB_NAME] = {
     "role_num": 96,
@@ -3891,10 +3893,10 @@ DESIGN_ROLE_METADATA[SEA_SAGE_JOB_NAME] = {
     "role_en_name": "Sea Sage",
     "display_name": "Sea Sage",
     "visual_text": "六边形 / 深蓝色",
-    "attack_text": "水流弹，远程法伤，基础伤害 9",
+    "attack_text": "水流弹，远程法伤，基础伤害 18",
     "mp_text": "攻击充能5%，受击充能3%",
     "skill_name": "誓约水祭 / 惊涛骇浪",
-    "skill_description": "普攻为水流弹。每次释放技能或累计受到80点伤害时，生成1朵水灵鱼。每6秒自动拾取1朵水灵鱼，恢复30点生命值、获得15点护盾，并叠加1层5%减伤，最多4层。主动技能依次释放3重矩形巨浪，最后一重回浪，命中自身后消失并回血，同时拾取场上全部水灵鱼；巨浪晕眩时长减少50%。",
+    "skill_description": "普攻为水流弹。每次释放技能或累计受到50点伤害时，生成1朵水灵鱼。每6秒自动拾取1朵水灵鱼，恢复30点生命值、获得（5%最大生命值）护盾（持续3秒），并叠加1层5%减伤（持续6秒），最多4层。主动技能依次释放3重矩形巨浪，最后一重回浪，命中自身后消失并回复（30+100%攻击力）生命值，同时拾取场上全部水灵鱼；巨浪晕眩时长减少50%。",
     "basic_damage_kind": "spell",
     "skill_token": "tide_flood",
 }
@@ -4642,6 +4644,10 @@ TOKEN_DAMAGE_ROWS = {
         ("低血追猎", "普攻/技能命中当前血量最低的敌人时，额外造成 {BLOODHUNTER_SCENT_TRUE_RATIO:.0%} 攻击力真实伤害"),
         ("流血", "普攻有 {BLOODHUNTER_BLEED_CHANCE:.0%} 概率施加 1 层流血；流血每 2 秒失去 1 层，并造成目标最大生命值（流血层数×0.2%）真实伤害"),
         ("撕裂", "对最近敌人造成 {BLOODHUNTER_REND_ATTACK_RATIO:.0%} 攻击力物理伤害并施加 {BLOODHUNTER_REND_BLEED_STACKS:g} 层流血"),
+    ],
+    "tide_flood": [
+        ("誓约水祭", "每次释放技能或累计受到 50 点伤害，在自身周围生成 1 朵水灵鱼；每 6 秒自动拾取 1 朵，回复 30 生命，获得 5% 最大生命值护盾（持续 3 秒），并叠加 1 层 5% 减伤（持续 6 秒，最多 4 层）"),
+        ("惊涛骇浪", "朝目标方向依次释放 3 重矩形巨浪；最后一重回浪，命中自身后消失并回复（30 + 100% 攻击力）生命，同时拾取场上全部水灵鱼；巨浪眩晕时长减少 50%"),
     ],
     "twin_mirror_pulse": [
         ("阴阳相生", "白镜700 / 黑镜1000独立生命；任一形态归零强制切到另一形态并锁定原形态；造成伤害与自身回复等量治疗后台形态；后台恢复至最大生命20%解锁；初始黑镜；最大生命提升双形态同步"),
