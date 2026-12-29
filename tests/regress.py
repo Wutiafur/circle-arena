@@ -8010,6 +8010,142 @@ def check_ghost_priest_rework():
     print("[ghostpriest] 幽灵祭司重做 OK（3秒80范围惧意至8层 / 每层-4%移速+满惧意8%技能增伤 / 250范围低语恐惧1.5 / 百鬼满5层恐惧清空）")
 
 
+def check_flame_dancer_rework():
+    """炎舞姬：36攻击、灼炎持续伤/满层爆炸与轮火残留。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole105_flame_dancer"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "炎舞姬"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 720.0) < 1e-6
+    assert abs(data["attack_damage"] - 36.0) < 1e-6, "炎舞姬攻击不是 36"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 135.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(game.FLAME_EMBER_MAX - 4) < 1e-6
+    assert abs(game.FLAME_EMBER_DURATION - 3.0) < 1e-6
+    assert abs(game.FLAME_EMBER_DPS - 6.0) < 1e-6
+    assert abs(game.FLAME_EMBER_BURST_DAMAGE - 30.0) < 1e-6
+    assert abs(game.FLAME_DANCER_HASTE_DURATION - 3.0) < 1e-6
+    assert abs(game.FLAME_DANCER_HASTE_BONUS - 0.2) < 1e-6
+    assert abs(game.FLAME_WHEEL_RADIUS - 48.0) < 1e-6
+    assert abs(game.FLAME_WHEEL_ATTACK_RATIO - 2.5) < 1e-6
+    assert abs(game.FLAME_WHEEL_DAMAGE - 90.0) < 1e-6
+    assert abs(game.FLAME_WHEEL_KNOCKBACK - 30.0) < 1e-6
+    assert abs(game.FLAME_WHEEL_DPS_ATTACK_RATIO - 0.5) < 1e-6
+    assert abs(game.FLAME_WHEEL_CIRCLE_DPS - 18.0) < 1e-6
+    assert abs(game.FLAME_WHEEL_REMAIN - 2.5) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("命中敌人时，给予敌人1层【灼炎】",
+                   "每层【灼炎】(最多 4 层)每秒造成 6 法术伤害，持续 3 秒",
+                   "层数满时触发1次 30 法术伤害的小爆炸",
+                   "炎舞姬释放技能后 3 秒内移速 +20%",
+                   "以自身为中心画火环半径 48",
+                   "（2.5*攻击力）法术伤害并击退 30 距离",
+                   "火环残留 2.5 秒",
+                   "每秒受（0.5*攻击力）法术伤害"):
+        assert phrase in description, "炎舞姬技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("命中叠1层（最多4层）", "持续3秒",
+                   "每层每秒6法术伤害",
+                   "叠满触发1次30法术伤害小爆炸并清空",
+                   "释放技能后3秒内移速+20%",
+                   "半径48火环",
+                   "（2.5×攻击力=90）法术伤害并击退30",
+                   "残留2.5秒",
+                   "每秒（0.5×攻击力=18）法术伤害"):
+        assert phrase in rows_text, "炎舞姬技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, positions=((340, 300),), target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index, pos in enumerate(positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 普攻命中叠1层灼炎，攻击力36
+    state0, caster0, targets0 = duel(105001)
+    target0 = targets0[0]
+    caster0.fire_basic_attack(target0, state0)
+    assert abs((5000.0 - target0.hp) - 36.0) < 1e-6, "炎舞姬普攻不是36"
+    assert target0.design_ember == 1, "普攻命中没有施加1层灼炎"
+    assert abs(target0.design_ember_timer - 3.0) < 1e-6
+
+    # 灼炎：每层每秒6法术伤害，持续3秒（2层共36法伤）
+    state1, caster1, targets1 = duel(105011)
+    target1 = targets1[0]
+    target1.design_ember = 2
+    target1.design_ember_timer = 3.0
+    target1.process_effects(3.0, state1)
+    assert abs((5000.0 - target1.hp) - 36.0) < 1e-6, \
+        "2层灼炎持续3秒没有造成2×6×3=36法伤"
+    assert target1.design_ember == 0 and target1.design_ember_timer == 0.0
+
+    # 叠满4层：触发30法术小爆炸并清空
+    state2, caster2, targets2 = duel(105021)
+    target2 = targets2[0]
+    target2.design_ember = 3
+    target2.design_ember_timer = 3.0
+    caster2.fire_basic_attack(target2, state2)
+    assert abs((5000.0 - target2.hp) - (36.0 + 30.0)) < 1e-6, \
+        "第4层灼炎没有触发30法伤爆炸"
+    assert target2.design_ember == 0 and target2.design_ember_timer == 0.0
+
+    # 轮火：半径48内90法伤、击退30；残留2.5秒每秒18法伤；焰舞3秒移速+20%
+    state3, caster3, targets3 = duel(
+        105031, positions=((330, 300), (450, 300)),
+    )
+    inside3, outside3 = targets3
+    caster3.mp = caster3.max_mp
+    caster3.cast_skill(state3)
+    assert abs((5000.0 - inside3.hp) - 90.0) < 1e-6, \
+        "轮火初始伤害不是2.5×36=90"
+    assert outside3.hp == 5000.0, "半径48外敌人被轮火初始伤害命中"
+    assert abs(inside3.pos.x - 360.0) < 1e-6, "轮火没有击退30距离"
+    assert abs(caster3.design_spell_haste_timer - 3.0) < 1e-6, \
+        "释放技能后没有3秒焰舞"
+    assert abs(caster3.get_speed_modifier() - 1.2) < 1e-6, \
+        "焰舞没有提供20%移速"
+    rings = [
+        effect for effect in state3["design_effects"]
+        if effect.effect_type == "flame_ring"
+    ]
+    assert len(rings) == 1, "没有生成火环残留"
+    ring = rings[0]
+    assert abs(ring.radius - 48.0) < 1e-6
+    assert abs(ring.lifetime - 2.5) < 1e-6
+    assert abs(ring.data.get("dps", 0.0) - 18.0) < 1e-6, \
+        "火环每秒伤害不是0.5×36=18"
+    ring.update(2.5, state3)
+    assert abs((5000.0 - inside3.hp) - 135.0) < 1e-6, \
+        "火环2.5秒没有追加2.5×18=45法伤"
+    assert outside3.hp == 5000.0, "火环残留伤害命中半径外敌人"
+    caster3.process_effects(3.1, state3)
+    assert abs(caster3.design_spell_haste_timer) < 1e-6
+    assert abs(caster3.get_speed_modifier() - 1.0) < 1e-6, \
+        "焰舞3秒后没有结束"
+    print("[flamedancer] 炎舞姬重做 OK（720HP/36攻 / 4层灼炎6×层×3秒+30爆炸 / 焰舞3秒+20% / 轮火90+击退30+残留18×2.5秒）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -8111,5 +8247,6 @@ if __name__ == "__main__":
     check_dragon_rework()
     check_susanoo_rework()
     check_ghost_priest_rework()
+    check_flame_dancer_rework()
     check_boss_portraits()
     print("ALL PASS")

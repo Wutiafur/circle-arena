@@ -1046,9 +1046,11 @@ FLAME_EMBER_BURST_DAMAGE = 30.0
 FLAME_DANCER_HASTE_DURATION = 3.0
 FLAME_DANCER_HASTE_BONUS = 0.2
 FLAME_WHEEL_RADIUS = 48.0
-FLAME_WHEEL_DAMAGE = 65.0
+FLAME_WHEEL_DAMAGE = 90.0
+FLAME_WHEEL_ATTACK_RATIO = 2.5
 FLAME_WHEEL_KNOCKBACK = 30.0
-FLAME_WHEEL_CIRCLE_DPS = 16.0
+FLAME_WHEEL_CIRCLE_DPS = 18.0
+FLAME_WHEEL_DPS_ATTACK_RATIO = 0.5
 FLAME_WHEEL_REMAIN = 2.5
 # 106 深渊观测者
 ABYSSAL_WATCHER_JOB = "DesignRole106_abyssal_watcher"
@@ -4447,7 +4449,11 @@ TOKEN_DAMAGE_ROWS = {
     "charge_dash": [("冲锋伤害", "30（固定）")],
     "plague_mark": [("瘟疫伤害", "{PLAGUE_SKILL_DAMAGE:g}（法术）"),
                     ("扩散半径", "{PLAGUE_SPREAD_RADIUS:g}")],
-    "flame_wheel": [("火轮伤害", "{FLAME_WHEEL_DAMAGE:g}（法术）")],
+    "flame_wheel": [
+        ("灼炎", "命中叠1层（最多4层），持续3秒；每层每秒6法术伤害；叠满触发1次30法术伤害小爆炸并清空"),
+        ("焰舞", "释放技能后3秒内移速+20%"),
+        ("炎舞·轮火", "半径48火环：初始（2.5×攻击力=90）法术伤害并击退30；残留2.5秒，环内每秒（0.5×攻击力=18）法术伤害"),
+    ],
     "rift_slash": [("裂隙伤害", "{RIFT_DASH_DAMAGE:g}（法术）")],
     "dragon_sweep": [("横扫伤害", "{DRAGON_SWEEP_DAMAGE:g}")],
     "susanoo_ominous_raijin": [

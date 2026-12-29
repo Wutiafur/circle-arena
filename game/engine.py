@@ -7212,16 +7212,18 @@ def cast_design_skill(caster, game_state, token=None):
                     enemy.design_dread_timer = 0.0
         spawn_attack_impact(game_state, caster.pos, GHOST_FEAR_TEAL, radius=30, thickness=3, burst_count=14)
     elif token == "flame_wheel":
+        wheel_damage = caster.base_attack_damage * FLAME_WHEEL_ATTACK_RATIO
+        wheel_dps = caster.base_attack_damage * FLAME_WHEEL_DPS_ATTACK_RATIO
         for enemy in enemies:
             ring_distance = (enemy.pos - caster.pos).length()
             if ring_distance <= FLAME_WHEEL_RADIUS + getattr(enemy, "radius", 0):
-                enemy.take_damage(FLAME_WHEEL_DAMAGE, source=caster, damage_type="design_spell_flame_wheel", game_state=game_state)
+                enemy.take_damage(wheel_damage, source=caster, damage_type="design_spell_flame_wheel", game_state=game_state)
                 knock_dir = enemy.pos - caster.pos
                 if knock_dir.length_squared() > 0 and isinstance(enemy, Character):
                     enemy.apply_knockback(knock_dir, FLAME_WHEEL_KNOCKBACK)
         add_design_effect(
             game_state,
-            DesignEffect("flame_ring", caster, pygame.Vector2(caster.pos), radius=FLAME_WHEEL_RADIUS, lifetime=FLAME_WHEEL_REMAIN, dps=FLAME_WHEEL_CIRCLE_DPS),
+            DesignEffect("flame_ring", caster, pygame.Vector2(caster.pos), radius=FLAME_WHEEL_RADIUS, lifetime=FLAME_WHEEL_REMAIN, dps=wheel_dps),
         )
         caster.design_spell_haste_timer = FLAME_DANCER_HASTE_DURATION
         spawn_attack_impact(game_state, caster.pos, (232, 86, 52), radius=26, thickness=3, burst_count=16)

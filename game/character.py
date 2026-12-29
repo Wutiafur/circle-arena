@@ -11533,10 +11533,6 @@ class Character:
             self.design_dread_timer = max(0.0, self.design_dread_timer - dt)
             if self.design_dread_timer == 0:
                 self.design_dread = 0
-        if self.design_ember_timer > 0:
-            self.design_ember_timer = max(0.0, self.design_ember_timer - dt)
-            if self.design_ember_timer == 0:
-                self.design_ember = 0
         if self.design_gaze_timer > 0:
             self.design_gaze_timer = max(0.0, self.design_gaze_timer - dt)
             if self.design_gaze_timer == 0:
@@ -12028,14 +12024,33 @@ class Character:
                     target.apply_knockback(target.pos - self.pos, WINDRUNNER_REPEL_DISTANCE)
         if self.hex_curse_timer > 0:
             self.hex_curse_timer = max(0.0, self.hex_curse_timer - dt)
-        if self.design_ember > 0 and game_state is not None:
-            # 灼炎 dot + 满层小爆炸
-            self.take_damage(
-                FLAME_EMBER_DPS * dt * self.design_ember,
-                source=next((c for c in game_state["characters"] if c.is_flame_dancer() and c.owner_id != self.owner_id), None),
-                damage_type="design_spell_flame_ember",
-                game_state=game_state,
-            )
+        if self.design_ember > 0:
+            # 灼炎：按剩余持续时间结算每秒伤害，再扣除持续时间
+            if self.design_ember_timer > 0:
+                ember_active_dt = min(dt, self.design_ember_timer)
+                if game_state is not None and ember_active_dt > 0:
+                    self.take_damage(
+                        FLAME_EMBER_DPS
+                        * ember_active_dt
+                        * self.design_ember,
+                        source=next(
+                            (
+                                c for c in game_state["characters"]
+                                if c.is_flame_dancer()
+                                and c.owner_id != self.owner_id
+                            ),
+                            None,
+                        ),
+                        damage_type="design_spell_flame_ember",
+                        game_state=game_state,
+                    )
+                self.design_ember_timer = max(
+                    0.0, self.design_ember_timer - dt
+                )
+                if self.design_ember_timer == 0:
+                    self.design_ember = 0
+            else:
+                self.design_ember = 0
         if self.is_ghost_priest() and game_state is not None:
             self.design_ghost_aura_timer += dt
             while self.design_ghost_aura_timer >= GHOST_DREAD_AURA_INTERVAL:
