@@ -11280,6 +11280,491 @@ def check_grudge_blade_rework():
     print("[grudge] 怨仇刃卫重做 OK（1300HP/26攻 / 复仇5秒2次 / 大闹35%盾+52+2流血 / 铭刻记忆+5% / 加倍46+2流血+20%）")
 
 
+def check_envy_prelate_rework():
+    """嫉妒主教：20仇怨/充能、报复对象、封印解封、莱瓦汀与即刻处刑。"""
+    from game.character import Character
+
+    job = "DesignRole126_envy_prelate"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "嫉妒主教"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1600.0) < 1e-6
+    assert abs(data["attack_damage"] - 22.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 120.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert abs(game.PRELATE_RESENTMENT_MAX - 20) < 1e-6
+    assert abs(game.PRELATE_ELDER_PER - 10) < 1e-6
+    assert abs(game.PRELATE_ELDER_MAX - 3) < 1e-6
+    assert abs(game.PRELATE_CHARGE_MAX - 2) < 1e-6
+    assert abs(game.PRELATE_CHARGE_PER - 10) < 1e-6
+    assert abs(game.PRELATE_SELF_HIT_MAX - 1) < 1e-6
+    assert abs(game.PRELATE_ALLY_HIT_CD - 6.0) < 1e-6
+    assert abs(game.PRELATE_REPORT_MAX - 5) < 1e-6
+    assert abs(game.PRELATE_REPORT_DURATION - 8.0) < 1e-6
+    assert abs(game.PRELATE_RECORD_MAX - 10) < 1e-6
+    assert abs(game.PRELATE_RECORD_DURATION - 10.0) < 1e-6
+    assert abs(game.PRELATE_RECORD_DAMAGE_REDUCTION_PER - 0.02) < 1e-6
+    assert abs(game.PRELATE_MEMORY_MAX - 10) < 1e-6
+    assert abs(game.PRELATE_MEMORY_DURATION - 10.0) < 1e-6
+    assert abs(game.PRELATE_MEMORY_DAMAGE_BONUS_PER - 0.02) < 1e-6
+    assert abs(game.PRELATE_MEMORY_DAMAGE_REDUCTION_PER - 0.02) < 1e-6
+    assert abs(game.PRELATE_INITIAL_SEALS - 3) < 1e-6
+    assert abs(game.PRELATE_UNSEAL_CD - 8.0) < 1e-6
+    assert abs(game.PRELATE_UNWRAP_HITS - 3) < 1e-6
+    assert abs(game.PRELATE_UNWRAP_ATTACK_RATIO - 2.0) < 1e-6
+    assert abs(game.PRELATE_LEAVATIN_ATTACK_BONUS - 10.0) < 1e-6
+    assert abs(game.PRELATE_COUNTER_CD - 10.0) < 1e-6
+    assert abs(game.PRELATE_COUNTER_RADIUS - 40.0) < 1e-6
+    assert abs(game.PRELATE_COUNTER_SHIELD_DURATION - 3.0) < 1e-6
+    assert abs(game.PRELATE_COUNTER_SHIELD_RATIO - 0.30) < 1e-6
+    assert abs(game.PRELATE_COUNTER_DAMAGE - 20.0) < 1e-6
+    assert abs(game.PRELATE_COUNTER_BLEED - 2) < 1e-6
+    assert abs(game.PRELATE_ULT_HITS - 4) < 1e-6
+    assert abs(game.PRELATE_ULT_DAMAGE - 12.0) < 1e-6
+    assert abs(game.PRELATE_ULT_BLEED - 1) < 1e-6
+    assert abs(game.PRELATE_EXE_ELDER_BONUS - 0.10) < 1e-6
+    assert abs(game.PRELATE_EXE_BURNBLEED_PER - 2) < 1e-6
+    assert abs(game.PRELATE_EXE_MAX_BONUS - 0.40) < 1e-6
+    assert abs(game.PRELATE_EXE_FIRST_HITS - 3) < 1e-6
+    assert abs(game.PRELATE_EXE_BURN - 16) < 1e-6
+    assert abs(game.PRELATE_EXE_BLEED - 8) < 1e-6
+    assert abs(game.PRELATE_EXE_CHARGE - 3.0) < 1e-6
+    assert abs(game.PRELATE_EXE_STUN - 3.0) < 1e-6
+    assert abs(game.PRELATE_EXE_FIFTH_DAMAGE - 80.0) < 1e-6
+    assert abs(game.PRELATE_EXE_AOE_DAMAGE - 50.0) < 1e-6
+    assert abs(game.PRELATE_EXE_AOE_RADIUS - 30.0) < 1e-6
+    assert abs(game.PRELATE_EXE_KNOCKBACK - 30.0) < 1e-6
+    assert abs(game.PRELATE_EXE_FOURTH_DAMAGE - 60.0) < 1e-6
+    assert abs(game.PRELATE_FORT_DAMAGE - 0.10) < 1e-6
+    assert abs(game.PRELATE_FORT_REDUCTION - 0.10) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每层持续 8 秒，同一目标最多 5 层",
+                   "本次结算最多 10 层，总上限 20 层",
+                   "自身受击每 5 秒最多获得 1 层",
+                   "每名友方嫉妒阵营角色受击独立计时，每 6 秒最多为自身提供 1 层",
+                   "获得【嫉妒-仇怨】时若当前攻击目标带【报复对象】则额外 +1 层",
+                   "每消耗 10 层【嫉妒-仇怨】自动获得 1 层【长姊纹身】（上限 3 层）",
+                   "为目标施加等量【记录本】（最多 10 层，持续 10 秒：目标造成伤害 -2%/层）",
+                   "自身获得等量【复仇记录】（最多 10 层，持续 10 秒：自身造成伤害 +2%/层、受到伤害 -2%/层）",
+                   "首次登场持有 3 层【封印之剑】",
+                   "每 8 秒最多触发 1 次",
+                   "基础攻击力 +10",
+                   "造成 3×(2×攻击力) 物理伤害",
+                   "自身周围半径 40",
+                   "护盾（持续 3 秒）",
+                   "获得 1 次技能充能（最多存储 2 次）",
+                   "每段 12 点物理伤害并附加 1 层流血",
+                   "前三段每段造成 2 倍普攻物理伤害",
+                   "16 层燃烧与 8 层流血",
+                   "对主目标造成 80 点物理伤害",
+                   "对周围半径 30 内所有敌人造成 50 点物理伤害并击退 30"):
+        assert phrase in description, "嫉妒主教技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每10秒选取对友方造成最高技能伤害的敌人施加1层报复对象（每层8秒、同目标最多5层）",
+                   "本次最多10层，总上限20层",
+                   "每名友方嫉妒角色受击独立每6秒+1层",
+                   "每消耗10层转1层长姊纹身（上限3层）",
+                   "目标获得等量记录本（最多10层、10秒、造成伤害-2%/层）",
+                   "自身获得等量复仇记录（最多10层、10秒、造成伤害+2%/层、受伤-2%/层）",
+                   "开场3层封印之剑", "消耗1层封印之剑换1层封印解除（8秒冷却）",
+                   "基础攻击+10", "对最近敌人造成3×(2×攻击力=132)物理伤害",
+                   "冷却10秒：受周围半径40敌人攻击时获得已失生命30%护盾（持续3秒）",
+                   "每积累10层仇怨得1次充能（最多2次）",
+                   "对当前目标4段各12物理+1流血",
+                   "前三段每段2×普攻（合计16燃烧+8流血）",
+                   "主目标80物理、周围半径30敌人50物理并击退30"):
+        assert phrase in rows_text, "嫉妒主教技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, enemy_positions=((500, 300),), allies=(), caster_hp=1600.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 1600.0
+        caster.hp = caster_hp
+        caster.faction_tag = "嫉妒"
+        caster.mp = caster.max_mp
+        team = [caster]
+        for index, ally_job in enumerate(allies):
+            ally = Character(ally_job, id_base + 30 + index, (600 + 40 * index, 300), owner_id=1)
+            ally.spawn_fx_timer = 0.0
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.max_hp = 1500.0
+            ally.hp = 1500.0
+            ally.faction_tag = "嫉妒"
+            team.append(ally)
+        enemies = []
+        for index, pos in enumerate(enemy_positions):
+            enemy = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            enemy.spawn_fx_timer = 0.0
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.max_hp = 5000.0
+            enemy.hp = 5000.0
+            enemies.append(enemy)
+        state["characters"] = team + enemies
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, team[1:], enemies
+
+    # 仇怨积累→充能，每10层1次最多2；普攻主动4段12+1流血，消耗全部仇怨转长姊
+    state0, caster0, _, enemies0 = duel(126001, enemy_positions=((330, 300),))
+    enemy0 = enemies0[0]
+    caster0.gain_prelate_resentment(10, state0, include_target_bonus=False)
+    assert caster0.prelate_resentment == 10 and caster0.prelate_charge == 1
+    caster0.gain_prelate_resentment(10, state0, include_target_bonus=False)
+    assert caster0.prelate_resentment == 20 and caster0.prelate_charge == 2
+    caster0.gain_prelate_resentment(10, state0, include_target_bonus=False)
+    assert caster0.prelate_resentment == 20 and caster0.prelate_charge == 2
+    caster0.cast_skill(state0)
+    assert abs((5000.0 - enemy0.hp) - 48.0) < 1e-6
+    assert enemy0.bleed_stacks == 4
+    assert caster0.prelate_charge == 1
+    assert caster0.prelate_resentment == 0
+    assert caster0.prelate_elder_mark == 2
+    # 没有充能不能施放
+    state1, caster1, _, enemies1 = duel(126011, enemy_positions=((330, 300),))
+    caster1.cast_skill(state1)
+    assert enemies1[0].hp == 5000.0, "无技能充能仍释放主动"
+    # 长姊上限3
+    state2, caster2, _, enemies2 = duel(126021, enemy_positions=((330, 300),))
+    caster2.prelate_elder_mark = 2
+    caster2.prelate_resentment = 20
+    caster2.prelate_charge = 1
+    caster2.cast_skill(state2)
+    assert caster2.prelate_elder_mark == 3
+
+    # 自身受击每5秒1层，目标带报复对象额外+1
+    state3, caster3, _, enemies3 = duel(126031)
+    enemy3 = enemies3[0]
+    enemy3.prelate_report_stacks = 2
+    enemy3.prelate_report_timer = 8.0
+    caster3.prelate_counter_cd = 999.0
+    caster3.take_damage(
+        10.0, source=enemy3, damage_type="design_physical_probe",
+        game_state=state3,
+    )
+    assert caster3.prelate_resentment == 2, \
+        "自身受击1层+目标报复对象额外1层不正确"
+    caster3.take_damage(
+        10.0, source=enemy3, damage_type="design_physical_probe",
+        game_state=state3,
+    )
+    assert caster3.prelate_resentment == 2, "自身受击5秒内重复获得仇怨"
+    caster3.update_prelate(5.1, state3)
+    caster3.take_damage(
+        10.0, source=enemy3, damage_type="design_physical_probe",
+        game_state=state3,
+    )
+    assert caster3.prelate_resentment == 4, "5秒后没有重新获得仇怨"
+
+    # 每名友方嫉妒角色独立6秒计时
+    state4, caster4, allies4, enemies4 = duel(
+        126041, allies=("DesignRole123_envy_priest", "DesignRole124_loyalguard"),
+    )
+    enemy4 = enemies4[0]
+    caster4.prelate_counter_cd = 999.0
+    caster4.prelate_self_hit_timer = 999.0
+    for ally in allies4:
+        ally.take_damage(
+            10.0, source=enemy4, damage_type="design_physical_probe",
+            game_state=state4,
+        )
+    assert caster4.prelate_resentment == 2, "两名友方嫉妒角色受击应各提供1层"
+    allies4[0].take_damage(
+        10.0, source=enemy4, damage_type="design_physical_probe",
+        game_state=state4,
+    )
+    assert caster4.prelate_resentment == 2, "同一友方6秒内重复提供仇怨"
+    caster4.update_prelate(6.1, state4)
+    allies4[0].take_damage(
+        10.0, source=enemy4, damage_type="design_physical_probe",
+        game_state=state4,
+    )
+    assert caster4.prelate_resentment == 3, "友方独立计时6秒后没有重新提供仇怨"
+
+    # 每10秒：选择最高技能伤害敌人+1报复对象，按全场总层数获得仇怨（最多10）
+    state5, caster5, _, enemies5 = duel(
+        126051, enemy_positions=((400, 300), (540, 300)),
+    )
+    enemy5a, enemy5b = enemies5
+    enemy5a.prelate_skill_harm = 300.0
+    enemy5b.prelate_skill_harm = 100.0
+    caster5.prelate_ten_sec_timer = 0.0
+    caster5.update_prelate(10.05, state5)
+    assert enemy5a.prelate_report_stacks == 1
+    assert abs(enemy5a.prelate_report_timer - 8.0) < 1e-6
+    assert enemy5b.prelate_report_stacks == 0
+    assert caster5.prelate_resentment == 1
+    assert caster5.prelate_revenge_target_id == enemy5a.id
+    enemy5a.prelate_report_stacks = 4
+    enemy5a.prelate_report_timer = 8.0
+    enemy5b.prelate_report_stacks = 2
+    enemy5b.prelate_report_timer = 8.0
+    caster5.update_prelate(10.05, state5)
+    assert enemy5a.prelate_report_stacks == 5
+    assert caster5.prelate_resentment == 8
+    # 总层数10封顶
+    caster5.prelate_resentment = 0
+    caster5.prelate_charge = 0
+    caster5.prelate_charge_progress = 0
+    enemy5a.prelate_report_stacks = 5
+    enemy5a.prelate_report_timer = 8.0
+    enemy5b.prelate_report_stacks = 5
+    enemy5b.prelate_report_timer = 8.0
+    caster5.update_prelate(10.05, state5)
+    assert caster5.prelate_resentment == 10
+    assert caster5.prelate_charge == 1
+    # 报复对象每层8秒，异常吸收上限5
+    caster5.apply_prelate_report(enemy5a, 3)
+    assert enemy5a.prelate_report_stacks == 5
+    enemy5a.process_effects(8.1, state5)
+    assert enemy5a.prelate_report_stacks == 0
+
+    # 基本攻击不计入“技能伤害”选择；技能命中友方计入
+    state6, caster6, allies6, enemies6 = duel(
+        126061, enemy_positions=((400, 300), (540, 300)),
+        allies=("DesignRole123_envy_priest",),
+    )
+    enemy6a, enemy6b = enemies6
+    caster6.prelate_counter_cd = 999.0
+    caster6.prelate_self_hit_timer = 999.0
+    allies6[0].take_damage(
+        30.0, source=enemy6a, damage_type="basic_physical",
+        game_state=state6,
+    )
+    caster6.take_damage(
+        30.0, source=enemy6b, damage_type="design_spell_probe",
+        game_state=state6,
+    )
+    assert enemy6a.prelate_skill_harm == 0.0
+    assert enemy6b.prelate_skill_harm > 0.0
+    caster6.prelate_ten_sec_timer = 0.0
+    caster6.update_prelate(10.05, state6)
+    assert enemy6b.prelate_report_stacks == 1
+    assert enemy6a.prelate_report_stacks == 0
+
+    # 反击：半径40，护盾已失生命30%持续3秒，20伤害+2流血，反击后转化报复对象
+    state7, caster7, _, enemies7 = duel(126071, enemy_positions=((330, 300),))
+    enemy7 = enemies7[0]
+    enemy7.prelate_report_stacks = 3
+    enemy7.prelate_report_timer = 8.0
+    caster7.prelate_report_stacks = 0
+    caster7.take_damage(
+        100.0, source=enemy7, damage_type="design_physical_probe",
+        game_state=state7,
+    )
+    assert abs(caster7.true_shield - 30.0) < 1e-6, \
+        "反击护盾不是已失生命30%（100→30）"
+    assert abs(caster7.prelate_counter_shield_timer - 3.0) < 1e-6
+    assert abs(caster7.prelate_counter_cd - 10.0) < 1e-6
+    assert abs((5000.0 - enemy7.hp) - 20.0) < 1e-6
+    assert enemy7.bleed_stacks == 2
+    assert enemy7.prelate_report_stacks == 0, "反击没有清空目标报复对象"
+    assert enemy7.prelate_record_stacks == 3
+    assert enemy7.envy_notebook == 3
+    assert abs(enemy7.prelate_record_timer - 10.0) < 1e-6
+    assert caster7.prelate_memory_stacks == 3
+    assert caster7.grudge_memories == 3
+    assert abs(caster7.prelate_memory_timer - 10.0) < 1e-6
+    caster7.update_prelate(3.1, state7)
+    assert caster7.true_shield == 0.0, "反击护盾没有在3秒后消失"
+    # 半径40外不反击
+    state8, caster8, _, enemies8 = duel(126081, enemy_positions=((345, 300),))
+    caster8.prelate_counter_cd = 0.0
+    caster8.prelate_self_hit_timer = 999.0
+    caster8.take_damage(
+        10.0, source=enemies8[0], damage_type="design_physical_probe",
+        game_state=state8,
+    )
+    assert enemies8[0].hp == 5000.0 and caster8.prelate_counter_cd == 0.0, \
+        "半径40外仍触发反击"
+
+    # 记录本：目标造成伤害-2%/层；复仇记录：自身伤害+2%/层、受伤-2%/层；10秒后清空
+    state9, caster9, _, enemies9 = duel(126091)
+    enemy9 = enemies9[0]
+    caster9.prelate_counter_cd = 999.0
+    caster9.prelate_self_hit_timer = 999.0
+    enemy9.prelate_record_stacks = 5
+    enemy9.prelate_record_timer = 10.0
+    caster9.take_damage(
+        100.0, source=enemy9, damage_type="design_physical_probe",
+        game_state=state9,
+    )
+    assert abs((1600.0 - caster9.hp) - 90.0) < 1e-6, \
+        "记录本5层没有使目标伤害-10%"
+    state10, caster10, _, enemies10 = duel(126101)
+    caster10.prelate_memory_stacks = 5
+    caster10.prelate_memory_timer = 10.0
+    enemies10[0].take_damage(
+        100.0, source=caster10, damage_type="design_physical_probe",
+        game_state=state10,
+    )
+    assert abs((5000.0 - enemies10[0].hp) - 110.0) < 1e-6, \
+        "复仇记录5层没有使自身伤害+10%"
+    state11, caster11, _, enemies11 = duel(126111)
+    caster11.prelate_memory_stacks = 5
+    caster11.prelate_memory_timer = 10.0
+    caster11.prelate_self_hit_timer = 999.0
+    caster11.prelate_counter_cd = 999.0
+    caster11.take_damage(
+        100.0, source=enemies11[0], damage_type="design_physical_probe",
+        game_state=state11,
+    )
+    assert abs((1600.0 - caster11.hp) - 90.0) < 1e-6, \
+        "复仇记录5层没有使自身受伤-10%"
+    enemy9.prelate_record_timer = 10.0
+    enemy9.prelate_record_stacks = 5
+    caster10.prelate_memory_timer = 10.0
+    caster10.prelate_memory_stacks = 5
+    enemy9.process_effects(10.1, state9)
+    caster10.process_effects(10.1, state10)
+    assert enemy9.prelate_record_stacks == 0 and enemy9.envy_notebook == 0
+    assert caster10.prelate_memory_stacks == 0 and caster10.grudge_memories == 0
+
+    # 低80%解封：主动后触发拆开包装吧，消耗1封印之剑，8秒冷却
+    state12, caster12, _, enemies12 = duel(
+        126121, enemy_positions=((330, 300),), caster_hp=1200.0,
+    )
+    enemy12 = enemies12[0]
+    assert caster12.prelate_seals == 3
+    caster12.prelate_charge = 1
+    caster12.cast_skill(state12)
+    assert abs((5000.0 - enemy12.hp) - (48.0 + 132.0)) < 1e-6
+    assert enemy12.bleed_stacks == 7
+    assert caster12.prelate_seals == 2
+    assert caster12.prelate_seal_broken == 1
+    assert abs(caster12.prelate_unseal_cd - 8.0) < 1e-6
+    caster12.prelate_charge = 1
+    caster12.mp = caster12.max_mp
+    caster12.cast_skill(state12)
+    assert abs((5000.0 - enemy12.hp) - (48.0 + 132.0 + 48.0)) < 1e-6, \
+        "低血解封8秒冷却内再次触发"
+    assert caster12.prelate_seals == 2
+    caster12.update_prelate(8.1, state12)
+    caster12.prelate_charge = 1
+    caster12.mp = caster12.max_mp
+    caster12.cast_skill(state12)
+    assert abs((5000.0 - enemy12.hp) - (48.0 + 132.0 + 48.0 + 48.0 + 132.0)) < 1e-6
+    assert caster12.prelate_seals == 1 and caster12.prelate_seal_broken == 2
+
+    # 拆开包装吧：长姊自动消耗触发，无冷却；3层解除后莱瓦汀，基础攻击+10
+    state13, caster13, _, enemies13 = duel(126131, enemy_positions=((330, 300),))
+    caster13.prelate_elder_mark = 1
+    caster13.update_prelate(0.01, state13)
+    assert caster13.prelate_elder_mark == 0
+    assert abs((5000.0 - enemies13[0].hp) - 132.0) < 1e-6
+    assert enemies13[0].bleed_stacks == 3
+    assert caster13.prelate_seal_broken == 1
+    assert caster13.prelate_seals == 3
+    state14, caster14, _, enemies14 = duel(126141, enemy_positions=((330, 300),))
+    caster14.prelate_elder_mark = 1
+    caster14.prelate_leavatin = True
+    caster14.update_prelate(0.01, state14)
+    assert abs((5000.0 - enemies14[0].hp) - 192.0) < 1e-6, \
+        "莱瓦汀攻击+10未作用于拆开包装吧（32×2×3=192）"
+    # 莱瓦汀普攻：基础攻击32，附加1燃烧1流血
+    state15, caster15, _, enemies15 = duel(126151, enemy_positions=((330, 300),))
+    caster15.prelate_leavatin = True
+    caster15.attack_cooldown = 0.0
+    caster15.fire_basic_attack(enemies15[0], state15)
+    assert abs((5000.0 - enemies15[0].hp) - 32.0) < 1e-6
+    assert enemies15[0].burn_stacks == 1 and enemies15[0].bleed_stacks == 1
+    # 解除3层→永久莱瓦汀；低血解封的封印消耗
+    state16, caster16, _, enemies16 = duel(
+        126161, enemy_positions=((330, 300),), caster_hp=1000.0,
+    )
+    caster16.prelate_seals = 1
+    caster16.prelate_seal_broken = 2
+    caster16.prelate_charge = 1
+    caster16.cast_skill(state16)
+    assert caster16.prelate_leavatin
+    assert caster16.prelate_seals == 0 and caster16.prelate_seal_broken == 0
+    assert abs(caster16.get_current_basic_damage() - 32.0) < 1e-6
+
+    # 光环：同队嫉妒角色 +10%伤害与+10%减伤
+    state17, caster17, allies17, enemies17 = duel(
+        126171, allies=("DesignRole123_envy_priest",),
+    )
+    caster17.update_prelate(0.01, state17)
+    assert caster17.prelate_bless and allies17[0].prelate_bless
+    baseline_ally = allies17[0].get_current_basic_damage()
+    assert abs(baseline_ally - 20.0 * 1.10) < 1e-6
+    allies17[0].take_damage(
+        100.0, source=enemies17[0], damage_type="design_physical_probe",
+        game_state=state17,
+    )
+    assert abs((1500.0 - allies17[0].hp) - 90.0) < 1e-6
+
+    # 献祭解封：其他嫉妒友方全部阵亡→立刻莱瓦汀+30%吸血/30%减伤
+    state18, caster18, allies18, _ = duel(
+        126181, allies=("DesignRole123_envy_priest",),
+    )
+    caster18.update_prelate(0.01, state18)
+    allies18[0].alive = False
+    caster18.update_prelate(0.01, state18)
+    assert caster18.prelate_leavatin and caster18.prelate_lone_buff
+
+    # 即刻处刑：前三段2×普攻，第四60眩晕3；第五蓄力3秒，霸体/刷新眩晕，80+30半径AoE50击退30
+    state19, caster19, _, enemies19 = duel(
+        126191, enemy_positions=((330, 300), (350, 300)),
+    )
+    primary19, nearby19 = enemies19
+    caster19.prelate_leavatin = True
+    caster19.prelate_charge = 1
+    caster19.cast_skill(state19)
+    assert caster19.prelate_charge == 0
+    assert abs((5000.0 - primary19.hp) - (3 * 2.0 * 32.0 + 60.0)) < 1e-6, \
+        "即刻处刑前三段/第四段伤害不正确"
+    assert primary19.burn_stacks == 16 and primary19.bleed_stacks == 8
+    assert abs(primary19.stun_timer - 3.0) < 1e-6
+    assert abs(caster19.prelate_exe_charge - 3.0) < 1e-6
+    assert caster19.control_immunity_timer >= 3.0
+    caster19.update_prelate(1.0, state19)
+    assert abs(caster19.prelate_exe_charge - 2.0) < 1e-6
+    assert abs(primary19.stun_timer - 3.0) < 1e-6, "蓄力期间目标眩晕未持续刷新"
+    assert caster19.control_immunity_timer > 0.0
+    caster19.update_prelate(2.1, state19)
+    assert caster19.prelate_exe_charge == 0.0
+    expected_primary_loss = 3 * 2.0 * 32.0 + 60.0 + 80.0 + 50.0
+    assert abs((5000.0 - primary19.hp) - expected_primary_loss) < 1e-6, \
+        "即刻处刑第五段/主目标AoE不正确"
+    assert abs((5000.0 - nearby19.hp) - 50.0) < 1e-6
+    assert nearby19.pos.x > 350.0
+
+    # 处刑伤害加成：长姊+10%、燃烧+流血每2层+1%（上限40%），且作用于第五段
+    state20, caster20, _, enemies20 = duel(
+        126201, enemy_positions=((330, 300), (350, 300)),
+    )
+    primary20, nearby20 = enemies20
+    caster20.prelate_leavatin = True
+    caster20.prelate_charge = 1
+    caster20.prelate_elder_mark = 1
+    caster20.prelate_resentment = 20
+    primary20.burn_stacks = 2
+    primary20.bleed_stacks = 2
+    caster20.cast_skill(state20)
+    bonus20 = 1.10 + 0.02
+    assert abs((5000.0 - primary20.hp) - (3 * 2.0 * 32.0 + 60.0) * bonus20) < 1e-6
+    caster20.prelate_exe_charge = 0.0
+    caster20.release_prelate_execution_final(state20)
+    expected20 = (3 * 2.0 * 32.0 + 60.0 + 80.0 + 50.0) * bonus20
+    assert abs((5000.0 - primary20.hp) - expected20) < 1e-6, \
+        "处刑长姊/燃烧流血加成没有作用于第五段"
+    assert abs((5000.0 - nearby20.hp) - 50.0 * bonus20) < 1e-6
+    assert caster20.prelate_resentment == 0
+    assert caster20.prelate_elder_mark == 3
+    print("[prelate] 嫉妒主教重做 OK（20仇怨/2充能 / 报复8秒5层 / 记录复仇 / 6秒反制改10秒40半径 / 封印3→莱瓦汀 / 即刻处刑）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -11400,5 +11885,6 @@ if __name__ == "__main__":
     check_envy_priest_rework()
     check_loyalguard_rework()
     check_grudge_blade_rework()
+    check_envy_prelate_rework()
     check_boss_portraits()
     print("ALL PASS")

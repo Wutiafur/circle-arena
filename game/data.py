@@ -1417,22 +1417,39 @@ GRUDGE_COLOR = (182, 68, 52)
 # 嫉妒主教 126 嫉妒-仇怨 / 长姊 / 封印之剑→莱瓦汀 / 即刻处刑 / 燃烧
 PRELATE_JOB_NAME = "DesignRole126_envy_prelate"
 PRELATE_REVENGE_REFRESH = 10.0
-PRELATE_RESENTMENT_MAX = 10
+PRELATE_RESENTMENT_MAX = 20
 PRELATE_SELF_HIT_CD = 5.0
-PRELATE_SELF_HIT_MAX = 2
+PRELATE_SELF_HIT_MAX = 1
 PRELATE_ALLY_HIT_CD = 6.0
-PRELATE_ELDER_PER = 8
+PRELATE_ELDER_PER = 10
+PRELATE_ELDER_MAX = 3
+PRELATE_CHARGE_MAX = 2
+PRELATE_CHARGE_PER = 10
+PRELATE_REPORT_MAX = 5
+PRELATE_REPORT_DURATION = 8.0
+PRELATE_RECORD_MAX = 10
+PRELATE_RECORD_DURATION = 10.0
+PRELATE_RECORD_DAMAGE_REDUCTION_PER = 0.02
+PRELATE_MEMORY_MAX = 10
+PRELATE_MEMORY_DURATION = 10.0
+PRELATE_MEMORY_DAMAGE_BONUS_PER = 0.02
+PRELATE_MEMORY_DAMAGE_REDUCTION_PER = 0.02
 PRELATE_FORT_DAMAGE = 0.10
 PRELATE_FORT_REDUCTION = 0.10
 PRELATE_HP_THRESHOLD = 0.80
 PRELATE_UNWRAP_HITS = 3
 PRELATE_UNWRAP_DAMAGE = 20.0
+PRELATE_UNWRAP_ATTACK_RATIO = 2.0
 PRELATE_UNWRAP_BLEED = 3
-PRELATE_LEAVATIN_ATTACK_BONUS = 14.0
+PRELATE_LEAVATIN_ATTACK_BONUS = 10.0
 PRELATE_COUNTER_CD = 10.0
 PRELATE_COUNTER_SHIELD_RATIO = 0.30
+PRELATE_COUNTER_SHIELD_DURATION = 3.0
+PRELATE_COUNTER_RADIUS = 40.0
 PRELATE_COUNTER_DAMAGE = 20.0
 PRELATE_COUNTER_BLEED = 2
+PRELATE_INITIAL_SEALS = 3
+PRELATE_UNSEAL_CD = 8.0
 PRELATE_ULT_HITS = 4
 PRELATE_ULT_DAMAGE = 12.0
 PRELATE_ULT_BLEED = 1
@@ -4696,8 +4713,16 @@ TOKEN_DAMAGE_ROWS = {
         ("加倍奉还", "充能满释放：对最近一名敌人造成（20+1×攻击力=46）物理伤害，额外+2层流血并击退40；目标流血层数≥6时威力+20%"),
         ("怨恨基础伤害", "{GRUDGE_ULT_DAMAGE_BASE:g}"),
     ],
-    "prelate_ult": [("第四段伤害", "{PRELATE_EXE_FOURTH_DAMAGE:g}"),
-                    ("大招每段", "{PRELATE_ULT_DAMAGE:g}")],
+    "prelate_ult": [
+        ("嫉妒纹身", "每10秒选取对友方造成最高技能伤害的敌人施加1层报复对象（每层8秒、同目标最多5层），并按全场报复对象总层数获得等量嫉妒-仇怨（本次最多10层，总上限20层）；自身受击每5秒最多+1层，每名友方嫉妒角色受击独立每6秒+1层；获得时当前攻击目标带报复对象则额外+1层；每消耗10层转1层长姊纹身（上限3层）；反击后清空目标报复对象，目标获得等量记录本（最多10层、10秒、造成伤害-2%/层），自身获得等量复仇记录（最多10层、10秒、造成伤害+2%/层、受伤-2%/层）；开场同队嫉妒+10%伤害/减伤"),
+        ("封印之剑·莱瓦汀", "开场3层封印之剑；体力低于80%时每次主动/反击结束后使用拆开包装吧，消耗1层封印之剑换1层封印解除（8秒冷却）；解除累计3层永久莱瓦汀：基础攻击+10，普攻后目标+1燃烧+1流血；其余友方嫉妒全灭时立刻莱瓦汀并获30%物理吸血/30%减伤（一次）"),
+        ("拆开包装吧", "对最近敌人造成3×(2×攻击力=132)物理伤害、目标+3流血、自身+1封印解除；有长姊纹身时自动消耗1层触发"),
+        ("反击之力", "冷却10秒：受周围半径40敌人攻击时获得已失生命30%护盾（持续3秒），反击20物理+2层流血"),
+        ("仇怨重踏", "每积累10层仇怨得1次充能（最多2次）；消耗1次充能，对当前目标4段各12物理+1流血；结束后消耗全部仇怨"),
+        ("即刻处刑", "莱瓦汀形态：长姊纹身时本次总伤害+10%；目标燃烧+流血每2层+1%（最多40%）；前三段每段2×普攻（合计16燃烧+8流血）；第四段60物理+眩晕3秒；第五段蓄力3秒（自身霸体、目标眩晕刷新），主目标80物理、周围半径30敌人50物理并击退30；结束后消耗全部仇怨"),
+        ("第四段伤害", "{PRELATE_EXE_FOURTH_DAMAGE:g}"),
+        ("大招每段", "{PRELATE_ULT_DAMAGE:g}"),
+    ],
     "loyal_vanguard": [
         ("嫉妒纹身", "友方嫉妒阵营单位（含自己）每累计受到3次攻击，自身+1层纹身（每层减伤+4%，上限5层）；每2秒标记对友方造成最多伤害的1名敌人为报复对象；攻击主要目标带标记时自身对其技能伤害+20%；除体力上限最低1名友方外的友方每累计受到8次攻击，体力上限最低友方获得伤害+30%持续4.2秒"),
         ("报复", "冷却6秒：受到自身攻击范围内敌人攻击时立即反击，造成1.5×攻击力物理伤害并使其获得3层流血"),

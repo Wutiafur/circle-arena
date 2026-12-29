@@ -318,6 +318,21 @@ class Character:
         self.prelate_lone_buff = False
         self.prelate_had_envy_ally = False
         self.prelate_leavatin_pulse = 0.0
+        self.prelate_charge = 0
+        self.prelate_charge_progress = 0
+        self.prelate_seals = PRELATE_INITIAL_SEALS
+        self.prelate_unseal_cd = 0.0
+        self.prelate_report_stacks = 0
+        self.prelate_report_timer = 0.0
+        self.prelate_record_stacks = 0
+        self.prelate_record_timer = 0.0
+        self.prelate_memory_stacks = 0
+        self.prelate_memory_timer = 0.0
+        self.prelate_skill_harm = 0.0
+        self.prelate_ally_hit_timers = {}
+        self.prelate_exe_bonus = 1.0
+        self.prelate_counter_shield_amount = 0.0
+        self.prelate_counter_shield_timer = 0.0
         self.rect = pygame.Rect(0, 0, CHARACTER_SIZE, CHARACTER_SIZE)
         self.wander_dir = random_unit_vector()
         self.wander_timer = random.uniform(0.8, 1.6)
@@ -3094,36 +3109,150 @@ class Character:
                 lowest = min(allies, key=lambda c: (c.hp / max(1.0, c.max_hp), c.max_hp))
                 lowest.envy_fortress = True
 
-    def gain_prelate_resentment(self, amount, game_state):
-        """嫉妒主教：获得嫉妒-仇怨（上限 10 层）。"""
-        self.prelate_resentment = min(PRELATE_RESENTMENT_MAX, self.prelate_resentment + amount)
+    def gain_prelate_resentment(
+        self, amount, game_state, include_target_bonus=True,
+    ):
+        """获得嫉妒-仇怨（上限20），按目标报复对象追加，并推进技能充能。"""
+        if self.job_name != PRELATE_JOB_NAME or amount <= 0:
+            return
+        bonus = 0
+        if include_target_bonus and game_state is not None:
+            target = select_nearest_enemy(
+                self, game_state.get("characters", [])
+            )
+            if (
+                target is not None
+                and int(
+                    getattr(target, "prelate_report_stacks", 0)
+                ) > 0
+            ):
+                bonus = 1
+        before = self.prelate_resentment
+        self.prelate_resentment = min(
+            PRELATE_RESENTMENT_MAX,
+            before + amount + bonus,
+        )
+        gained = self.prelate_resentment - before
+        if gained <= 0:
+            return
+        self.prelate_charge_progress += gained
+        while (
+            self.prelate_charge_progress >= PRELATE_CHARGE_PER
+            and self.prelate_charge < PRELATE_CHARGE_MAX
+        ):
+            self.prelate_charge_progress -= PRELATE_CHARGE_PER
+            self.prelate_charge += 1
 
     def gain_prelate_elder_from_resentment(self):
-        """每消耗 10 层嫉妒-仇怨 → 1 层长姊纹身。"""
-        self.prelate_elder_mark += self.prelate_resentment // PRELATE_ELDER_PER
+        """每消耗10层嫉妒-仇怨 → 1层长姊纹身（上限3层）。"""
+        gained = self.prelate_resentment // PRELATE_ELDER_PER
+        self.prelate_elder_mark = min(
+            PRELATE_ELDER_MAX,
+            self.prelate_elder_mark + gained,
+        )
+
+    def consume_prelate_resentment_for_skill(self):
+        self.gain_prelate_elder_from_resentment()
+        self.prelate_resentment = 0
+        self.prelate_charge_progress = 0
+
+    def prelate_effective_attack(self):
+        attack = self.base_attack_damage
+        if self.prelate_leavatin:
+            attack += PRELATE_LEAVATIN_ATTACK_BONUS
+        return attack
+
+    def apply_prelate_report(self, target, stacks=1):
+        if not isinstance(target, Character) or not target.alive:
+            return
+        target.prelate_report_stacks = min(
+            PRELATE_REPORT_MAX,
+            int(getattr(target, "prelate_report_stacks", 0))
+            + max(0, stacks),
+        )
+        if target.prelate_report_stacks > 0:
+            target.prelate_report_timer = PRELATE_REPORT_DURATION
+
+    def convert_prelate_report_after_counter(self, target):
+        if not isinstance(target, Character):
+            return 0
+        stacks = min(
+            PRELATE_REPORT_MAX,
+            int(getattr(target, "prelate_report_stacks", 0)),
+        )
+        if stacks <= 0:
+            return 0
+        target.prelate_report_stacks = 0
+        target.prelate_report_timer = 0.0
+        target.prelate_record_stacks = min(
+            PRELATE_RECORD_MAX,
+            int(getattr(target, "prelate_record_stacks", 0))
+            + stacks,
+        )
+        target.prelate_record_timer = PRELATE_RECORD_DURATION
+        target.envy_notebook = target.prelate_record_stacks
+        self.prelate_memory_stacks = min(
+            PRELATE_MEMORY_MAX,
+            int(getattr(self, "prelate_memory_stacks", 0))
+            + stacks,
+        )
+        self.prelate_memory_timer = PRELATE_MEMORY_DURATION
+        self.grudge_memories = self.prelate_memory_stacks
+        return stacks
 
     def apply_burn(self, stacks):
         if self.is_burn_immune():
             return
         self.burn_stacks += max(0, stacks)
 
-    def unwrap_packaging(self, game_state):
-        """拆开包装吧：攻击最近敌人 3×20 + 3 流血 + 封印解除 +1 + 长姊 -1。"""
+    def unwrap_packaging(
+        self, game_state, consume_elder=False, seal_driven=False,
+    ):
+        """拆开包装吧：攻击最近敌人 3×(2×攻击力) + 3流血 + 封印解除+1。"""
         target = select_nearest_enemy(self, game_state["characters"])
         if target is not None:
-            target.take_damage(PRELATE_UNWRAP_HITS * PRELATE_UNWRAP_DAMAGE, source=self, damage_type="design_physical_prelate_unwrap", game_state=game_state)
+            damage = (
+                PRELATE_UNWRAP_HITS
+                * PRELATE_UNWRAP_ATTACK_RATIO
+                * self.prelate_effective_attack()
+            )
+            target.take_damage(
+                damage, source=self,
+                damage_type="design_physical_prelate_unwrap",
+                game_state=game_state,
+            )
             if isinstance(target, Character):
                 target.apply_bleed(PRELATE_UNWRAP_BLEED)
-        if self.prelate_elder_mark > 0:
+        if consume_elder and self.prelate_elder_mark > 0:
             self.prelate_elder_mark -= 1
-        self.prelate_seal_broken += 1
-        if self.prelate_seal_broken >= 3:
-            self.prelate_seal_broken = 0
-            self.prelate_leavatin = True
+        if seal_driven and self.prelate_seals > 0:
+            self.prelate_seals -= 1
+        if not self.prelate_leavatin:
+            self.prelate_seal_broken += 1
+            if self.prelate_seal_broken >= 3:
+                self.prelate_seal_broken = 0
+                self.prelate_leavatin = True
         spawn_attack_impact(game_state, self.pos, PRELATE_COLOR, radius=18, thickness=3, burst_count=12)
 
+    def maybe_prelate_unseal(self, game_state):
+        """低血量解封：主动/反击结束后触发，8秒冷却，消耗1层封印之剑。"""
+        if (
+            self.job_name != PRELATE_JOB_NAME
+            or game_state is None
+            or self.prelate_leavatin
+            or self.prelate_seals <= 0
+            or self.prelate_unseal_cd > 0.0
+            or self.hp >= self.max_hp * PRELATE_HP_THRESHOLD
+        ):
+            return False
+        self.prelate_unseal_cd = PRELATE_UNSEAL_CD
+        self.unwrap_packaging(
+            game_state, consume_elder=False, seal_driven=True,
+        )
+        return True
+
     def release_prelate_execution_final(self, game_state):
-        """即刻处刑第五下（蓄力后）：80 伤害 + 半径30 AoE 50 + 击退30。"""
+        """即刻处刑第五下（蓄力后）：80伤害 + 半径30 AoE 50 + 击退30。"""
         target = None
         if self.prelate_exe_target_id is not None:
             for c in game_state["characters"]:
@@ -3132,19 +3261,33 @@ class Character:
                     break
         if target is None or not getattr(target, "alive", False):
             target = select_nearest_enemy(self, game_state["characters"])
+        bonus = max(1.0, float(getattr(self, "prelate_exe_bonus", 1.0)))
         if target is not None:
-            target.take_damage(PRELATE_EXE_FIFTH_DAMAGE, source=self, damage_type="design_physical_prelate_exe_final", game_state=game_state)
+            target.take_damage(
+                PRELATE_EXE_FIFTH_DAMAGE * bonus,
+                source=self,
+                damage_type="design_physical_prelate_exe_final",
+                game_state=game_state,
+            )
             for enemy in get_targetables(game_state):
                 if enemy.alive and enemy.owner_id != self.owner_id and (enemy.pos - target.pos).length() <= PRELATE_EXE_AOE_RADIUS + getattr(enemy, "radius", 0):
-                    enemy.take_damage(PRELATE_EXE_AOE_DAMAGE, source=self, damage_type="design_physical_prelate_exe_aoe", game_state=game_state)
+                    enemy.take_damage(
+                        PRELATE_EXE_AOE_DAMAGE * bonus,
+                        source=self,
+                        damage_type="design_physical_prelate_exe_aoe",
+                        game_state=game_state,
+                    )
                     if isinstance(enemy, Character):
                         knock = enemy.pos - target.pos
                         if knock.length_squared() > 0:
                             enemy.apply_knockback(knock.normalize(), PRELATE_EXE_KNOCKBACK)
             spawn_attack_impact(game_state, target.pos, PRELATE_COLOR, radius=PRELATE_EXE_AOE_RADIUS, thickness=4, burst_count=24)
+        self.consume_prelate_resentment_for_skill()
+        self.prelate_exe_bonus = 1.0
+        self.maybe_prelate_unseal(game_state)
 
     def update_prelate(self, dt, game_state):
-        """嫉妒主教：开场祝福 / 每10秒报复刷新与仇怨 / 拆开包装 / 即刻处刑第五下蓄力 / 反击冷却。"""
+        """嫉妒主教：光环 / 定时报复标记与仇怨 / 封印解封 / 即刻处刑蓄力。"""
         if self.job_name != PRELATE_JOB_NAME:
             return
         if self.prelate_leavatin:
@@ -3159,6 +3302,27 @@ class Character:
                 self.prelate_self_hit_count = 0
         if self.prelate_ally_hit_timer > 0:
             self.prelate_ally_hit_timer = max(0.0, self.prelate_ally_hit_timer - dt)
+        if self.prelate_unseal_cd > 0:
+            self.prelate_unseal_cd = max(0.0, self.prelate_unseal_cd - dt)
+        if self.prelate_counter_shield_timer > 0:
+            self.prelate_counter_shield_timer = max(
+                0.0, self.prelate_counter_shield_timer - dt
+            )
+            if self.prelate_counter_shield_timer <= 0.0:
+                removed = min(
+                    max(0.0, self.true_shield),
+                    self.prelate_counter_shield_amount,
+                )
+                self.true_shield = max(0.0, self.true_shield - removed)
+                self.prelate_counter_shield_amount = 0.0
+        for ally_id in list(self.prelate_ally_hit_timers.keys()):
+            remaining = max(
+                0.0, self.prelate_ally_hit_timers[ally_id] - dt
+            )
+            if remaining <= 0.0:
+                self.prelate_ally_hit_timers.pop(ally_id, None)
+            else:
+                self.prelate_ally_hit_timers[ally_id] = remaining
         if game_state is None:
             return
         if not self.prelate_fort_done:
@@ -3181,19 +3345,66 @@ class Character:
             self.prelate_ten_sec_timer -= PRELATE_REVENGE_REFRESH
             enemies = [c for c in game_state["characters"] if c.alive and c.owner_id != self.owner_id]
             if enemies:
-                worst = max(enemies, key=lambda e: max(0.0, float(getattr(e, "envy_harm", 0.0))))
+                has_skill_harm = any(
+                    float(getattr(e, "prelate_skill_harm", 0.0)) > 0.0
+                    for e in enemies
+                )
+                if has_skill_harm:
+                    worst = max(
+                        enemies,
+                        key=lambda e: float(
+                            getattr(e, "prelate_skill_harm", 0.0)
+                        ),
+                    )
+                else:
+                    worst = max(
+                        enemies,
+                        key=lambda e: max(
+                            0.0,
+                            float(getattr(e, "envy_harm", 0.0)),
+                        ),
+                    )
                 self.prelate_revenge_target_id = worst.id
-                # 被动1-3：满足第1条选择目标（选出报复对象）时，额外获得 1 层【嫉妒-仇怨】（不消耗资源）
-                self.prelate_resentment = min(PRELATE_RESENTMENT_MAX, self.prelate_resentment + 1)
-            envy_allies = sum(1 for c in game_state["characters"] if c.alive and c.owner_id == self.owner_id and getattr(c, "faction_tag", None) == "嫉妒")
-            self.gain_prelate_resentment(envy_allies, game_state)
+                self.apply_prelate_report(worst, 1)
+                total_report = 0
+                for e in enemies:
+                    total_report += int(
+                        getattr(e, "prelate_report_stacks", 0)
+                    )
+                self.gain_prelate_resentment(
+                    min(10, total_report),
+                    game_state,
+                    include_target_bonus=False,
+                )
+        if (
+            self.prelate_elder_mark > 0
+            and self.prelate_exe_charge <= 0.0
+        ):
+            target = select_nearest_enemy(
+                self, game_state["characters"]
+            )
+            if target is not None:
+                self.unwrap_packaging(
+                    game_state, consume_elder=True
+                )
         if self.prelate_exe_charge > 0:
+            self.control_immunity_timer = max(
+                self.control_immunity_timer,
+                self.prelate_exe_charge,
+            )
+            target = None
+            if self.prelate_exe_target_id is not None:
+                for c in game_state["characters"]:
+                    if c.id == self.prelate_exe_target_id:
+                        target = c
+                        break
+            if target is not None and getattr(target, "alive", False):
+                target.stun_timer = max(
+                    target.stun_timer, PRELATE_EXE_STUN
+                )
             self.prelate_exe_charge = max(0.0, self.prelate_exe_charge - dt)
             if self.prelate_exe_charge == 0.0:
                 self.release_prelate_execution_final(game_state)
-        if self.prelate_wrap_pending and self.hp < self.max_hp * PRELATE_HP_THRESHOLD and self.prelate_elder_mark >= 1:
-            self.prelate_wrap_pending = False
-            self.unwrap_packaging(game_state)
 
     def update_chargemaster(self, dt, game_state):
         """充能师：周期性触发【能量过载】——同队角色充能效率 +50% 持续 4 秒。（timer 递减在 update 通用区）"""
@@ -8714,6 +8925,104 @@ class Character:
         elif hasattr(source, "owner") and isinstance(source.owner, Character):
             source_character = source.owner
         damage_kind = get_damage_kind(damage_type, source_character)
+        # 嫉妒主教：记录本/复仇记录的增伤与减伤、敌方技能伤害统计
+        if source_character is not None and damage > 0:
+            record_stacks = min(
+                PRELATE_RECORD_MAX,
+                int(
+                    getattr(
+                        source_character,
+                        "prelate_record_stacks",
+                        0,
+                    )
+                ),
+            )
+            if (
+                record_stacks <= 0
+                and int(getattr(source_character, "envy_notebook", 0))
+                > 0
+                and game_state is not None
+                and any(
+                    c.alive
+                    and c.job_name == PRELATE_JOB_NAME
+                    and c.owner_id != source_character.owner_id
+                    for c in game_state.get("characters", [])
+                )
+            ):
+                record_stacks = min(
+                    PRELATE_RECORD_MAX,
+                    int(source_character.envy_notebook),
+                )
+            if record_stacks > 0:
+                damage *= max(
+                    0.0,
+                    1.0
+                    - PRELATE_RECORD_DAMAGE_REDUCTION_PER
+                    * record_stacks,
+                )
+            if source_character.job_name == PRELATE_JOB_NAME:
+                memory_stacks = min(
+                    PRELATE_MEMORY_MAX,
+                    max(
+                        int(
+                            getattr(
+                                source_character,
+                                "prelate_memory_stacks",
+                                0,
+                            )
+                        ),
+                        int(
+                            getattr(
+                                source_character,
+                                "grudge_memories",
+                                0,
+                            )
+                        ),
+                    ),
+                )
+                if memory_stacks > 0:
+                    damage *= 1.0 + (
+                        PRELATE_MEMORY_DAMAGE_BONUS_PER
+                        * memory_stacks
+                    )
+            if (
+                source_character.owner_id != self.owner_id
+                and damage > 0
+            ):
+                dt_text = str(damage_type)
+                is_basic = (
+                    dt_text in {"basic", "basic_melee", "basic_ranged"}
+                    or dt_text.startswith("basic_")
+                    or dt_text.endswith("_basic")
+                    or dt_text.endswith("_basic_melee")
+                    or dt_text.startswith("weapon_")
+                )
+                if not is_basic:
+                    source_character.prelate_skill_harm = (
+                        float(
+                            getattr(
+                                source_character,
+                                "prelate_skill_harm",
+                                0.0,
+                            )
+                        )
+                        + damage
+                    )
+        if self.job_name == PRELATE_JOB_NAME and damage > 0:
+            memory_stacks = min(
+                PRELATE_MEMORY_MAX,
+                max(
+                    int(getattr(self, "prelate_memory_stacks", 0)),
+                    int(getattr(self, "grudge_memories", 0)),
+                ),
+            )
+            if memory_stacks > 0:
+                damage *= max(
+                    0.0,
+                    1.0
+                    - PRELATE_MEMORY_DAMAGE_REDUCTION_PER
+                    * memory_stacks,
+                )
         # 73 光启者【耀眼】：攻击光启者的敌人，普攻有 50% 概率完全无效
         if self.job_name == ILLUMINATOR_JOB_NAME and damage > 0:
             dt_text = str(damage_type)
@@ -9142,7 +9451,13 @@ class Character:
                     * min(GAZE_MAX, self.design_gaze)
                 )
         # 嫉妒司教：嫉妒阵营角色对带【记录本】目标的伤害 +层数（每层+1）
-        if source_character is not None and getattr(source_character, "faction_tag", None) == "嫉妒" and getattr(self, "envy_notebook", 0) > 0:
+        if (
+            source_character is not None
+            and getattr(source_character, "faction_tag", None) == "嫉妒"
+            and getattr(self, "envy_notebook", 0) > 0
+            and int(getattr(self, "prelate_record_stacks", 0)) <= 0
+            and source_character.job_name != PRELATE_JOB_NAME
+        ):
             damage += self.envy_notebook * ENVY_NOTEBOOK_DAMAGE_PER
         # 忠印卫士：对该角色的技能伤害 +20%（仅当此角色是它的【报复对象】）
         if (
@@ -9509,7 +9824,7 @@ class Character:
                     source_character.apply_bleed(LOYAL_COUNTER_BLEED)
         # 怨仇刃卫：复仇对象消耗 + 施加 + 双形态反击（嫉妒≥3铭刻于心 / <3大闹一场）
         if damage > 0 and self.hp > 0:
-            if source_character is not None and source_character.job_name in (GRUDGE_JOB_NAME, PRELATE_JOB_NAME) and getattr(self, "envy_grudge", 0) > 0:
+            if source_character is not None and source_character.job_name == GRUDGE_JOB_NAME and getattr(self, "envy_grudge", 0) > 0:
                 dt_str = str(damage_type)
                 if "basic" in dt_str or "counter" in dt_str:
                     consumed = int(getattr(self, "envy_grudge", 0))
@@ -9589,24 +9904,37 @@ class Character:
                         break
             if prelate is not None and source_character is not None and source_character is not self and source_character.owner_id != self.owner_id and source_character.alive:
                 if self is prelate:
-                    if prelate.prelate_grudge_timer <= 0.0:
-                        prelate.prelate_grudge_timer = GRUDGE_SELF_APPLY_CD
-                        source_character.envy_grudge = getattr(source_character, "envy_grudge", 0) + 1
-                    if prelate.prelate_self_hit_timer <= 0.0 or prelate.prelate_self_hit_count < PRELATE_SELF_HIT_MAX:
-                        if prelate.prelate_self_hit_timer <= 0.0:
-                            prelate.prelate_self_hit_timer = PRELATE_SELF_HIT_CD
-                            prelate.prelate_self_hit_count = 0
-                        prelate.prelate_self_hit_count += 1
+                    if prelate.prelate_self_hit_timer <= 0.0:
+                        prelate.prelate_self_hit_timer = PRELATE_SELF_HIT_CD
+                        prelate.prelate_self_hit_count = 1
                         prelate.gain_prelate_resentment(1, game_state)
-                    if prelate.prelate_counter_cd <= 0.0 and (source_character.pos - self.pos).length() <= self.get_current_attack_range():
+                    if (
+                        prelate.prelate_counter_cd <= 0.0
+                        and (source_character.pos - self.pos).length()
+                        <= PRELATE_COUNTER_RADIUS
+                    ):
                         prelate.prelate_counter_cd = PRELATE_COUNTER_CD
-                        prelate.add_true_shield(max(0.0, prelate.max_hp - prelate.hp) * PRELATE_COUNTER_SHIELD_RATIO)
+                        shield_amount = (
+                            max(0.0, prelate.max_hp - prelate.hp)
+                            * PRELATE_COUNTER_SHIELD_RATIO
+                        )
+                        prelate.add_true_shield(shield_amount)
+                        prelate.prelate_counter_shield_amount += shield_amount
+                        prelate.prelate_counter_shield_timer = (
+                            PRELATE_COUNTER_SHIELD_DURATION
+                        )
                         source_character.take_damage(PRELATE_COUNTER_DAMAGE, source=prelate, damage_type="design_physical_prelate_counter", game_state=game_state)
                         if isinstance(source_character, Character):
                             source_character.apply_bleed(PRELATE_COUNTER_BLEED)
-                elif getattr(self, "faction_tag", None) == "嫉妒" and prelate.prelate_ally_hit_timer <= 0.0:
-                    prelate.prelate_ally_hit_timer = PRELATE_ALLY_HIT_CD
-                    prelate.gain_prelate_resentment(1, game_state)
+                        prelate.convert_prelate_report_after_counter(
+                            source_character
+                        )
+                        prelate.maybe_prelate_unseal(game_state)
+                elif getattr(self, "faction_tag", None) == "嫉妒":
+                    ally_timers = prelate.prelate_ally_hit_timers
+                    if ally_timers.get(self.id, 0.0) <= 0.0:
+                        ally_timers[self.id] = PRELATE_ALLY_HIT_CD
+                        prelate.gain_prelate_resentment(1, game_state)
         self.hit_flash_timer = max(self.hit_flash_timer, HIT_FLASH_DURATION)
         if game_state is not None:
             game_state["damage_texts"].append(
@@ -11566,6 +11894,26 @@ class Character:
             self.design_kenshi_mark_timer = max(0.0, self.design_kenshi_mark_timer - dt)
             if self.design_kenshi_mark_timer <= 0:
                 self.design_kenshi_mark = 0
+        if self.prelate_report_timer > 0:
+            self.prelate_report_timer = max(
+                0.0, self.prelate_report_timer - dt
+            )
+            if self.prelate_report_timer <= 0:
+                self.prelate_report_stacks = 0
+        if self.prelate_record_timer > 0:
+            self.prelate_record_timer = max(
+                0.0, self.prelate_record_timer - dt
+            )
+            if self.prelate_record_timer <= 0:
+                self.prelate_record_stacks = 0
+                self.envy_notebook = 0
+        if self.prelate_memory_timer > 0:
+            self.prelate_memory_timer = max(
+                0.0, self.prelate_memory_timer - dt
+            )
+            if self.prelate_memory_timer <= 0:
+                self.prelate_memory_stacks = 0
+                self.grudge_memories = 0
         if self.design_kenshi_counter_cd > 0:
             self.design_kenshi_counter_cd = max(0.0, self.design_kenshi_counter_cd - dt)
         if self.design_squad_mark_timer > 0:
