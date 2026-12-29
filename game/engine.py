@@ -3135,12 +3135,25 @@ class DesignEffect:
             if id(candidate) == target_id and candidate.alive:
                 target = candidate
                 break
+        if (
+            target is not None
+            and (target.pos - self.owner.pos).length() > ABYSS_RAY_RANGE
+        ):
+            target = None
         if target is not None:
             game_state["beam_events"].append(BeamEvent(self.pos + pygame.Vector2(0, -140), target.pos, ABYSS_EYE_COLOR))
             target.take_damage(self.data.get("damage", 80.0), source=self.owner, damage_type="true_design_abyss_ray", game_state=game_state)
             if hasattr(target, "apply_stun"):
                 target.apply_stun(self.data.get("stun", 1.0))
             spawn_attack_impact(game_state, target.pos, ABYSS_EYE_COLOR, radius=22, thickness=4, burst_count=16)
+            if (
+                not target.alive
+                and getattr(self.owner, "alive", False)
+            ):
+                self.owner.gain_mp_scaled(
+                    ABYSS_RAY_MP_REFUND * 100.0,
+                    "abyss_ray_kill_refund",
+                )
         self.alive = False
 
     def _sea_wave_collide(self, game_state, start_pos, end_pos):
@@ -4958,8 +4971,6 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
             target.design_ember = 0
             target.design_ember_timer = 0.0
             spawn_attack_impact(game_state, target.pos, (232, 86, 52), radius=18, thickness=3, burst_count=12)
-    if role_num == 106:
-        call_target_method(target, "apply_gaze", 1)
     if role_num == 107:
         target.design_stolen_marks = min(STOLEN_MARK_MAX, target.design_stolen_marks + 1)
         target.design_bonus_speed = max(-0.3, target.design_bonus_speed - STOLEN_STEAL_RATIO)
@@ -7228,23 +7239,30 @@ def cast_design_skill(caster, game_state, token=None):
         caster.design_spell_haste_timer = FLAME_DANCER_HASTE_DURATION
         spawn_attack_impact(game_state, caster.pos, (232, 86, 52), radius=26, thickness=3, burst_count=16)
     elif token == "abyss_eye":
-        living = [enemy for enemy in enemies if enemy.alive]
-        if living:
-            prey = max(living, key=lambda e: (min(GAZE_MAX, int(getattr(e, "design_gaze", 0))), -((e.pos - caster.pos).length_squared())))
-            target_pos = pygame.Vector2(prey.pos)
-            add_design_effect(
-                game_state,
-                DesignEffect(
-                    "abyss_charge",
-                    caster,
-                    target_pos,
-                    radius=30.0,
-                    lifetime=ABYSS_CHARGE_TIME,
-                    damage=ABYSS_RAY_BASE + ABYSS_RAY_PER_STACK * min(GAZE_MAX, int(getattr(prey, "design_gaze", 0))),
-                    stun=ABYSS_RAY_STUN,
-                    target_id=id(prey),
-                ),
-            )
+        if caster.mp + 1e-6 < ABYSS_RAY_MP_COST:
+            return False
+        living = [
+            enemy for enemy in enemies
+            if enemy.alive
+            and (enemy.pos - caster.pos).length() <= ABYSS_RAY_RANGE
+        ]
+        if not living:
+            return False
+        prey = max(living, key=lambda e: (min(GAZE_MAX, int(getattr(e, "design_gaze", 0))), -((e.pos - caster.pos).length_squared())))
+        target_pos = pygame.Vector2(prey.pos)
+        add_design_effect(
+            game_state,
+            DesignEffect(
+                "abyss_charge",
+                caster,
+                target_pos,
+                radius=30.0,
+                lifetime=ABYSS_CHARGE_TIME,
+                damage=ABYSS_RAY_BASE + ABYSS_RAY_PER_STACK * min(GAZE_MAX, int(getattr(prey, "design_gaze", 0))),
+                stun=ABYSS_RAY_STUN,
+                target_id=id(prey),
+            ),
+        )
     elif token == "mind_steal":
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is not None and target.alive:

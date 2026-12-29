@@ -1058,12 +1058,18 @@ GAZE_MAX = 5
 GAZE_DURATION = 8.0
 GAZE_TRUE_BONUS_PER_STACK = 0.06
 GAZE_MOVE_BONUS_PER_STACK = 0.03
+GAZE_ATTACK_REDUCTION_PER_STACK = 0.02
+GAZE_MOVE_ATTACK_RATIO = 0.03
+GAZE_AURA_INTERVAL = 3.0
+GAZE_AURA_RADIUS = 180.0
 GAZE_KILL_HEAL_RATIO = 0.08
 ABYSS_CHARGE_TIME = 0.8
 ABYSS_RAY_BASE = 80.0
 ABYSS_RAY_PER_STACK = 15.0
 ABYSS_RAY_STUN = 1.0
 ABYSS_RAY_MP_REFUND = 0.3
+ABYSS_RAY_MP_COST = 140.0
+ABYSS_RAY_RANGE = 200.0
 ABYSS_EYE_COLOR = (126, 172, 96)
 # 107 夺心者
 MIND_THIEF_JOB = "DesignRole107_mind_thief"
@@ -4645,8 +4651,11 @@ TOKEN_DAMAGE_ROWS = {
         ("击退", "击退目标 {MARTIAL_PUNCH_KNOCKBACK:g} 距离；眩晕 {MARTIAL_PUNCH_STUN:g} 秒"),
         ("闪避本能", "{MARTIAL_DODGE_CHANCE:.0%} 概率完全闪避任何攻击或子弹；成功后下一次普攻伤害 +50%"),
     ],
-    "abyss_eye": [("凝视射线伤害", "{ABYSS_RAY_BASE:g} + {ABYSS_RAY_PER_STACK:g} × 凝视层数"),
-                  ("凝视层数上限", "{GAZE_MAX:g}")],
+    "abyss_eye": [
+        ("凝视", "每3秒给予180范围内敌人1层，最多5层、持续8秒刷新；每层使其攻击力-2%；带凝视敌人移动时，深渊观测者对其额外造成3%攻击力/层伤害"),
+        ("注视追踪", "带凝视的敌人死亡时，深渊观测者回复8%最大生命"),
+        ("深渊之眼", "消耗140MP，闭目蓄力0.8秒后对200范围内凝视层数最高的敌人造成（80+15×层数）真实伤害并眩晕1秒；击杀目标额外返还30%充能"),
+    ],
     # ---- 第八批（地面效果类）----
     "trap": [("陷阱伤害", "40（进入范围触发）")],
     "meteor_storm": [("陨石伤害", "{ASTROMANCER_METEOR_BASE_DAMAGE:g} + {ASTROMANCER_METEOR_ATTACK_RATIO:.0%} × 攻击力（半径 {ASTROMANCER_METEOR_RADIUS:g}）")],
@@ -7066,6 +7075,7 @@ MP_CAP_BY_CHARGE = {
 MP_CAP_ROLE_OVERRIDES = {
     "Mech Armor": 400.0,
     "DesignRole84_hive_mind": 200.0,
+    "DesignRole106_abyssal_watcher": 140.0,
     # 150 电弧织者：以偷蓝为核心，自身池子不宜过大，否则会被同类克制得过弱
     "DesignRole150_arcweaver": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽

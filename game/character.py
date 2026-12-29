@@ -944,6 +944,9 @@ class Character:
         # 106 深渊观测者
         self.design_gaze = 0
         self.design_gaze_timer = 0.0
+        self.design_gaze_aura_timer = 0.0
+        self.design_gaze_last_pos = pygame.Vector2(self.pos)
+        self.design_gaze_is_moving = False
         # 107 夺心者
         self.design_stolen_marks = 0
         # 108 裂空者
@@ -1515,6 +1518,14 @@ class Character:
         # 【虚弱】：攻击力降低 50%
         if getattr(self, "design_weak_timer", 0.0) > 0:
             damage *= ASSASSIN_WEAK_DAMAGE_MULT
+        # 106 深渊观测者【凝视】：每层攻击力 -2%
+        if self.design_gaze > 0:
+            damage *= max(
+                0.0,
+                1.0
+                - GAZE_ATTACK_REDUCTION_PER_STACK
+                * min(GAZE_MAX, self.design_gaze),
+            )
         # 【重量级】：每 1000 生命值提升 20% 攻击力
         if self.job_name == "Smasher":
             heavy_stacks = int(self.max_hp // SMASHER_HEAVY_HP_STEP)
@@ -9033,10 +9044,20 @@ class Character:
         if source_character is not None and source_character.is_ghost_priest() and self.design_dread > 0 and not is_true_damage:
             damage *= 1.0 + GHOST_DREAD_DAMAGE_BONUS_PER_STACK
         if source_character is not None and source_character.is_abyssal_watcher() and self.design_gaze > 0:
-            if is_true_damage:
-                damage *= 1.0 + GAZE_TRUE_BONUS_PER_STACK * min(GAZE_MAX, self.design_gaze)
-            elif (self.pos - source_character.pos).length_squared() > 1.0:
-                damage *= 1.0 + GAZE_MOVE_BONUS_PER_STACK * min(GAZE_MAX, self.design_gaze)
+            gaze_moving = bool(getattr(self, "design_gaze_is_moving", False))
+            gaze_last_pos = getattr(self, "design_gaze_last_pos", None)
+            if (
+                gaze_last_pos is None
+                or (self.pos - gaze_last_pos).length_squared() > 0.25
+            ):
+                gaze_moving = True
+            self.design_gaze_last_pos = pygame.Vector2(self.pos)
+            if gaze_moving:
+                damage += (
+                    source_character.base_attack_damage
+                    * GAZE_MOVE_ATTACK_RATIO
+                    * min(GAZE_MAX, self.design_gaze)
+                )
         # 嫉妒司教：嫉妒阵营角色对带【记录本】目标的伤害 +层数（每层+1）
         if source_character is not None and getattr(source_character, "faction_tag", None) == "嫉妒" and getattr(self, "envy_notebook", 0) > 0 and not is_true_damage:
             damage += self.envy_notebook * ENVY_NOTEBOOK_DAMAGE_PER
@@ -9659,8 +9680,28 @@ class Character:
                             source_character.enter_soul_moth_form(game_state)
                 if source_character is not None and source_character.is_dragon():
                     source_character.design_dragon_awe = min(DRAGON_AWE_MAX, source_character.design_dragon_awe + 1)
-                if source_character is not None and source_character.is_abyssal_watcher() and getattr(self, "design_gaze", 0) > 0:
-                    source_character.heal(source_character.max_hp * GAZE_KILL_HEAL_RATIO)
+                if getattr(self, "design_gaze", 0) > 0:
+                    watcher_candidates = list(
+                        game_state.get("characters", [])
+                    )
+                    if (
+                        source_character is not None
+                        and source_character.is_abyssal_watcher()
+                    ):
+                        watcher_candidates.append(source_character)
+                    healed_watcher_ids = set()
+                    for watcher in watcher_candidates:
+                        if (
+                            watcher is self
+                            or id(watcher) in healed_watcher_ids
+                            or not getattr(watcher, "alive", False)
+                            or not watcher.is_abyssal_watcher()
+                        ):
+                            continue
+                        healed_watcher_ids.add(id(watcher))
+                        watcher.heal(
+                            watcher.max_hp * GAZE_KILL_HEAL_RATIO
+                        )
                 if self.is_soul_casket() and self.design_soul_blade is not None:
                     self.design_soul_blade.alive = False
                     self.design_soul_blade = None
@@ -12087,9 +12128,19 @@ class Character:
                     )
                     spawn_attack_impact(game_state, whisper_target.pos, GHOST_FEAR_TEAL, radius=12, thickness=2, burst_count=8)
         if self.is_abyssal_watcher() and game_state is not None:
-            for candidate in get_targetables(game_state):
-                if candidate.alive and candidate.owner_id != self.owner_id and int(getattr(candidate, "design_gaze", 0)) > 0:
-                    pass  # 凝视伤害加成在 take_damage 里处理
+            self.design_gaze_aura_timer += dt
+            while self.design_gaze_aura_timer >= GAZE_AURA_INTERVAL:
+                self.design_gaze_aura_timer -= GAZE_AURA_INTERVAL
+                for candidate in get_targetables(game_state):
+                    if (
+                        candidate.alive
+                        and candidate.owner_id != self.owner_id
+                        and (candidate.pos - self.pos).length()
+                        <= GAZE_AURA_RADIUS
+                    ):
+                        apply_gaze = getattr(candidate, "apply_gaze", None)
+                        if apply_gaze is not None:
+                            apply_gaze(1)
         if self.is_riftbreaker() and game_state is not None:
             self.design_rift_phase_timer += dt
             while self.design_rift_phase_timer >= RIFT_PHASE_INTERVAL:
@@ -12645,6 +12696,8 @@ class Character:
             return
         speed = moved_distance / dt
         moving = speed > 14.0
+        self.design_gaze_is_moving = moving
+        self.design_gaze_last_pos = pygame.Vector2(self.pos)
         target = 1.0 if moving else 0.0
         self.walk_anim_amount += (target - self.walk_anim_amount) * min(1.0, dt * 10.0)
         if self.walk_anim_amount < 0.002:

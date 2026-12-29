@@ -8146,6 +8146,234 @@ def check_flame_dancer_rework():
     print("[flamedancer] 炎舞姬重做 OK（720HP/36攻 / 4层灼炎6×层×3秒+30爆炸 / 焰舞3秒+20% / 轮火90+击退30+残留18×2.5秒）")
 
 
+def check_abyssal_watcher_rework():
+    """深渊观测者：180范围凝视、攻击力削弱、移动增伤、追踪回血与140MP深渊之眼。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole106_abyssal_watcher"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "深渊观测者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 860.0) < 1e-6
+    assert abs(data["attack_damage"] - 12.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 95.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 275.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 140.0) < 1e-6, "深渊观测者MP上限不是140"
+    assert abs(game.GAZE_MAX - 5) < 1e-6
+    assert abs(game.GAZE_ATTACK_REDUCTION_PER_STACK - 0.02) < 1e-6
+    assert abs(game.GAZE_MOVE_ATTACK_RATIO - 0.03) < 1e-6
+    assert abs(game.GAZE_AURA_INTERVAL - 3.0) < 1e-6
+    assert abs(game.GAZE_AURA_RADIUS - 180.0) < 1e-6
+    assert abs(game.GAZE_KILL_HEAL_RATIO - 0.08) < 1e-6
+    assert abs(game.ABYSS_RAY_MP_COST - 140.0) < 1e-6
+    assert abs(game.ABYSS_RAY_RANGE - 200.0) < 1e-6
+    assert abs(game.ABYSS_CHARGE_TIME - 0.8) < 1e-6
+    assert abs(game.ABYSS_RAY_BASE - 80.0) < 1e-6
+    assert abs(game.ABYSS_RAY_PER_STACK - 15.0) < 1e-6
+    assert abs(game.ABYSS_RAY_STUN - 1.0) < 1e-6
+    assert abs(game.ABYSS_RAY_MP_REFUND - 0.30) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每3秒给予距离自身180的敌人1层【凝视】",
+                   "敌人每层【凝视】(最多 5 层)使其攻击力-2%",
+                   "拥有【凝视】的敌人移动时，深渊观测者对其伤害 3%攻击力/层",
+                   "拥有【凝视】的敌人死亡时，深渊观测者回复 8% 最大生命值",
+                   "主动-深渊之眼（140mp）", "闭目蓄力 0.8 秒后",
+                   "对200距离内【凝视】层数最高的敌人",
+                   "造成(80+15×层数)真伤并眩晕 1 秒",
+                   "若该目标死亡则技能额外返还 30% 充能"):
+        assert phrase in description, "深渊观测者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每3秒给予180范围内敌人1层",
+                   "每层使其攻击力-2%",
+                   "带凝视敌人移动时，深渊观测者对其额外造成3%攻击力/层伤害",
+                   "带凝视的敌人死亡时，深渊观测者回复8%最大生命",
+                   "消耗140MP", "闭目蓄力0.8秒后",
+                   "200范围内凝视层数最高的敌人",
+                   "（80+15×层数）真实伤害并眩晕1秒",
+                   "击杀目标额外返还30%充能"):
+        assert phrase in rows_text, "深渊观测者技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, positions=((500, 300),), target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        watcher = Character(job, id_base, (300, 300), owner_id=1)
+        watcher.spawn_fx_timer = 0.0
+        watcher.physical_resistance = 1.0
+        watcher.spell_resistance = 1.0
+        targets = []
+        for index, pos in enumerate(positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [watcher] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, watcher, targets
+
+    def advance_projectiles(state, seconds=1.6, dt=0.02):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                if projectile.alive:
+                    projectile.update(dt, state)
+            state["projectiles"] = [
+                p for p in state["projectiles"] if p.alive
+            ]
+
+    # 每3秒给予180内所有敌人1层凝视；180外不获得；上限5层
+    state0, watcher0, targets0 = duel(
+        106001,
+        positions=((400, 300), (480, 300), (490, 300)),
+    )
+    near0, edge0, far0 = targets0
+    watcher0.process_effects(3.0, state0)
+    assert near0.design_gaze == 1, "180内敌人没有获得凝视"
+    assert edge0.design_gaze == 1, "距离180的敌人没有获得凝视"
+    assert far0.design_gaze == 0, "180外敌人被施加凝视"
+    assert abs(edge0.design_gaze_timer - 8.0) < 1e-6
+    watcher0.process_effects(3.0, state0)
+    assert near0.design_gaze == 2
+    near0.apply_gaze(99)
+    assert near0.design_gaze == 5, "凝视上限不是5层"
+
+    # 普攻不再施加凝视
+    state1, watcher1, targets1 = duel(106011, positions=((400, 300),))
+    target1 = targets1[0]
+    watcher1.fire_basic_attack(target1, state1)
+    advance_projectiles(state1)
+    assert target1.design_gaze == 0, "普攻仍错误施加凝视"
+    assert abs((5000.0 - target1.hp) - 12.0) < 1e-6
+
+    # 每层凝视使目标攻击力-2%，5层-10%
+    state2, watcher2, targets2 = duel(106021)
+    target2 = targets2[0]
+    base_attack2 = target2.get_current_basic_damage()
+    target2.design_gaze = 5
+    target2.design_gaze_timer = 8.0
+    reduced_attack2 = target2.get_current_basic_damage()
+    assert abs(reduced_attack2 - base_attack2 * 0.90) < 1e-6, \
+        "5层凝视没有使目标攻击力-10%"
+    target2.design_gaze = 2
+    assert abs(
+        target2.get_current_basic_damage() - base_attack2 * 0.96
+    ) < 1e-6, "2层凝视没有使目标攻击力-4%"
+
+    # 目标移动时，深渊观测者对其额外造成3%攻击力/层伤害
+    state3, watcher3, targets3 = duel(106031, positions=((500, 300),))
+    target3 = targets3[0]
+    target3.design_gaze = 2
+    target3.design_gaze_timer = 8.0
+    target3.take_damage(
+        100.0, source=watcher3, damage_type="design_spell_probe",
+        game_state=state3,
+    )
+    assert abs((5000.0 - target3.hp) - 100.0) < 1e-6, \
+        "静止目标被错误计算移动增伤"
+    target3.hp = 5000.0
+    target3.pos = pg.Vector2(530, 300)
+    target3.take_damage(
+        100.0, source=watcher3, damage_type="design_spell_probe",
+        game_state=state3,
+    )
+    expected_move_bonus = 12.0 * 0.03 * 2
+    assert abs((5000.0 - target3.hp) - (100.0 + expected_move_bonus)) < 1e-6, \
+        "目标移动时没有额外造成3%攻击力/层伤害"
+    target3.hp = 5000.0
+    target3.take_damage(
+        100.0, source=watcher3, damage_type="design_spell_probe",
+        game_state=state3,
+    )
+    assert abs((5000.0 - target3.hp) - 100.0) < 1e-6, \
+        "移动增伤持续错误生效"
+
+    # 注视追踪：带凝视敌人被友方击杀，深渊观测者仍回复8%最大生命
+    state4, watcher4, targets4 = duel(106041, positions=((450, 300),))
+    target4 = targets4[0]
+    ally4 = Character("Knight", 106043, (360, 300), owner_id=1)
+    ally4.spawn_fx_timer = 0.0
+    state4["characters"].append(ally4)
+    watcher4.hp = 500.0
+    target4.design_gaze = 2
+    target4.design_gaze_timer = 8.0
+    target4.take_damage(
+        99999.0, source=ally4, damage_type="design_physical_probe",
+        game_state=state4,
+    )
+    assert not target4.alive
+    assert abs(watcher4.hp - (500.0 + 860.0 * 0.08)) < 1e-6, \
+        "带凝视敌人死亡时深渊观测者没有回复8%最大生命"
+
+    # 深渊之眼：不足140MP不施放；200内选凝视最高；蓄力0.8秒后真伤+眩晕
+    state5, watcher5, targets5 = duel(
+        106051,
+        positions=((450, 300), (500, 300), (600, 300)),
+    )
+    low5, near5, far5 = targets5
+    low5.design_gaze = 1
+    near5.design_gaze = 2
+    far5.design_gaze = 5
+    watcher5.mp = 100.0
+    watcher5.cast_skill(state5)
+    assert not [
+        effect for effect in state5["design_effects"]
+        if effect.effect_type == "abyss_charge"
+    ], "不足140MP仍释放深渊之眼"
+    state6, watcher6, targets6 = duel(
+        106061,
+        positions=((450, 300), (500, 300), (600, 300)),
+    )
+    low6, near6, far6 = targets6
+    low6.design_gaze = 1
+    near6.design_gaze = 2
+    far6.design_gaze = 5
+    watcher6.mp = watcher6.max_mp
+    watcher6.cast_skill(state6)
+    assert abs(watcher6.mp) < 1e-6, "深渊之眼没有消耗140MP"
+    charges = [
+        effect for effect in state6["design_effects"]
+        if effect.effect_type == "abyss_charge"
+    ]
+    assert len(charges) == 1, "深渊之眼没有进入0.8秒蓄力"
+    charge = charges[0]
+    assert abs(charge.lifetime - 0.8) < 1e-6
+    assert charge.data.get("target_id") == id(near6), \
+        "深渊之眼没有选择200内凝视层数最高敌人（排除200外5层）"
+    assert near6.hp == 5000.0, "蓄力未结束就造成伤害"
+    charge.update(0.81, state6)
+    assert abs((5000.0 - near6.hp) - (80.0 + 15.0 * 2)) < 1e-6, \
+        "深渊之眼伤害不是80+15×2=110真伤"
+    assert abs(near6.stun_timer - 1.0) < 1e-6, "深渊之眼没有眩晕1秒"
+    assert low6.hp == 5000.0 and far6.hp == 5000.0
+
+    # 深渊之眼击杀：额外返还30%充能（140×30%=42）并触发注视追踪回血
+    state7, watcher7, targets7 = duel(106071, positions=((500, 300),), target_hp=100.0)
+    prey7 = targets7[0]
+    prey7.design_gaze = 2
+    prey7.design_gaze_timer = 8.0
+    watcher7.hp = 500.0
+    watcher7.mp = watcher7.max_mp
+    watcher7.cast_skill(state7)
+    charge7 = next(
+        effect for effect in state7["design_effects"]
+        if effect.effect_type == "abyss_charge"
+    )
+    charge7.update(0.81, state7)
+    assert not prey7.alive
+    assert abs(watcher7.mp - 42.0) < 1e-6, \
+        "深渊之眼击杀没有返还30%充能（140×30%=42）"
+    assert abs(watcher7.hp - (500.0 + 860.0 * 0.08)) < 1e-6, \
+        "深渊之眼击杀凝视目标没有触发8%回血"
+    print("[abysswatcher] 深渊观测者重做 OK（180范围凝视 / 每层攻-2% / 移动+3%攻×层 / 击杀回8% / 140MP 200范围110真伤击杀返还42）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -8248,5 +8476,6 @@ if __name__ == "__main__":
     check_susanoo_rework()
     check_ghost_priest_rework()
     check_flame_dancer_rework()
+    check_abyssal_watcher_rework()
     check_boss_portraits()
     print("ALL PASS")
