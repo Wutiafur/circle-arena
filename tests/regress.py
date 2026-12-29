@@ -8549,6 +8549,218 @@ def check_riftbreaker_rework():
     print("[riftbreaker] 裂空者重做 OK（宽22裂隙10秒+10%减速+24引爆 / 相位6秒60距离+1秒25%加速 / 裂空斩56+击退40+1.5秒26/秒）")
 
 
+def check_soul_casket_rework():
+    """魂缚剑匣：1200HP/18攻、剑灵90/10承伤、8秒重生与九连斩暴击/重定向。"""
+    from game.character import Character
+    from unittest.mock import patch as mock_patch
+    import pygame as pg
+
+    job = "DesignRole109_soulbound_casket"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "魂缚剑匣"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1200.0) < 1e-6, "魂缚剑匣生命不是1200"
+    assert abs(data["attack_damage"] - 18.0) < 1e-6, "魂缚剑匣攻击不是18"
+    assert abs(data["attack_interval"] - 1.4) < 1e-6
+    assert abs(data["move_speed"] - 20.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(game.SOUL_BLADE_TRANSFER_RATIO - 0.10) < 1e-6
+    assert abs(game.SOUL_BLADE_MAX_HP_RATIO - 0.50) < 1e-6
+    assert abs(game.SOUL_BLADE_RESPAWN_DELAY - 8.0) < 1e-6
+    assert abs(game.SOUL_BLADE_DAMAGE - 18.0) < 1e-6
+    assert abs(game.SOUL_BLADE_ATTACK_INTERVAL - 1.4) < 1e-6
+    assert abs(game.SOUL_NINE_SLASH_ATTACK_RATIO - 2.5) < 1e-6
+    assert abs(game.SOUL_NINE_SLASH_DAMAGE - 45.0) < 1e-6
+    assert abs(game.SOUL_NINE_SLASH_LOST_HP_RATIO - 0.05) < 1e-6
+    assert abs(game.SOUL_NINE_SLASH_CRIT_CHANCE - 0.50) < 1e-6
+    assert abs(game.SOUL_NINE_SLASH_CRIT_MULT - 1.5) < 1e-6
+    assert abs(game.SOUL_NINE_SLASH_CRIT_EXTRA - 1) < 1e-6
+    assert abs(game.SOUL_NINE_SLASH_MAX_TOTAL - 12) < 1e-6
+    assert abs(game.SOUL_NINE_SLASH_DELAY - 0.12) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("本体无法移动且不攻击，身旁存在一个可自由索敌、主动近战劈砍的[剑灵]",
+                   "打在剑灵身上的伤害 90% 被剑灵吸收，仅 10% 以真实伤害传导至本体",
+                   "剑灵死亡后 8 秒重生", "重生期间本体直接承受全部伤害",
+                   "本体死亡时剑灵同步消亡",
+                   "每段造成 2.5*攻击力+0.05×目标已损失生命值 的物理伤害",
+                   "段间间隔 0.12 秒", "每段有 50% 几率暴击造成 150% 伤害",
+                   "暴击时追加一段刀光（连斩总段数上限 12）",
+                   "若当前目标被击败，立即将剩余段数转向最近的另一名敌人继续斩击"):
+        assert phrase in description, "魂缚剑匣技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("本体不移动不攻击", "由剑灵索敌近战",
+                   "打在剑灵身上的伤害90%由剑灵吸收、10%以真实伤害传导本体",
+                   "剑灵死亡后8秒重生", "重生期间本体承受全部伤害",
+                   "本体死亡时剑灵同步消亡", "攻击18（与本体攻击一致）",
+                   "攻速1.4s/次", "生命为本体50%",
+                   "对最近敌人9段刀光",
+                   "每段（2.5×攻击力=45+0.05×目标已损失生命）物理伤害",
+                   "段间0.12秒", "每段50%暴击造成150%伤害并追加1段",
+                   "总段数上限12", "当前目标被击败时剩余段数转向最近另一名敌人"):
+        assert phrase in rows_text, "魂缚剑匣技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, positions=((360, 300),), target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index, pos in enumerate(positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = target_hp
+            target.hp = target_hp
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 本体不移动、不攻击；剑灵18攻、1.4s攻速、600生命（本体50%）
+    state0, caster0, targets0 = duel(109001)
+    target0 = targets0[0]
+    assert caster0.design_immobile, "魂缚剑匣本体未设为无法移动"
+    caster0.fire_basic_attack(target0, state0)
+    assert target0.hp == 5000.0, "本体仍然进行了普攻"
+    assert not state0["projectiles"], "本体普攻生成了弹道"
+    blade0 = caster0.spawn_soul_blade(state0)
+    assert blade0 is not None and blade0.alive
+    assert abs(blade0.max_hp - 600.0) < 1e-6, "剑灵生命不是本体50%=600"
+    assert abs(blade0.damage - 18.0) < 1e-6, "剑灵攻击不是18"
+    assert abs(blade0.attack_interval - 1.4) < 1e-6, "剑灵攻速不是1.4"
+    blade0.attack_cooldown = 0.0
+    blade0.update(0.1, state0)
+    assert abs((5000.0 - target0.hp) - 18.0) < 1e-6, \
+        "剑灵近战劈砍没有造成18伤害"
+
+    # 打在剑灵身上：90%剑灵吸收、10%真实传导；无额外物理/真实修正
+    state1, caster1, targets1 = duel(109011, positions=((420, 300),))
+    attacker1 = targets1[0]
+    blade1 = caster1.spawn_soul_blade(state1)
+    assert abs(blade1.hp - 600.0) < 1e-6
+    blade1.take_damage(
+        100.0, source=attacker1, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert abs(blade1.hp - 510.0) < 1e-6, "剑灵没有吸收100物理的90%=90"
+    assert abs(caster1.hp - 1190.0) < 1e-6, "本体没有受到100物理的10%=10真实伤害"
+    blade1.take_damage(
+        100.0, source=attacker1, damage_type="true_design_probe",
+        game_state=state1,
+    )
+    assert abs(blade1.hp - 420.0) < 1e-6, "真实伤害未按90%吸收（不应翻倍）"
+    assert abs(caster1.hp - 1180.0) < 1e-6
+    # 击杀剑灵 → 本体只承10%真实；剑灵进入8秒重生；重生期间本体直接承受全部伤害
+    blade1.take_damage(
+        10000.0, source=attacker1, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert not blade1.alive
+    assert abs(caster1.hp - 180.0) < 1e-6, \
+        "剑灵死亡当次传导不是10000×10%=1000真实伤害"
+    assert abs(caster1.design_soul_blade_timer - 8.0) < 1e-6
+    caster1.take_damage(
+        50.0, source=attacker1, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert abs(caster1.hp - 130.0) < 1e-6, "剑灵重生期间本体未直接承受全部伤害"
+    caster1.update(7.9, state1)
+    assert caster1.design_soul_blade is None
+    caster1.update(0.2, state1)
+    assert caster1.design_soul_blade is not None
+    assert caster1.design_soul_blade.alive
+    assert abs(caster1.design_soul_blade.max_hp - 600.0) < 1e-6
+    # 本体死亡 → 剑灵同步消亡
+    blade1b = caster1.design_soul_blade
+    caster1.take_damage(
+        99999.0, source=attacker1, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert not caster1.alive
+    assert not blade1b.alive and caster1.design_soul_blade is None, \
+        "本体死亡时剑灵没有同步消亡"
+
+    # 九连斩：每段45+5%已损生命，非暴击9段，段间隔0.12
+    def run_slash(id_base, target_positions, target_hp, random_value, max_steps=20):
+        state, caster, targets = duel(id_base, positions=target_positions, target_hp=target_hp)
+        caster.spawn_soul_blade(state)
+        caster.mp = caster.max_mp
+        with mock_patch("game.engine.random.random", return_value=random_value):
+            caster.cast_skill(state)
+            effects = [
+                effect for effect in state["design_effects"]
+                if effect.effect_type == "soul_slash"
+            ]
+            assert len(effects) == 1, "没有生成灭魂九连斩效果"
+            effect = effects[0]
+            steps = 0
+            while effect.alive and steps < max_steps:
+                effect.update(0.12, state)
+                steps += 1
+            return state, caster, targets, effect, steps
+
+    state3, caster3, targets3, effect3, steps3 = run_slash(
+        109031, ((360, 300),), 5000.0, 0.9,
+    )
+    target3 = targets3[0]
+    hp3 = 5000.0
+    for _ in range(9):
+        hp3 -= 45.0 + 0.05 * (5000.0 - hp3)
+    assert steps3 == 9, "非暴击九连斩不是9段结束"
+    assert abs(target3.hp - hp3) < 1e-4, "九连斩逐段45+5%已损伤害不正确"
+    assert effect3.data["total_done"] == 9
+
+    # 全部暴击：150%伤害，每段追加1段，总段数封顶12
+    state4, caster4, targets4, effect4, steps4 = run_slash(
+        109041, ((360, 300),), 5000.0, 0.0, max_steps=20,
+    )
+    target4 = targets4[0]
+    hp4 = 5000.0
+    for _ in range(12):
+        hp4 -= (45.0 + 0.05 * (5000.0 - hp4)) * 1.5
+    assert steps4 == 12, "全暴击没有在12段封顶"
+    assert effect4.data["total_done"] == 12
+    assert abs(target4.hp - hp4) < 1e-4, "暴击150%伤害或追加段数不正确"
+
+    # 当前目标被击败：剩余段数转向最近另一名敌人
+    state7, caster7, targets7 = duel(
+        109071, positions=((360, 300), (400, 300)), target_hp=5000.0,
+    )
+    first7, second7 = targets7
+    first7.hp = 50.0
+    caster7.spawn_soul_blade(state7)
+    caster7.mp = caster7.max_mp
+    with mock_patch("game.engine.random.random", return_value=0.9):
+        caster7.cast_skill(state7)
+        effect7 = next(
+            effect for effect in state7["design_effects"]
+            if effect.effect_type == "soul_slash"
+        )
+        assert effect7.data["target_id"] == id(first7)
+        steps7 = 0
+        while effect7.alive and steps7 < 20:
+            effect7.update(0.12, state7)
+            steps7 += 1
+    assert not first7.alive, "九连斩没有击败血量不足的第一目标"
+    assert second7.hp < 5000.0, "第一目标被击败后剩余段数没有转向另一敌人"
+    assert effect7.data["target_id"] == id(second7), \
+        "九连斩没有立即转向最近的另一名敌人"
+    second_hp7 = 5000.0
+    for _ in range(8):
+        second_hp7 -= 45.0 + 0.05 * (5000.0 - second_hp7)
+    assert steps7 == 9, "重定向后总段数不是9段"
+    assert abs(second7.hp - second_hp7) < 1e-4, \
+        "重定向后的剩余8段伤害不正确"
+    print("[soulcasket] 魂缚剑匣重做 OK（1200HP/18攻 / 剑灵18攻1.4s600血 / 90%吸收+10%真传 / 8秒重生 / 九连45+5%已损·50%暴击150%·12段封顶·击杀转火）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -8653,5 +8865,6 @@ if __name__ == "__main__":
     check_flame_dancer_rework()
     check_abyssal_watcher_rework()
     check_riftbreaker_rework()
+    check_soul_casket_rework()
     check_boss_portraits()
     print("ALL PASS")

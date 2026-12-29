@@ -956,6 +956,8 @@ class Character:
         self.design_immobile = False
         self.design_soul_blade = None
         self.design_soul_blade_timer = SOUL_BLADE_RESPAWN_DELAY
+        if self.is_soul_casket():
+            self.design_immobile = True
         self.design_wolf_cd_timer = 0.0
         self.design_shell_hit_counter = 0
         self.design_shell_guard_cooldown = 0.0
@@ -10133,6 +10135,8 @@ class Character:
             self.mech_burst_target = None
 
     def fire_basic_attack(self, target, game_state):
+        if self.is_soul_casket():
+            return
         if getattr(self, "design_powder_dying", False):
             return
         if self.is_twin_mirror() and getattr(self, "twin_mirror_chant_timer", 0.0) > 0:
@@ -10321,6 +10325,8 @@ class Character:
         return healed
 
     def fire_melee_attack(self, target, game_state):
+        if self.is_soul_casket():
+            return
         if self.design_fear_timer > 0:
             return
         # 双生剑鬼：多段连击（剑士相 2 段 ×75%，剑鬼相 3 段 ×70%，20% 追加目标）
@@ -10458,6 +10464,8 @@ class Character:
         self.on_attack_committed()
 
     def fire_ranged_basic_attack(self, target, game_state):
+        if self.is_soul_casket():
+            return
         if self.design_fear_timer > 0:
             return
         targets = self.get_ranged_attack_targets(target, game_state)

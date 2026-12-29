@@ -2386,7 +2386,15 @@ class DesignEffect:
                 if target is not None and target.alive and self.owner is not None:
                     crit = random.random() < SOUL_NINE_SLASH_CRIT_CHANCE
                     missing_hp = max(0.0, getattr(target, "max_hp", 0.0) - max(0.0, getattr(target, "hp", 0.0)))
-                    damage = (SOUL_NINE_SLASH_DAMAGE + SOUL_NINE_SLASH_LOST_HP_RATIO * missing_hp) * (SOUL_NINE_SLASH_CRIT_MULT if crit else 1.0)
+                    attack_power = (
+                        self.owner.base_attack_damage
+                        if self.owner is not None
+                        else SOUL_NINE_SLASH_DAMAGE
+                    )
+                    damage = (
+                        attack_power * SOUL_NINE_SLASH_ATTACK_RATIO
+                        + SOUL_NINE_SLASH_LOST_HP_RATIO * missing_hp
+                    ) * (SOUL_NINE_SLASH_CRIT_MULT if crit else 1.0)
                     dealt = target.take_damage(damage, source=self.owner, damage_type="design_physical_soul_slash", game_state=game_state)
                     slash_color = SOUL_SLASH_CRIT_COLOR if crit else SOUL_SLASH_COLOR
                     attack_origin = pygame.Vector2(self.pos)
@@ -2405,7 +2413,7 @@ class DesignEffect:
                     )
                     game_state["beam_events"].append(BeamEvent(attack_origin, target.pos, slash_color))
                     spawn_attack_impact(game_state, target.pos, slash_color, radius=12 if not crit else 20, thickness=3, burst_count=10 if not crit else 16)
-                    if dealt <= 0 or not target.alive:
+                    if not target.alive:
                         target = select_nearest_enemy(self.owner, game_state["characters"]) if self.owner is not None else None
                         if target is not None:
                             self.data["target_id"] = id(target)
@@ -4368,11 +4376,6 @@ class DesignSummon(_TargetableProps):
             return 0.0
         if self.summon_type == "soul_blade":
             blade_amount = amount
-            damage_kind = get_damage_kind(damage_type, source if isinstance(source, Character) else None)
-            if damage_kind is None:
-                blade_amount *= 1.0 + SOUL_BLADE_TRUE_DAMAGE_INCREASE
-            elif damage_kind == DAMAGE_KIND_PHYSICAL:
-                blade_amount *= 1.0 - SOUL_BLADE_PHYSICAL_REDUCTION
             absorbed = blade_amount * 0.9
             transferred = blade_amount * SOUL_BLADE_TRANSFER_RATIO
             if transferred > 0 and self.owner is not None and getattr(self.owner, "alive", False):

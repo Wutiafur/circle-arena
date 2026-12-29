@@ -1108,13 +1108,14 @@ SOUL_BLADE_TRANSFER_RATIO = 0.10
 SOUL_BLADE_MAX_HP_RATIO = 0.50
 SOUL_BLADE_RESPAWN_DELAY = 8.0
 SOUL_BLADE_ORBIT = 34.0
-SOUL_BLADE_DAMAGE = 8.0
+SOUL_BLADE_DAMAGE = 18.0
 SOUL_BLADE_SPEED = 150.0
 SOUL_BLADE_ATTACK_RANGE = 42.0
-SOUL_BLADE_ATTACK_INTERVAL = 1.1
-SOUL_NINE_SLASH_DAMAGE = 34.0
+SOUL_BLADE_ATTACK_INTERVAL = 1.4
+SOUL_NINE_SLASH_DAMAGE = 45.0
+SOUL_NINE_SLASH_ATTACK_RATIO = 2.5
 SOUL_NINE_SLASH_LOST_HP_RATIO = 0.05
-SOUL_NINE_SLASH_CRIT_CHANCE = 0.60
+SOUL_NINE_SLASH_CRIT_CHANCE = 0.50
 SOUL_NINE_SLASH_CRIT_MULT = 1.5
 SOUL_NINE_SLASH_CRIT_EXTRA = 1
 SOUL_NINE_SLASH_MAX_TOTAL = 12
@@ -4548,6 +4549,11 @@ TOKEN_DAMAGE_ROWS = {
         ("季风骤雨", "全屏大雨持续 {DESIGN_RAIN_DURATION:g} 秒；每 {DESIGN_RAIN_INTERVAL:g} 秒造成 {DESIGN_RAIN_ATTACK_RATIO:.0%} 攻击力法术伤害"),
         ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
         ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
+    ],
+    "soul_nine_slash": [
+        ("魂锁双灵", "本体不移动不攻击，由剑灵索敌近战；打在剑灵身上的伤害90%由剑灵吸收、10%以真实伤害传导本体；剑灵死亡后8秒重生，重生期间本体承受全部伤害；本体死亡时剑灵同步消亡"),
+        ("剑灵", "可自由索敌并主动近战劈砍；攻击18（与本体攻击一致）、攻速1.4s/次、生命为本体50%"),
+        ("灭魂九连斩", "对最近敌人9段刀光，每段（2.5×攻击力=45+0.05×目标已损失生命）物理伤害，段间0.12秒；每段50%暴击造成150%伤害并追加1段，总段数上限12；当前目标被击败时剩余段数转向最近另一名敌人"),
     ],
     "soul_feast": [
         ("灵魂吞噬", "吸取半径 {SOUL_EATER_FEAST_RADIUS:g} 内全部敌人（{SOUL_EATER_FEAST_BASE_DRAIN:g} + {SOUL_EATER_FEAST_MAXHP_RATIO:.0%} 自身最大生命值）真实伤害"),
