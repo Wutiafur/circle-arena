@@ -1263,7 +1263,7 @@ SPRING_SURGE_GUARD_REDUCTION = 0.30
 SPRING_ACOLYTE_JOB_NAME = "DesignRole200_spring_acolyte"
 # 119 血裔狂徒
 BLOODSUCKER_JOB_NAME = "DesignRole119_bloodsucker"
-BLOODSUCKER_LIFESTEAL_RATIO = 0.12
+BLOODSUCKER_LIFESTEAL_RATIO = 0.20
 BLOODSUCKER_CURSE_MAX = 5
 BLOODSUCKER_CURSE_LIFESTEAL_PER = 0.02
 BLOODSUCKER_CURSE_DURATION = 3.0
@@ -4562,6 +4562,11 @@ TOKEN_DAMAGE_ROWS = {
         ("季风骤雨", "全屏大雨持续 {DESIGN_RAIN_DURATION:g} 秒；每 {DESIGN_RAIN_INTERVAL:g} 秒造成 {DESIGN_RAIN_ATTACK_RATIO:.0%} 攻击力法术伤害"),
         ("减速", "雨中敌人减速 {DESIGN_RAIN_SLOW:.0%}"),
         ("滋润", "每 {RAINCALLER_CLEANSE_INTERVAL:g} 秒清除自身与最近友军的负面状态"),
+    ],
+    "blood_feast": [
+        ("血怒", "造成伤害后回复20%伤害值的生命"),
+        ("血咒", "血之盛宴期间普攻命中叠1层血咒（上限5层、持续3秒），每层使自身对该目标吸血+2%"),
+        ("血之盛宴", "进入嗜血状态5秒：吸血翻倍；每次普攻附带目标已损失生命值3%的真实伤害"),
     ],
     "tide_link": [
         ("潮汐守护", "涓流链接持续期间，全体链接成员每2秒回复2.5%最大生命"),

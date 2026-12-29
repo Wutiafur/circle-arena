@@ -10020,6 +10020,130 @@ def check_tide_sprite_rework():
     print("[tidesprite] 潮汐妖灵重做 OK（100MP 8秒涓流 / 每2秒2.5%回复 / 全伤-20%后按人数均摊 / 死亡断裂）")
 
 
+def check_bloodsucker_rework():
+    """血裔狂徒：20%血怒、盛宴双倍吸血、血咒每层+2%与3%已损真伤。"""
+    from game.character import Character
+
+    job = "DesignRole119_bloodsucker"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "血裔狂徒"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1150.0) < 1e-6
+    assert abs(data["attack_damage"] - 22.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 120.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 120.0) < 1e-6
+    assert abs(game.BLOODSUCKER_LIFESTEAL_RATIO - 0.20) < 1e-6
+    assert abs(game.BLOODSUCKER_CURSE_MAX - 5) < 1e-6
+    assert abs(game.BLOODSUCKER_CURSE_LIFESTEAL_PER - 0.02) < 1e-6
+    assert abs(game.BLOODSUCKER_CURSE_DURATION - 3.0) < 1e-6
+    assert abs(game.BLOODSUCKER_FEAST_DURATION - 5.0) < 1e-6
+    assert abs(game.BLOODSUCKER_FEAST_LIFESTEAL_MULT - 2.0) < 1e-6
+    assert abs(game.BLOODSUCKER_FEAST_TRUE_RATIO - 0.03) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("被动-血怒：造成伤害后回复 20% 伤害值的生命",
+                   "血之盛宴期间普攻命中目标叠加 1 层血咒（上限 5 层，持续 3 秒）",
+                   "每层使自身对目标的吸血 +2%",
+                   "进入嗜血状态 5 秒：吸血翻倍",
+                   "每次普攻附带目标已损失生命值 3% 的真实伤害"):
+        assert phrase in description, "血裔狂徒技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("造成伤害后回复20%伤害值的生命",
+                   "血之盛宴期间普攻命中叠1层血咒（上限5层、持续3秒）",
+                   "每层使自身对该目标吸血+2%",
+                   "进入嗜血状态5秒：吸血翻倍",
+                   "每次普攻附带目标已损失生命值3%的真实伤害"):
+        assert phrase in rows_text, "血裔狂徒技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_hp=5000.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 1150.0
+        caster.hp = 500.0
+        target = Character("DesignRole79_outlaw", id_base + 1, (340, 300), owner_id=2)
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = 1.0
+        target.max_hp = 5000.0
+        target.hp = target_hp
+        state["characters"] = [caster, target]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, target
+
+    # 血怒：造成100伤害回复20% = 20
+    state0, caster0, target0 = duel(119001)
+    target0.take_damage(
+        100.0, source=caster0, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert abs(caster0.hp - 520.0) < 1e-6, "血怒没有回复伤害值的20%"
+    # 盛宴：吸血翻倍 → 100伤害回复40
+    caster0.hp = 500.0
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    assert abs(caster0.design_blood_feast_timer - 5.0) < 1e-6, \
+        "血之盛宴持续时间不是5秒"
+    target0.hp = 5000.0
+    target0.take_damage(
+        100.0, source=caster0, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert abs(caster0.hp - 540.0) < 1e-6, "盛宴期间吸血没有翻倍为40%"
+
+    # 普攻盛宴：叠1层血咒 + 已损生命3%真实伤害
+    state1, caster1, target1 = duel(119011, target_hp=1000.0)
+    caster1.mp = caster1.max_mp
+    caster1.cast_skill(state1)
+    caster1.fire_basic_attack(target1, state1)
+    assert target1.design_blood_curse == 1 and abs(target1.design_blood_curse_timer - 3.0) < 1e-6, \
+        "盛宴普攻没有叠血咒/刷新3秒"
+    lost_after_hit = 5000.0 - (1000.0 - 22.0)
+    true_damage = lost_after_hit * 0.03
+    assert abs((1000.0 - target1.hp) - (22.0 + true_damage)) < 1e-4, \
+        "盛宴普攻没有附带3%已损失生命真实伤害"
+    # 血咒上限5层、命中刷新
+    target1.design_blood_curse = 4
+    target1.design_blood_curse_timer = 3.0
+    caster1.fire_basic_attack(target1, state1)
+    assert target1.design_blood_curse == 5, "血咒没有叠到5层"
+    caster1.fire_basic_attack(target1, state1)
+    assert target1.design_blood_curse == 5 and abs(target1.design_blood_curse_timer - 3.0) < 1e-6
+    target1.process_effects(3.1, state1)
+    assert target1.design_blood_curse == 0, "血咒超过3秒没有消失"
+
+    # 血咒每层吸血+2%：5层非盛宴30%、盛宴60%
+    target1.design_blood_curse = 5
+    target1.design_blood_curse_timer = 3.0
+    caster1.design_blood_feast_timer = 0.0
+    caster1.hp = 500.0
+    target1.hp = 5000.0
+    target1.take_damage(
+        100.0, source=caster1, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert abs(caster1.hp - 530.0) < 1e-6, \
+        "5层血咒非盛宴吸血应为20%+10%=30%"
+    caster1.hp = 500.0
+    caster1.design_blood_feast_timer = 5.0
+    target1.hp = 5000.0
+    target1.take_damage(
+        100.0, source=caster1, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert abs(caster1.hp - 560.0) < 1e-6, \
+        "5层血咒盛宴吸血应为(20%+10%)×2=60%"
+    print("[bloodsucker] 血裔狂徒重做 OK（20%血怒 / 盛宴5秒双倍吸血+3%已损真伤 / 血咒5层×2%持续3秒）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -10133,5 +10257,6 @@ if __name__ == "__main__":
     check_sparrowhost_rework()
     check_raikiri_blademaster_rework()
     check_tide_sprite_rework()
+    check_bloodsucker_rework()
     check_boss_portraits()
     print("ALL PASS")
