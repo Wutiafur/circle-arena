@@ -877,6 +877,8 @@ class Character:
         self.design_volley_barrage_cooldown = 0.0
         self.design_volley_barrage_shots = 0
         self.design_construct_timer = DESIGN_CONSTRUCT_INTERVAL
+        self.design_powder_dying = False
+        self.design_powder_death_timer = 0.0
         self._architect_game_state = None
         self._architect_constructs = []
         self.design_recently_hit = 0.0
@@ -1178,6 +1180,9 @@ class Character:
     def gain_save(self, amount):
         """钉锤工【保存】：叠加保存层数；超过上限（25）的溢出部分 ×5 转化为【漆黑之神的加护】。"""
         if not self.alive or amount <= 0:
+            return 0.0
+        # 88 火药桶：死亡倒计时期间已处于自爆状态，免疫后续伤害
+        if self.job_name == POWDER_KEG_JOB_NAME and getattr(self, "design_powder_dying", False):
             return 0.0
             return
         before_cap = min(SAVE_CAP, self.hammer_save)
@@ -2307,6 +2312,98 @@ class Character:
             game_state["beam_events"].append(
                 BeamEvent(self.pos, other.pos, SOULBINDER_COLOR)
             )
+
+    def powder_keg_detonate(self, game_state):
+        """88 火药桶【自爆开关】：引爆自身并扣血、提升最大生命值。"""
+        if (
+            self.job_name != POWDER_KEG_JOB_NAME
+            or not self.alive
+            or getattr(self, "design_powder_dying", False)
+            or game_state is None
+        ):
+            return 0.0
+        pre_max_hp = float(self.max_hp)
+        blast_damage = (
+            POWDER_KEG_ACTIVE_BASE_DAMAGE
+            + pre_max_hp * POWDER_KEG_ACTIVE_MAX_HP_RATIO
+        )
+        apply_aoe_damage(
+            self.pos, POWDER_KEG_ACTIVE_RADIUS, blast_damage,
+            self.owner_id, game_state, source=self,
+            damage_type="design_physical_powder",
+        )
+        self.hp = max(0.0, self.hp * (1.0 - POWDER_KEG_ACTIVE_HP_COST_RATIO))
+        self.max_hp = pre_max_hp * (1.0 + POWDER_KEG_ACTIVE_MAX_HP_BONUS)
+        self.hp = min(self.hp, self.max_hp)
+        spawn_attack_impact(
+            game_state, self.pos, POWDER_KEG_COLOR,
+            radius=70, thickness=5, burst_count=26,
+        )
+        try:
+            game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.28)
+            game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 6.0)
+        except (KeyError, TypeError):
+            pass
+        return blast_damage
+
+    def powder_keg_death_explode(self, game_state):
+        """88 火药桶：死亡倒计时结束后的 150 范围爆炸。"""
+        if game_state is not None:
+            explosion_damage = (
+                POWDER_KEG_DEATH_BASE_DAMAGE
+                + float(self.max_hp) * POWDER_KEG_DEATH_MAX_HP_RATIO
+            )
+            apply_aoe_damage(
+                self.pos, POWDER_KEG_DEATH_RADIUS, explosion_damage,
+                self.owner_id, game_state, source=self,
+                damage_type="design_physical_powder_death",
+            )
+            spawn_attack_impact(
+                game_state, self.pos, POWDER_KEG_COLOR,
+                radius=92, thickness=6, burst_count=30,
+            )
+            try:
+                game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.36)
+                game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 7.0)
+            except (KeyError, TypeError):
+                pass
+        self.design_powder_dying = False
+        self.design_powder_death_timer = 0.0
+        self.hp = 0.0
+        self.alive = False
+
+    def enter_powder_keg_death_state(self, game_state=None):
+        """88 火药桶：受到致命伤后进入 10 秒可移动的延迟自爆状态。"""
+        if (
+            self.job_name != POWDER_KEG_JOB_NAME
+            or getattr(self, "design_powder_dying", False)
+        ):
+            return False
+        self.design_powder_dying = True
+        self.design_powder_death_timer = POWDER_KEG_DEATH_TIMER
+        self.hp = 0.0
+        self.alive = True
+        self.vel = pygame.Vector2(0.0, 0.0)
+        for attr in (
+            "stun_timer", "sleep_timer", "freeze_timer", "root_timer",
+            "control_timer", "charm_timer", "design_fear_timer",
+            "design_confuse_timer", "design_taunt_timer",
+        ):
+            if hasattr(self, attr):
+                setattr(self, attr, 0.0)
+        for attr in ("control_owner_id", "charm_owner_id", "design_taunt_owner_id", "design_taunt_target_id"):
+            if hasattr(self, attr):
+                setattr(self, attr, None)
+        if game_state is not None:
+            spawn_damage_text(
+                game_state, self, 0.0, text="自爆倒计时",
+                color=POWDER_KEG_COLOR,
+            )
+            spawn_attack_impact(
+                game_state, self.pos, POWDER_KEG_COLOR,
+                radius=24, thickness=3, burst_count=12,
+            )
+        return True
 
     def apply_equilibrium_mark(self, duration=EQUILIBRIUM_MARK_DURATION):
         self.equilibrium_mark_timer = max(self.equilibrium_mark_timer, duration)
@@ -8248,12 +8345,22 @@ class Character:
                     if game_state is not None:
                         spawn_damage_text(game_state, self, 0.0, text="玄甲守", color=XUANWU_SHELL_COLOR)
                     return 0.0
-        if self.job_name == "DesignRole88_powder_keg" and any(
-            token in str(damage_type) for token in ("fire", "burn", "dragon_breath", "hellcharge")
-        ):
-            if game_state is not None:
-                cast_design_skill(self, game_state, "powder_blast")
-            return 0.0
+        if self.job_name == POWDER_KEG_JOB_NAME:
+            damage_text = str(damage_type).lower()
+            is_fire_damage = (
+                "firearm" not in damage_text
+                and any(
+                    token in damage_text
+                    for token in (
+                        "fire", "flame", "burn", "dragon_breath", "hellcharge",
+                        "lava", "magma", "ember", "ignite", "scorch", "pyro",
+                    )
+                )
+            )
+            if is_fire_damage:
+                if game_state is not None:
+                    self.powder_keg_detonate(game_state)
+                return 0.0
         # 50 元素使【电形态】：每次受到攻击对攻击来源造成 40% 攻击力伤害。
         # 放在护盾吸收前：即使本次伤害被护盾完全吸收，被攻击这一事实仍会触发反击。
         if (
@@ -8704,6 +8811,15 @@ class Character:
             for unit in game_state.get("characters", []):
                 if getattr(unit, "alive", False) and getattr(unit, "is_needle_runner", None) is not None and unit.is_needle_runner():
                     unit.needle_record_damage(self, damage)
+        # 88 火药桶：致命伤不立即阵亡，转入 10 秒延迟自爆状态
+        if (
+            self.job_name == POWDER_KEG_JOB_NAME
+            and damage > 0
+            and not getattr(self, "design_powder_dying", False)
+            and self.hp - damage <= 0
+        ):
+            self.enter_powder_keg_death_state(game_state)
+            return 0.0
         if self.design_corrupted_blood > 0:
             hp_absorb = min(damage, self.hp)
             self.hp -= hp_absorb
@@ -9573,6 +9689,8 @@ class Character:
             self.mech_burst_target = None
 
     def fire_basic_attack(self, target, game_state):
+        if getattr(self, "design_powder_dying", False):
+            return
         if self.design_fear_timer > 0:
             return
         if self.disarm_timer > 0:
@@ -10056,6 +10174,8 @@ class Character:
                 self.clear_weapon()
 
     def cast_skill(self, game_state):
+        if getattr(self, "design_powder_dying", False):
+            return
         if not self.alive or self.clone_mode is not None:
             return
         if self.design_banished:
@@ -10763,6 +10883,22 @@ class Character:
                 self.warlock_charge_timer += WARLOCK_CHARGE_INTERVAL
 
     def process_effects(self, dt, game_state):
+        # 88 火药桶：死亡倒计时期间保持可移动，仅推进自爆计时
+        if self.job_name == POWDER_KEG_JOB_NAME and getattr(self, "design_powder_dying", False):
+            self.hp = 0.0
+            for attr in (
+                "stun_timer", "sleep_timer", "freeze_timer", "root_timer",
+                "control_timer", "charm_timer", "design_fear_timer",
+                "design_confuse_timer", "design_taunt_timer",
+            ):
+                if hasattr(self, attr):
+                    setattr(self, attr, 0.0)
+            self.design_powder_death_timer = max(
+                0.0, self.design_powder_death_timer - dt
+            )
+            if self.design_powder_death_timer <= 1e-9:
+                self.powder_keg_death_explode(game_state)
+            return
         self.apply_passive_mp(dt, game_state)
         self._design_cached_characters = game_state["characters"]
         self.design_recently_hit += dt

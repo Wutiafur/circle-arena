@@ -1726,6 +1726,18 @@ GLACIER_SHOCK_HITS = 3
 GLACIER_SHOCK_STATIONARY_SPEED = 20.0
 GLACIER_SHOCK_SPIKES_DURATION = 0.90
 GLACIER_SHOCK_SPIKES_COLOR = (188, 234, 255)
+POWDER_KEG_JOB_NAME = "DesignRole88_powder_keg"
+POWDER_KEG_ACTIVE_MP_COST = 100.0
+POWDER_KEG_ACTIVE_RADIUS = 180.0
+POWDER_KEG_ACTIVE_BASE_DAMAGE = 100.0
+POWDER_KEG_ACTIVE_MAX_HP_RATIO = 0.001
+POWDER_KEG_ACTIVE_HP_COST_RATIO = 0.20
+POWDER_KEG_ACTIVE_MAX_HP_BONUS = 0.20
+POWDER_KEG_DEATH_TIMER = 10.0
+POWDER_KEG_DEATH_RADIUS = 150.0
+POWDER_KEG_DEATH_BASE_DAMAGE = 100.0
+POWDER_KEG_DEATH_MAX_HP_RATIO = 0.05
+POWDER_KEG_COLOR = (232, 132, 68)
 DESIGN_IRONCLAD_HIT_CAP = 0.04
 DESIGN_ORACLE_LINK_DURATION = 8.0
 DESIGN_ORACLE_LINK_SHARE = 1.0
@@ -4624,8 +4636,11 @@ TOKEN_DAMAGE_ROWS = {
             HIVE_SWARM_RADIUS=HIVE_SWARM_RADIUS,
         )),
     ],
-    "powder_blast": [("爆炸伤害", "400（半径 120）"),
-                     ("自身代价", "扣除自身 30% 当前生命")],
+    "powder_blast": [
+        ("易燃易爆", "受到火焰伤害时免除该次伤害并立即自动触发自爆开关"),
+        ("死后爆炸", "死亡后可在 10 秒内移动，但无法普攻与施放技能；10 秒后对半径 150 内敌人造成（100 + 5% 最大生命值）物理伤害"),
+        ("自爆开关", "100 MP；对半径 180 内所有敌人造成（100 + 0.1% 自身最大生命值）物理伤害；扣除 20% 当前生命；随后最大生命值 +20%"),
+    ],
 }
 
 # 技能分支中直接写死的首段伤害（取自 engine.py 的 take_damage 字面量）
@@ -5697,6 +5712,7 @@ POKEDEX_CATEGORY_TANK = [
     "DesignRole100_xuanwu", "DesignRole102_azure_dragon", "DesignRole124_loyalguard",
     "DesignRole131_bastion", "DesignRole136_blood_colossus", "DesignRole137_iron_vow",
     "DesignRole146_oathwarden", "DesignRole152_rampart_breaker", "DesignRole160_leywarden",
+    "DesignRole88_powder_keg",
 ]
 POKEDEX_CATEGORY_SUPPORT = [
     "DesignRole200_spring_acolyte",

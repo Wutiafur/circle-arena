@@ -4953,6 +4953,8 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
 
 
 def fire_design_basic_attack(attacker, target, game_state):
+    if getattr(attacker, "design_powder_dying", False):
+        return
     role_num = attacker.design_meta.get("role_num")
     if getattr(attacker, "design_fear_timer", 0.0) > 0:
         return
@@ -6140,6 +6142,8 @@ def fire_design_basic_attack(attacker, target, game_state):
 
 
 def cast_design_skill(caster, game_state, token=None):
+    if getattr(caster, "design_powder_dying", False):
+        return False
     if getattr(caster, "design_banished", False):
         return False
     token = token or caster.design_meta.get("skill_token")
@@ -8150,8 +8154,9 @@ def cast_design_skill(caster, game_state, token=None):
                 radius=20, thickness=3, burst_count=12,
             )
     elif token == "powder_blast":
-        apply_aoe_damage(caster.pos, 120.0, 400.0, caster.owner_id, game_state, source=caster, damage_type="design_physical_powder")
-        caster.take_damage(max(1.0, caster.hp * 0.3), source=caster, damage_type="true_design_powder_cost", game_state=game_state)
+        if float(getattr(caster, "mp", 0.0)) + 1e-6 < POWDER_KEG_ACTIVE_MP_COST:
+            return False
+        caster.powder_keg_detonate(game_state)
     elif token == "infrasound":
         # 共振：新一轮技能清空上一轮的命中计数
         caster.design_acoustic_ring_hits.clear()

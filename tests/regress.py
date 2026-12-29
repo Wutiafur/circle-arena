@@ -5699,6 +5699,177 @@ def check_frost_giant_rework():
     print("[frostgiant] 霜甲巨神重做 OK（2000HP/坦克 / 80内降40%攻速 / 全图3×64.4法伤+三层冰刺）")
 
 
+def check_powder_keg_rework():
+    """火药桶：火焰免伤自爆、180自爆成长与10秒死亡自爆。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole88_powder_keg"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "火药桶"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远物"
+    assert abs(data["max_hp"] - 2500.0) < 1e-6, "火药桶生命不是 2500"
+    assert abs(data["attack_damage"] - 8.0) < 1e-6, "火药桶攻击不是 8"
+    assert abs(data["attack_interval"] - 1.0) < 1e-6, "火药桶攻速不是 1s/次"
+    assert abs(data["move_speed"] - 90.0) < 1e-6, "火药桶移速不是 90"
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert abs(game.POWDER_KEG_ACTIVE_RADIUS - 180.0) < 1e-6
+    assert abs(game.POWDER_KEG_DEATH_RADIUS - 150.0) < 1e-6
+    assert abs(game.POWDER_KEG_DEATH_TIMER - 10.0) < 1e-6
+    assert abs(game.POWDER_KEG_ACTIVE_MAX_HP_RATIO - 0.001) < 1e-6
+    assert abs(game.POWDER_KEG_DEATH_MAX_HP_RATIO - 0.05) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("受火焰伤害时免除伤害并立即自动触发主动技能",
+                   "在 10 秒内可以移动", "无法使用技能和普攻",
+                   "10 秒后爆炸", "150 范围敌人",
+                   "（100 + 5%最大生命值）物理伤害",
+                   "主动-自爆开关（100mp）", "180 范围所有敌人",
+                   "（100 + 0.1%最大生命值）物理伤害",
+                   "扣 20% 自身当前 HP", "提升自身最大生命值 20%"):
+        assert phrase in description, "火药桶技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("火焰伤害", "10 秒内", "无法普攻", "半径 150",
+                   "5% 最大生命值", "100 MP", "半径 180",
+                   "0.1% 自身最大生命值", "20% 当前生命", "最大生命值 +20%"):
+        assert phrase in rows_text, "火药桶技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, target_positions):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        targets = []
+        for index, pos in enumerate(target_positions):
+            target = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.max_hp = 1500.0
+            target.hp = 1500.0
+            targets.append(target)
+        state["characters"] = [caster] + targets
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 主动自爆开关：180 范围物理伤害；先按原最大生命计算，再扣20%当前HP，最后最大生命+20%
+    state0, caster0, targets0 = duel(98801, [(400, 300), (470, 300), (620, 300)])
+    close0, mid0, far0 = targets0
+    caster0.hp = 1000.0
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    active_hit0 = 100.0 + 2500.0 * 0.001
+    assert abs((1500.0 - close0.hp) - active_hit0) < 1e-6, \
+        "自爆开关对180内敌人伤害不是100+0.1%×2500=102.5"
+    assert abs((1500.0 - mid0.hp) - active_hit0) < 1e-6, \
+        "自爆开关180内敌人没有全部受伤"
+    assert abs(far0.hp - 1500.0) < 1e-6, "180范围外敌人被误伤"
+    assert abs(caster0.hp - 800.0) < 1e-6, "自爆开关没有扣除20%当前生命"
+    assert abs(caster0.max_hp - 3000.0) < 1e-6, "自爆开关没有提升20%最大生命"
+    assert abs(caster0.mp) < 1e-6, "自爆开关没有消耗100MP"
+    # 第二次自爆：使用提升后的3000最大生命计算伤害103，并继续扣血与+20%最大生命
+    caster0.mp = caster0.max_mp
+    caster0.cast_skill(state0)
+    active_hit1 = 100.0 + 3000.0 * 0.001
+    assert abs((1500.0 - active_hit0 - close0.hp) - active_hit1) < 1e-6, \
+        "第二次自爆伤害不是按当前最大生命3000计算"
+    assert abs(caster0.hp - 640.0) < 1e-6, "第二次自爆扣血不正确"
+    assert abs(caster0.max_hp - 3600.0) < 1e-6, "第二次自爆最大生命未继续+20%"
+
+    # 火焰伤害：免除并自动触发主动；无MP也能触发，且不消耗MP
+    state1, caster1, targets1 = duel(98811, [(400, 300)])
+    enemy1 = targets1[0]
+    caster1.mp = 0.0
+    caster1.hp = 2500.0
+    taken = caster1.take_damage(
+        500.0, source=enemy1, damage_type="design_spell_fire_probe",
+        game_state=state1,
+    )
+    assert taken == 0.0, "火焰伤害没有被免除"
+    assert abs(caster1.hp - 2000.0) < 1e-6, "火焰被动触发自爆后自身HP不是扣20%"
+    assert abs(caster1.max_hp - 3000.0) < 1e-6, "火焰被动触发自爆后最大生命未+20%"
+    assert abs((1500.0 - enemy1.hp) - 102.5) < 1e-6, \
+        "火焰被动触发自爆没有对180内敌人造成102.5伤害"
+    assert abs(caster1.mp) < 1e-6, "火焰被动自动触发不应消耗/要求MP"
+    # 第二次火焰：按3000最大生命造成103，自爆后最大生命3600
+    hp_before = enemy1.hp
+    taken = caster1.take_damage(
+        300.0, source=enemy1, damage_type="design_spell_hell_burn",
+        game_state=state1,
+    )
+    assert taken == 0.0
+    assert abs((hp_before - enemy1.hp) - 103.0) < 1e-6
+    assert abs(caster1.max_hp - 3600.0) < 1e-6
+    assert abs(caster1.hp - 1600.0) < 1e-6
+    # 非火焰伤害正常结算
+    hp_before = caster1.hp
+    caster1.take_damage(
+        100.0, source=enemy1, damage_type="basic_melee", game_state=state1,
+    )
+    assert abs((hp_before - caster1.hp) - 100.0) < 1e-6, "非火焰伤害不应被免除"
+
+    # 死亡延迟自爆：先进入10秒可移动禁攻状态
+    state2, caster2, targets2 = duel(98821, [(700, 300), (700, 500)])
+    source2, bystander2 = targets2
+    caster2.hp = 1000.0
+    caster2.stun_timer = 2.0
+    source_before = source2.hp
+    caster2.take_damage(
+        5000.0, source=source2, damage_type="basic_melee",
+        game_state=state2,
+    )
+    assert caster2.alive, "火药桶受到致命伤后应立即进入延迟自爆而不是阵亡"
+    assert caster2.design_powder_dying, "火药桶没有进入死亡自爆状态"
+    assert abs(caster2.design_powder_death_timer - 10.0) < 1e-6
+    assert abs(caster2.hp) < 1e-6
+    assert caster2.stun_timer == 0.0, "进入自爆倒计时后应清除控制以便移动"
+    assert abs(caster2.design_powder_death_timer - 10.0) < 1e-6
+    assert abs(source2.hp - source_before) < 1e-6, "进入倒计时不应立即爆炸"
+    # 死亡期间免疫后续伤害与火焰自爆，无法技能/普攻
+    assert caster2.take_damage(
+        5000.0, source=source2, damage_type="fire", game_state=state2,
+    ) == 0.0
+    assert caster2.alive and abs(caster2.design_powder_death_timer - 10.0) < 1e-6
+    caster2.mp = caster2.max_mp
+    caster2.cast_skill(state2)
+    assert abs(caster2.mp - caster2.max_mp) < 1e-6, "死亡倒计时期间仍能释放技能"
+    assert abs(caster2.max_hp - 2500.0) < 1e-6
+    projectile_count = len(state2["projectiles"])
+    caster2.fire_basic_attack(source2, state2)
+    assert len(state2["projectiles"]) == projectile_count, "死亡倒计时期间仍能普攻"
+    # 10秒内可以移动
+    start_pos = pg.Vector2(caster2.pos)
+    for _ in range(20):
+        caster2.update(0.05, state2)
+    assert caster2.alive and abs(caster2.design_powder_death_timer - 9.0) < 1e-6, \
+        "死亡倒计时没有按时间推进"
+    assert (caster2.pos - start_pos).length() > 1.0, "死亡倒计时期间无法移动"
+    # 把敌人移到爆炸范围内
+    source2.pos = caster2.pos + pg.Vector2(100, 0)
+    source2.update_rect()
+    bystander2.pos = caster2.pos + pg.Vector2(300, 0)
+    bystander2.update_rect()
+    source_hp_before = source2.hp
+    bystander_hp_before = bystander2.hp
+    caster2.process_effects(8.9, state2)
+    assert caster2.alive and abs(caster2.design_powder_death_timer - 0.1) < 1e-6
+    assert abs(source2.hp - source_hp_before) < 1e-6, "9.9秒时提前爆炸"
+    caster2.process_effects(0.2, state2)
+    death_explosion = 100.0 + 2500.0 * 0.05
+    assert abs((source_hp_before - source2.hp) - death_explosion) < 1e-6, \
+        "死亡10秒爆炸伤害不是100+5%×2500=225"
+    assert abs(bystander2.hp - bystander_hp_before) < 1e-6, "150范围外敌人被误伤"
+    assert not caster2.alive and not caster2.design_powder_dying, \
+        "死亡爆炸后火药桶应阵亡"
+    print("[powderkeg] 火药桶重做 OK（2500HP/坦克 / 火焰免伤自爆 / 180自爆成长 / 10秒死亡225爆炸）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -5788,5 +5959,6 @@ if __name__ == "__main__":
     check_sword_spirit_rework()
     check_soulbinder_rework()
     check_frost_giant_rework()
+    check_powder_keg_rework()
     check_boss_portraits()
     print("ALL PASS")
