@@ -2987,19 +2987,21 @@ class Character:
                     self.release_envy_liquidation(game_state)
 
     def release_envy_flash(self, game_state):
-        """尝尝这个：蓄力完成，面前 30° 半径 60 范围造成 5×普攻伤害。"""
+        """尝尝这个：蓄力完成，面前 30° 半径 100 范围造成 5×攻击力伤害。"""
         direction = self.envy_cast_dir
         if direction.length_squared() == 0:
             direction = random_unit_vector()
         targets = collect_targets_in_cone(self.pos, direction, ENVY_FLASH_RADIUS, ENVY_FLASH_HALF_ANGLE, self.owner_id, game_state)
-        damage = ENVY_FLASH_DAMAGE_MULT * self.get_current_basic_damage()
+        damage = (
+            ENVY_FLASH_DAMAGE_MULT * self.base_attack_damage
+        )
         for target in targets:
             if target.alive:
                 target.take_damage(damage, source=self, damage_type="design_physical_envy_flash", game_state=game_state)
         spawn_attack_impact(game_state, self.pos, ENVY_COLOR, radius=ENVY_FLASH_RADIUS, thickness=3, burst_count=16)
 
     def release_envy_liquidation(self, game_state):
-        """清算：撞向记录本最多敌人，命中 4×(普攻+记录本) 物伤 + 半径60 AoE，之后自损 20% 最大生命。"""
+        """清算：撞向记录本最多敌人，命中 6×(攻击力+记录本) + 半径60 AoE，之后自损 40% 最大生命（最低留1血）。"""
         target = None
         best = -1
         for enemy in get_targetables(game_state):
@@ -3016,12 +3018,24 @@ class Character:
                 self.pos.x = clamp(self.pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
                 self.pos.y = clamp(self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
                 self.update_rect()
-            hit_damage = ENVY_LIQUIDATION_DAMAGE_MULT * (self.get_current_basic_damage() + max(0, best))
+            hit_damage = (
+                ENVY_LIQUIDATION_DAMAGE_MULT
+                * (self.base_attack_damage + max(0, best))
+            )
             target.take_damage(hit_damage, source=self, damage_type="design_physical_envy_liquidation", game_state=game_state)
+            aoe_damage = (
+                ENVY_LIQUIDATION_AOE_ATTACK_RATIO
+                * self.base_attack_damage
+            )
             for enemy in get_targetables(game_state):
                 if enemy.alive and enemy.owner_id != self.owner_id and (enemy.pos - target.pos).length() <= ENVY_LIQUIDATION_AOE_RADIUS + getattr(enemy, "radius", 0):
-                    enemy.take_damage(ENVY_LIQUIDATION_AOE_DAMAGE, source=self, damage_type="design_physical_envy_liquidation_aoe", game_state=game_state)
-        self.take_damage(self.max_hp * ENVY_LIQUIDATION_SELF_LOSS, source=self, damage_type="true_zashiki_cost", game_state=game_state)
+                    enemy.take_damage(aoe_damage, source=self, damage_type="design_physical_envy_liquidation_aoe", game_state=game_state)
+        self_loss = min(
+            self.max_hp * ENVY_LIQUIDATION_SELF_LOSS,
+            max(0.0, self.hp - 1.0),
+        )
+        self.hp -= self_loss
+        self.anger = 0
         spawn_attack_impact(game_state, self.pos, ENVY_COLOR, radius=ENVY_LIQUIDATION_AOE_RADIUS, thickness=4, burst_count=24)
 
     def update_loyal_guard(self, dt, game_state):
@@ -9110,7 +9124,7 @@ class Character:
                     * min(GAZE_MAX, self.design_gaze)
                 )
         # 嫉妒司教：嫉妒阵营角色对带【记录本】目标的伤害 +层数（每层+1）
-        if source_character is not None and getattr(source_character, "faction_tag", None) == "嫉妒" and getattr(self, "envy_notebook", 0) > 0 and not is_true_damage:
+        if source_character is not None and getattr(source_character, "faction_tag", None) == "嫉妒" and getattr(self, "envy_notebook", 0) > 0:
             damage += self.envy_notebook * ENVY_NOTEBOOK_DAMAGE_PER
         # 忠印卫士：对该角色的技能伤害 +20%（仅当此角色是它的【报复对象】）
         if (
@@ -9411,7 +9425,21 @@ class Character:
                         self.soul_fire += 1
         # 嫉妒司教：受击怒火+1(同方嫉妒+1) + 来源叠记录本 + 攻击范围内反击
         if self.job_name == ENVY_JOB_NAME and damage > 0 and self.hp > 0:
-            self.anger = min(ENVY_ANGER_MAX, self.anger + 1 + ENVY_GAIN_BONUS)
+            anger_gain = 1
+            if (
+                game_state is not None
+                and any(
+                    c is not self
+                    and getattr(c, "alive", False)
+                    and c.owner_id == self.owner_id
+                    and getattr(c, "faction_tag", None) == "嫉妒"
+                    for c in game_state.get("characters", [])
+                )
+            ):
+                anger_gain += ENVY_GAIN_BONUS
+            self.anger = min(
+                ENVY_ANGER_MAX, self.anger + anger_gain
+            )
             if source_character is not None and source_character is not self and source_character.alive:
                 source_character.envy_notebook = min(ENVY_NOTEBOOK_MAX, getattr(source_character, "envy_notebook", 0) + 1)
             if (
@@ -9422,7 +9450,11 @@ class Character:
                 and (source_character.pos - self.pos).length() <= self.get_current_attack_range()
             ):
                 self.envy_counter_cd = ENVY_COUNTER_CD
-                counter_damage = ENVY_COUNTER_BASE_MULT * self.get_current_basic_damage() + self.anger * 1.0
+                counter_damage = (
+                    ENVY_COUNTER_BASE_MULT
+                    * self.base_attack_damage
+                    + self.anger * 1.0
+                )
                 source_character.take_damage(counter_damage, source=self, damage_type="design_physical_envy_counter", game_state=game_state)
         # 忠印卫士：受击计数 + 报复伤害账本 + 报复反击
         if damage > 0 and self.hp > 0:

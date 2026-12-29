@@ -8768,8 +8768,8 @@ def cast_design_skill(caster, game_state, token=None):
         return True
     elif token == "envy_priest":
         if caster.anger >= ENVY_ANGER_MAX:
-            # 清算：消耗全部怒火，蓄力 5 秒（蓄力期间受伤 -40% 在 take_damage 处理）
-            caster.anger = 0
+            # 清算：蓄力 5 秒（期间受伤 -80% 在 take_damage 处理），
+            # 释放后清空全部怒火
             caster.envy_cast_type = "liquidation"
             caster.envy_charge_timer = ENVY_LIQUIDATION_CHARGE
         else:

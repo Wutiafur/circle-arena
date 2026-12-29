@@ -10646,6 +10646,256 @@ def check_zashiki_rework():
     print("[zashiki] 座敷童子重做 OK（1600HP/18攻输出 / 鬼火5.5秒消退 / 攻击力公式 / 宅内+福守+祸福）")
 
 
+def check_envy_priest_rework():
+    """嫉妒司教：6秒反击、怒火条件加层、100半径尝尝与80%减伤清算。"""
+    from game.character import Character
+    import pygame as pg
+
+    job = "DesignRole123_envy_priest"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "嫉妒司教"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1500.0) < 1e-6
+    assert abs(data["attack_damage"] - 20.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 110.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert abs(game.ENVY_ANGER_MAX - 100) < 1e-6
+    assert abs(game.ENVY_ANGER_REDUCTION_PER - 0.002) < 1e-6
+    assert abs(game.ENVY_NOTEBOOK_MAX - 25) < 1e-6
+    assert abs(game.ENVY_NOTEBOOK_DAMAGE_PER - 1.0) < 1e-6
+    assert abs(game.ENVY_GAIN_BONUS - 1) < 1e-6
+    assert abs(game.ENVY_COUNTER_CD - 6.0) < 1e-6
+    assert abs(game.ENVY_COUNTER_BASE_MULT - 2.0) < 1e-6
+    assert abs(game.ENVY_FLASH_CHARGE - 3.0) < 1e-6
+    assert abs(game.ENVY_FLASH_HALF_ANGLE - 15.0) < 1e-6
+    assert abs(game.ENVY_FLASH_RADIUS - 100.0) < 1e-6
+    assert abs(game.ENVY_FLASH_DAMAGE_MULT - 5.0) < 1e-6
+    assert abs(game.ENVY_LIQUIDATION_CHARGE - 5.0) < 1e-6
+    assert abs(game.ENVY_LIQUIDATION_REDUCTION - 0.80) < 1e-6
+    assert abs(game.ENVY_LIQUIDATION_DAMAGE_MULT - 6.0) < 1e-6
+    assert abs(game.ENVY_LIQUIDATION_AOE_ATTACK_RATIO - 6.0) < 1e-6
+    assert abs(game.ENVY_LIQUIDATION_AOE_DAMAGE - 120.0) < 1e-6
+    assert abs(game.ENVY_LIQUIDATION_AOE_RADIUS - 60.0) < 1e-6
+    assert abs(game.ENVY_LIQUIDATION_SELF_LOSS - 0.40) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("同方有嫉妒阵营角色时额外+1",
+                   "每层使嫉妒阵营角色对其所有伤害+1",
+                   "冷却 6 秒",
+                   "造成 2×攻击力+怒火层数×1 物理伤害",
+                   "半径 100 范围所有敌人造成 5×攻击力物理伤害",
+                   "期间自身受伤 -80%",
+                   "命中造成 6×(攻击力+【记录本】层数) 物理伤害",
+                   "半径 60 圆形范围所有敌人造成 6×攻击力物理伤害",
+                   "自身损失 40% 最大生命值（血量不低于 1）",
+                   "使用【清算】后清空所有怒火"):
+        assert phrase in description, "嫉妒司教技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每次受伤怒火+1（同方另有嫉妒阵营角色时+1，上限100）",
+                   "每层使嫉妒阵营对其所有伤害+1",
+                   "冷却6秒：受到自身攻击范围内敌人攻击时立即反击",
+                   "造成（2×攻击力+怒火层数）物理伤害",
+                   "蓄力3秒，对面前30度半径100范围所有敌人造成（5×攻击力=100）物理伤害",
+                   "蓄力5秒期间自身受伤-80%",
+                   "命中造成6×(攻击力+记录本层数)物理伤害",
+                   "附近半径60圆形范围所有敌人受（6×攻击力=120）物理",
+                   "自身损失40%最大生命值（不低于1）"):
+        assert phrase in rows_text, "嫉妒司教技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, enemy_positions=((500, 300),), extra_team=()):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 1500.0
+        caster.hp = 1500.0
+        caster.faction_tag = "嫉妒"
+        team = [caster]
+        for index, ally_job in enumerate(extra_team):
+            ally = Character(ally_job, id_base + 20 + index, (600 + index * 40, 300), owner_id=1)
+            ally.spawn_fx_timer = 0.0
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.max_hp = 2000.0
+            ally.hp = 2000.0
+            team.append(ally)
+        enemies = []
+        for index, pos in enumerate(enemy_positions):
+            enemy = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            enemy.spawn_fx_timer = 0.0
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.max_hp = 5000.0
+            enemy.hp = 5000.0
+            enemies.append(enemy)
+        state["characters"] = team + enemies
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, team[1:], enemies
+
+    # 怒火+1，同方另有嫉妒角色时额外+1；伤害来源获得1层记录本
+    state0, caster0, allies0, enemies0 = duel(
+        123001, extra_team=("DesignRole121_thunderblade",),
+    )
+    allies0[0].faction_tag = "雷神"
+    enemy0 = enemies0[0]
+    caster0.envy_counter_cd = 999.0
+    caster0.take_damage(
+        100.0, source=enemy0, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert caster0.anger == 1, "无嫉妒队友时受击怒火应+1"
+    assert enemy0.envy_notebook == 1, "伤害来源没有获得1层记录本"
+    state1, caster1, allies1, enemies1 = duel(
+        123011, extra_team=("DesignRole124_loyalguard",),
+    )
+    allies1[0].faction_tag = "嫉妒"
+    enemy1 = enemies1[0]
+    caster1.envy_counter_cd = 999.0
+    caster1.take_damage(
+        100.0, source=enemy1, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert caster1.anger == 2, "同方有嫉妒阵营角色时受击怒火应额外+1"
+
+    # 每层怒火受伤-0.2%：50层100物理→90
+    state2, caster2, _, enemies2 = duel(
+        123021, extra_team=("DesignRole121_thunderblade",),
+    )
+    enemies2[0].faction_tag = "雷神"
+    caster2.anger = 50
+    caster2.envy_counter_cd = 999.0
+    caster2.take_damage(
+        100.0, source=enemies2[0], damage_type="design_physical_probe",
+        game_state=state2,
+    )
+    assert abs((1500.0 - caster2.hp) - 90.0) < 1e-6, \
+        "50层怒火没有提供10%伤害减免（100→90）"
+
+    # 每层记录本使嫉妒阵营对其所有伤害+1（物理与真实均+5）
+    state3, caster3, _, enemies3 = duel(123031)
+    enemy3 = enemies3[0]
+    enemy3.envy_notebook = 5
+    enemy3.take_damage(
+        100.0, source=caster3, damage_type="design_physical_probe",
+        game_state=state3,
+    )
+    assert abs((5000.0 - enemy3.hp) - 105.0) < 1e-6, \
+        "5层记录本没有使物理伤害+5"
+    enemy3.hp = 5000.0
+    enemy3.take_damage(
+        100.0, source=caster3, damage_type="true_probe",
+        game_state=state3,
+    )
+    assert abs((5000.0 - enemy3.hp) - 105.0) < 1e-6, \
+        "5层记录本没有使真实伤害+5"
+
+    # 不要惹毛我：冷却6秒；反击2×攻击力+怒火，攻击范围内触发
+    state4, caster4, _, enemies4 = duel(123041, enemy_positions=((330, 300),))
+    enemy4 = enemies4[0]
+    caster4.take_damage(
+        100.0, source=enemy4, damage_type="design_physical_probe",
+        game_state=state4,
+    )
+    assert caster4.anger == 1
+    assert enemy4.envy_notebook == 1
+    assert abs(caster4.envy_counter_cd - 6.0) < 1e-6, "反击冷却不是6秒"
+    # 反击公式40+1=41，目标1层记录本再+1 → 42
+    assert abs((5000.0 - enemy4.hp) - 42.0) < 1e-6, \
+        "6秒反击伤害/记录本加成不正确"
+    hp_enemy4 = enemy4.hp
+    caster4.take_damage(
+        100.0, source=enemy4, damage_type="design_physical_probe",
+        game_state=state4,
+    )
+    assert enemy4.hp == hp_enemy4, "冷却期间再次反击"
+    assert caster4.anger == 2 and enemy4.envy_notebook == 2
+    caster4.update_envy_cast(6.1, state4)
+    assert caster4.envy_counter_cd <= 1e-6
+    caster4.take_damage(
+        100.0, source=enemy4, damage_type="design_physical_probe",
+        game_state=state4,
+    )
+    # 本次反击40+3=43，记录本3层使最终伤害+3 → 46
+    assert abs((hp_enemy4 - enemy4.hp) - 46.0) < 1e-6, \
+        "冷却结束后反击公式/记录本加成不正确"
+
+    # 尝尝这个：半径100；5×攻击力=100；蓄力3秒；只打前方30°
+    state5, caster5, _, enemies5 = duel(
+        123051, enemy_positions=((380, 300), (450, 300), (360, 340)),
+    )
+    front5, far5, side5 = enemies5
+    caster5.faction_tag = "嫉妒"
+    caster5.recent_move_dir = pg.Vector2(1, 0)
+    caster5.anger = 0
+    caster5.mp = caster5.max_mp
+    caster5.cast_skill(state5)
+    assert caster5.envy_cast_type == "flash", "怒火100以下主动应为尝尝这个"
+    assert abs(caster5.envy_charge_timer - 3.0) < 1e-6
+    caster5.update_envy_cast(2.9, state5)
+    assert front5.hp == 5000.0, "尝尝这个未到3秒就造成伤害"
+    caster5.update_envy_cast(0.2, state5)
+    assert abs((5000.0 - front5.hp) - 100.0) < 1e-6, \
+        "尝尝这个没有造成5×20=100物理伤害"
+    assert far5.hp == 5000.0, "半径100外敌人被尝尝这个命中"
+    assert side5.hp == 5000.0, "30度扇形外敌人被尝尝这个命中"
+
+    # 清算：怒火100时使用；蓄力期间不提前清空；5秒后释放并清空怒火
+    state6, caster6, _, enemies6 = duel(
+        123061, enemy_positions=((400, 300), (450, 300), (500, 300)),
+    )
+    primary6, nearby6, far6 = enemies6
+    primary6.envy_notebook = 5
+    nearby6.envy_notebook = 2
+    far6.envy_notebook = 1
+    caster6.anger = 100
+    caster6.mp = caster6.max_mp
+    caster6.cast_skill(state6)
+    assert caster6.envy_cast_type == "liquidation", "怒火100主动应为清算"
+    assert abs(caster6.envy_charge_timer - 5.0) < 1e-6
+    assert caster6.anger == 100, "清算蓄力开始就清空了怒火"
+    # 蓄力期间受伤：怒火100→减20%，清算→减80%，合计100×0.8×0.2=16
+    caster6.take_damage(
+        100.0, source=far6, damage_type="design_physical_probe",
+        game_state=state6,
+    )
+    assert abs((1500.0 - caster6.hp) - 16.0) < 1e-6, \
+        "清算蓄力受伤-80%与怒火减伤未叠加正确"
+    caster6.update_envy_cast(4.9, state6)
+    assert primary6.hp == 5000.0, "清算蓄力未到5秒就释放"
+    caster6.update_envy_cast(0.2, state6)
+    # 目标5层记录本：6×(20+5)=150，再吃目标记录本+5=155；随后AoE120+5=125
+    assert abs((5000.0 - primary6.hp) - (155.0 + 125.0)) < 1e-6, \
+        "清算主目标伤害/半径60 AoE/记录本加成不正确"
+    assert abs((5000.0 - nearby6.hp) - (120.0 + 2.0)) < 1e-6, \
+        "清算附近敌人伤害/记录本加成不正确"
+    assert far6.hp == 5000.0, "半径60外敌人被清算AoE命中"
+    assert caster6.anger == 0, "清算释放后没有清空全部怒火"
+    assert abs((1500.0 - 16.0 - caster6.hp) - 1500.0 * 0.40) < 1e-6, \
+        "清算后没有损失40%最大生命"
+    # 用后回到尝尝这个
+    caster6.mp = caster6.max_mp
+    caster6.cast_skill(state6)
+    assert caster6.envy_cast_type == "flash", "清算后没有回到尝尝这个"
+
+    # 清算自损血量不低于1
+    state7, caster7, _, enemies7 = duel(123071, enemy_positions=((500, 300),))
+    caster7.hp = 100.0
+    caster7.anger = 100
+    caster7.mp = caster7.max_mp
+    caster7.cast_skill(state7)
+    caster7.update_envy_cast(5.2, state7)
+    assert caster7.alive and abs(caster7.hp - 1.0) < 1e-6, \
+        "清算自损没有最低保留1点血"
+    print("[envy] 嫉妒司教重做 OK（怒火条件+记录本 / 6秒反击 / 100半径尝尝 / 80%减伤清算+40%自损保1血）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -10763,5 +11013,6 @@ if __name__ == "__main__":
     check_kenshi_rework()
     check_thunderblade_rework()
     check_zashiki_rework()
+    check_envy_priest_rework()
     check_boss_portraits()
     print("ALL PASS")

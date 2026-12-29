@@ -1360,18 +1360,19 @@ ENVY_ANGER_REDUCTION_PER = 0.002
 ENVY_NOTEBOOK_MAX = 25
 ENVY_NOTEBOOK_DAMAGE_PER = 1.0
 ENVY_GAIN_BONUS = 1
-ENVY_COUNTER_CD = 12.0
+ENVY_COUNTER_CD = 6.0
 ENVY_COUNTER_BASE_MULT = 2.0
 ENVY_FLASH_CHARGE = 3.0
 ENVY_FLASH_HALF_ANGLE = 15.0
-ENVY_FLASH_RADIUS = 60.0
+ENVY_FLASH_RADIUS = 100.0
 ENVY_FLASH_DAMAGE_MULT = 5.0
 ENVY_LIQUIDATION_CHARGE = 5.0
-ENVY_LIQUIDATION_REDUCTION = 0.40
-ENVY_LIQUIDATION_DAMAGE_MULT = 4.0
-ENVY_LIQUIDATION_AOE_DAMAGE = 50.0
+ENVY_LIQUIDATION_REDUCTION = 0.80
+ENVY_LIQUIDATION_DAMAGE_MULT = 6.0
+ENVY_LIQUIDATION_AOE_DAMAGE = 120.0
+ENVY_LIQUIDATION_AOE_ATTACK_RATIO = 6.0
 ENVY_LIQUIDATION_AOE_RADIUS = 60.0
-ENVY_LIQUIDATION_SELF_LOSS = 0.20
+ENVY_LIQUIDATION_SELF_LOSS = 0.40
 ENVY_COLOR = (96, 72, 146)
 # 忠印卫士 124 嫉妒纹身 / 报复对象 / 保护 / 报复反击 / 主动
 LOYAL_JOB_NAME = "DesignRole124_loyalguard"
@@ -4690,6 +4691,12 @@ TOKEN_DAMAGE_ROWS = {
     "prelate_ult": [("第四段伤害", "{PRELATE_EXE_FOURTH_DAMAGE:g}"),
                     ("大招每段", "{PRELATE_ULT_DAMAGE:g}")],
     "loyal_vanguard": [("大招基础伤害", "{LOYAL_ULT_DAMAGE_BASE:g}")],
+    "envy_priest": [
+        ("嫉妒之感", "每次受伤怒火+1（同方另有嫉妒阵营角色时+1，上限100）；伤害来源+1层记录本（上限25，每层使嫉妒阵营对其所有伤害+1）；每层怒火使自身受伤-0.2%；同方3名嫉妒角色时全体嫉妒受伤-20%；怒火<100主动为尝尝这个，=100时主动为清算，清算后清空怒火"),
+        ("不要惹毛我", "冷却6秒：受到自身攻击范围内敌人攻击时立即反击，造成（2×攻击力+怒火层数）物理伤害"),
+        ("尝尝这个", "蓄力3秒，对面前30度半径100范围所有敌人造成（5×攻击力=100）物理伤害"),
+        ("清算", "蓄力5秒期间自身受伤-80%；向记录本最多敌人撞去，命中造成6×(攻击力+记录本层数)物理伤害；附近半径60圆形范围所有敌人受（6×攻击力=120）物理；之后自身损失40%最大生命值（不低于1）；用后回到尝尝这个"),
+    ],
     "zashiki": [
         ("特质魂之火", "每损失15%最大生命获得1颗鬼火（上限6颗，每颗4%伤害抵抗）；生命回复随已损失生命成长（每秒0.01+0.005×已损生命）；鬼火每5.5秒消退1颗并回复（5+0.8×攻击力）生命"),
         ("宅内厄除", "冷却10秒，消耗3%当前生命；0.5秒后半径50敌人受（50+0.1×已损生命）法术伤害；每颗鬼火使普攻伤害+（6+2.25×已损生命比例）；6颗鬼火时额外减速30%持续1.2秒、攻速-20%持续5秒；命中敌方角色+1鬼火并回复伤害量30%生命（上限30+5×攻击力）"),
