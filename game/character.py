@@ -635,6 +635,10 @@ class Character:
         self.design_blood_essence = 0.0
         self.design_blood_essence_max = 0.0
         self.design_blood_fused = False
+        self.design_blood_guard_used = False
+        self.design_blood_mark = 0.0
+        self.design_blood_mark_max = 0.0
+        self.design_blood_collapse_timer = 0.0
         # 133 赤刃血姬：血刃疾袭（攻速叠层）/ 狂血二连（二连击 + 攻击力 + 物理闪避）
         self.design_crimson_stacks = 0
         self.design_crimson_stack_idle = 0.0
@@ -1071,8 +1075,9 @@ class Character:
             self.design_phoenix_feather = PHOENIX_FEATHER_INITIAL
         if self.job_name == XUANWU_JOB_NAME:
             self.design_shell_base_max_hp = self.max_hp
-        if self.design_blood_essence_max <= 0:
+        if self.job_name == BLOODARTIST_JOB_NAME:
             self.design_blood_essence_max = self.max_hp * BLOOD_ESSENCE_CAP_RATIO
+        self.design_blood_mark_max = self.max_hp * 0.5
         if self.is_twin_mirror():
             self.init_twin_mirror_state()
         if self.is_elementalist() and self.design_element_mode is None:
@@ -8351,6 +8356,174 @@ class Character:
                     0.0, other.design_interrupt_count - 1.0
                 )
 
+    def blood_essence_cap(self):
+        return max(
+            1.0,
+            float(self.max_hp) * BLOOD_ESSENCE_CAP_RATIO,
+        )
+
+    def blood_essence_value(self):
+        return min(
+            self.blood_essence_cap(),
+            max(0.0, float(getattr(self, "design_blood_essence", 0.0))),
+        )
+
+    def set_blood_essence(self, value):
+        cap = self.blood_essence_cap()
+        value = min(cap, max(0.0, float(value)))
+        self.design_blood_essence_max = cap
+        self.design_blood_essence = value
+        if (
+            self.job_name == BLOODARTIST_JOB_NAME
+            and value >= cap
+        ):
+            self.design_blood_fused = True
+        return value
+
+    def gain_blood_essence(self, amount, game_state=None):
+        if (
+            self.job_name != BLOODARTIST_JOB_NAME
+            or not self.alive
+            or amount <= 0
+        ):
+            return 0.0
+        amount = float(math.floor(amount))
+        if amount <= 0:
+            return 0.0
+        before = self.blood_essence_value()
+        was_fused = self.design_blood_fused
+        after = self.set_blood_essence(before + amount)
+        if (
+            after >= self.blood_essence_cap()
+            and not was_fused
+        ):
+            self.design_blood_fused = True
+            if game_state is not None:
+                spawn_damage_text(
+                    game_state,
+                    self,
+                    0.0,
+                    text="玄成",
+                    color=BLOOD_ESSENCE_COLOR,
+                )
+        return after - before
+
+    def blood_mark_cap(self):
+        return max(
+            0.0,
+            float(
+                math.floor(self.max_hp * BLOOD_MARK_CAP_RATIO)
+            ),
+        )
+
+    def blood_mark_value(self):
+        raw = float(getattr(self, "design_blood_mark", 0.0))
+        if self.job_name != BLOODARTIST_JOB_NAME:
+            raw = max(
+                raw,
+                float(getattr(self, "design_blood_essence", 0.0)),
+            )
+        return min(self.blood_mark_cap(), max(0.0, raw))
+
+    def set_blood_mark(self, value):
+        cap = self.blood_mark_cap()
+        value = min(cap, max(0.0, float(value)))
+        self.design_blood_mark_max = cap
+        self.design_blood_mark = value
+        if self.job_name != BLOODARTIST_JOB_NAME:
+            self.design_blood_essence = value
+        if (
+            cap > 0
+            and value >= cap
+            and self.design_blood_collapse_timer <= 0.0
+        ):
+            self.design_blood_collapse_timer = BLOOD_COLLAPSE_DURATION
+        return value
+
+    def add_blood_mark(self, amount):
+        if not self.alive or amount <= 0:
+            return 0.0
+        cap = self.blood_mark_cap()
+        if cap <= 0:
+            return 0.0
+        amount = float(math.floor(amount))
+        if amount <= 0:
+            return 0.0
+        before = self.blood_mark_value()
+        after = self.set_blood_mark(before + amount)
+        if (
+            after >= cap
+            and self.design_blood_collapse_timer <= 0.0
+        ):
+            self.design_blood_collapse_timer = BLOOD_COLLAPSE_DURATION
+        return after - before
+
+    def consume_blood_mark(self, amount):
+        if amount <= 0:
+            return 0.0
+        current = self.blood_mark_value()
+        if current <= 0:
+            return 0.0
+        amount = float(math.floor(amount))
+        if amount <= 0:
+            return 0.0
+        after = self.set_blood_mark(current - amount)
+        consumed = current - after
+        if after <= 0.0 and self.design_blood_collapse_timer > 0.0:
+            self.design_blood_collapse_timer = 0.0
+        return consumed
+
+    def is_blood_collapsed(self):
+        return self.design_blood_collapse_timer > 0.0
+
+    @property
+    def blood_essence(self):
+        return self.blood_essence_value()
+
+    @blood_essence.setter
+    def blood_essence(self, value):
+        self.set_blood_essence(value)
+
+    @property
+    def blood_fused(self):
+        return self.design_blood_fused
+
+    @blood_fused.setter
+    def blood_fused(self, value):
+        self.design_blood_fused = bool(value)
+
+    @property
+    def blood_essence_max(self):
+        return self.blood_essence_cap()
+
+    @property
+    def blood_guard_used(self):
+        return self.design_blood_guard_used
+
+    @blood_guard_used.setter
+    def blood_guard_used(self, value):
+        self.design_blood_guard_used = bool(value)
+
+    @property
+    def blood_mark(self):
+        return self.blood_mark_value()
+
+    @blood_mark.setter
+    def blood_mark(self, value):
+        self.set_blood_mark(value)
+
+    @property
+    def blood_mark_max(self):
+        return self.blood_mark_cap()
+
+    @property
+    def blood_collapse_timer(self):
+        return self.design_blood_collapse_timer
+
+    @blood_collapse_timer.setter
+    def blood_collapse_timer(self, value):
+        self.design_blood_collapse_timer = max(0.0, float(value))
+
     def apply_sanctuary_ally_shield(self, game_state):
         """保存神域·友方施法庇护：同队钉锤工在场且保存>0 时，本次使用技能获得
         max_hp ×（钉锤工保存×1）% 护盾；全体友方共享10秒冷却，上限15%最大生命。"""
@@ -8784,11 +8957,12 @@ class Character:
             return 0.0
         if self.is_vampire():
             amount *= 1.0 + self.get_vampire_blood_stacks() * 0.05
-        # 玄血等额扣除：目标受到回复时，回复量先等额清洗玄血（玄血-回复量），剩余部分才回 HP
-        if getattr(self, "design_blood_essence", 0.0) > 0 and amount > 0:
-            drain = min(amount, self.design_blood_essence)
-            self.design_blood_essence -= drain
-            amount -= drain
+        # 玄印：目标受到回复时，回复量先等额扣除玄印，剩余部分才回 HP
+        mark = self.blood_mark_value()
+        if mark > 0 and amount > 0:
+            drain = min(amount, mark)
+            consumed = self.consume_blood_mark(drain)
+            amount -= consumed
         previous = self.hp
         self.hp = min(self.max_hp, self.hp + amount)
         healed = self.hp - previous
@@ -9111,6 +9285,7 @@ class Character:
         ignore_shields=False,
         ignore_equilibrium_thresholds=False,
         ignore_physical_resistance=False,
+        blood_extra_shape_base=0.0,
     ):
         if not self.alive or amount <= 0:
             return 0.0
@@ -9150,54 +9325,143 @@ class Character:
             and damage > 0
         ):
             damage *= VOIDWALKER_BLACKHOLE_SELF_DAMAGE_TAKEN_MULT
-        # --- 玄血机制（主人定稿）：仅当场上存在玄血武者（132）时才激活 ---
-        blood_active = False
-        if game_state is not None:
-            for _c in game_state.get("characters", []):
-                if _c.alive and getattr(_c, "job_name", None) == BLOODARTIST_JOB_NAME:
-                    blood_active = True
-                    break
-        # 1) 蓄玄血：任意角色受击结算前，将本次伤害的 50% 存入自身玄血（未玄成、未满时）
-        blood_just_gained = 0.0
-        if blood_active and not getattr(self, "design_blood_fused", False) and getattr(self, "design_blood_essence_max", 0.0) > 0 and damage > 0:
-            gained = damage * BLOOD_ESSENCE_GAIN_ON_HIT_RATIO
-            cap_room = max(0.0, self.design_blood_essence_max - self.design_blood_essence)
-            blood_just_gained = min(gained, cap_room)
-            self.design_blood_essence += blood_just_gained
-            if self.design_blood_essence >= self.design_blood_essence_max:
-                self.design_blood_fused = True  # 玄成（永久，之后不再吸蓄）
-        # 2) 攻击形毁注入：
-        #    132 对【玄成】目标：总伤害 80% 按形毁（×1.5、无视防御）并耗等额玄血
-        #    同队队友对【玄成】目标：附加 10% 基础伤害形毁并耗等额玄血（未玄成不扣玄血）
-        _attacker = source if isinstance(source, Character) else getattr(source, "owner", None) if source is not None else None
-        if blood_active and not is_true_damage and _attacker is not None and _attacker is not self and damage > 0:
-            if _attacker.job_name == BLOODARTIST_JOB_NAME and getattr(self, "design_blood_fused", False):
-                shatter_part = damage * BLOOD_FUSED_SHATTER_RATIO
-                damage *= 1.0 - BLOOD_FUSED_SHATTER_RATIO
-                shatter_damage = shatter_part * BLOOD_SHATTER_DAMAGE_MULT
-                if shatter_damage > 0:
-                    consumed = min(shatter_damage, self.design_blood_essence)
-                    self.design_blood_essence -= consumed
-                    damage += consumed
-            elif _attacker.owner_id == self.owner_id and getattr(self, "design_blood_fused", False):
-                ally_shatter = _attacker.get_current_basic_damage() * BLOOD_ALLY_SHATTER_RATIO
-                if ally_shatter > 0:
-                    consumed = min(ally_shatter * BLOOD_SHATTER_DAMAGE_MULT, self.design_blood_essence)
-                    self.design_blood_essence -= consumed
-                    damage += consumed
-        # 3) 玄血双池扣血（仅玄成后）：玄血>0 时伤害 ×1.5（形毁·无视防御减伤），HP 与玄血各承担 50%
-        #    （玄血不足部分由 HP 掏）；玄血耗尽后恢复正常 ×1.0 只扣 HP
+        # --- 玄血武者：伤害类型判定 / 输出增益 / 玄印玄溃形毁 ---
+        _attacker = (
+            source
+            if isinstance(source, Character)
+            else getattr(source, "owner", None)
+            if source is not None
+            else None
+        )
+        blood_source_is_artist = bool(
+            _attacker is not None
+            and getattr(_attacker, "job_name", None)
+            == BLOODARTIST_JOB_NAME
+        )
+        if blood_source_is_artist and not _attacker.design_blood_fused:
+            if (
+                _attacker.blood_essence_value()
+                >= _attacker.blood_essence_cap()
+            ):
+                _attacker.design_blood_fused = True
+        if (
+            self.job_name == BLOODARTIST_JOB_NAME
+            and not self.design_blood_fused
+            and self.blood_essence_value() >= self.blood_essence_cap()
+        ):
+            self.design_blood_fused = True
+        blood_target_collapsed = self.is_blood_collapsed()
+        if (
+            not blood_target_collapsed
+            and self.blood_mark_value() > 0
+            and self.blood_mark_cap() > 0
+            and self.blood_mark_value() >= self.blood_mark_cap()
+        ):
+            self.design_blood_collapse_timer = BLOOD_COLLAPSE_DURATION
+            blood_target_collapsed = True
+        blood_bypass_damage = 0.0
+        blood_shape_consume = 0.0
         blood_shatter_bypass = False
         blood_protected = False
-        if blood_active and getattr(self, "design_blood_fused", False) and getattr(self, "design_blood_essence", 0.0) > 0 and damage > 0:
-            blood_protected = True
-            total = damage * BLOOD_SHATTER_DAMAGE_MULT
-            blood_half = total * 0.5
-            blood_paid = min(blood_half, max(0.0, self.design_blood_essence))
-            self.design_blood_essence -= blood_paid
-            damage = total - blood_paid  # 剩余（50% + 玄血不足补偿）由 HP 承担
-            if damage > 0:
-                blood_shatter_bypass = True
+        dt_text_early = str(damage_type)
+        early_basic_hit = (
+            dt_text_early
+            in {"basic", "basic_melee", "basic_ranged"}
+            or dt_text_early.startswith("basic_")
+            or dt_text_early.endswith("_basic")
+            or dt_text_early.endswith("_basic_melee")
+            or dt_text_early.startswith("weapon_")
+        )
+        if (
+            damage > 0
+            and blood_source_is_artist
+            and early_basic_hit
+        ):
+            _attacker.gain_mp(
+                BLOOD_MP_PER_BASIC_HIT, "blood_artist_basic_hit"
+            )
+        if (
+            damage > 0
+            and self.job_name == BLOODARTIST_JOB_NAME
+        ):
+            self.gain_mp(
+                BLOOD_MP_ON_DAMAGED, "blood_artist_damaged"
+            )
+        if (
+            damage > 0
+            and blood_source_is_artist
+            and getattr(_attacker, "design_blood_fused", False)
+        ):
+            damage *= 1.0 + BLOOD_FUSED_DAMAGE_BONUS
+        forced_shape = (
+            max(0.0, float(blood_extra_shape_base))
+            * BLOOD_SHATTER_DAMAGE_MULT
+        )
+        if (
+            forced_shape > 0
+            and blood_source_is_artist
+            and getattr(_attacker, "design_blood_fused", False)
+        ):
+            forced_shape *= 1.0 + BLOOD_FUSED_DAMAGE_BONUS
+        normal_fraction = 1.0
+        if damage > 0 and blood_source_is_artist:
+            main_shape_fraction = (
+                BLOOD_FUSED_SHATTER_RATIO
+                if blood_target_collapsed
+                else 0.0
+            )
+            normal_fraction = 1.0 - main_shape_fraction
+            pre_definition_total = (
+                normal_fraction
+                + main_shape_fraction * BLOOD_SHATTER_DAMAGE_MULT
+            )
+            execute = (
+                self.hp < self.max_hp * BLOOD_EXECUTE_HP_RATIO
+                and self.blood_mark_value() > 0
+            )
+            shape = (
+                damage
+                * main_shape_fraction
+                * BLOOD_SHATTER_DAMAGE_MULT
+            )
+            if execute:
+                shape += (
+                    damage
+                    * BLOOD_SHATTER_EXECUTE_RATIO
+                    * BLOOD_SHATTER_DAMAGE_MULT
+                    * pre_definition_total
+                )
+            shape += forced_shape
+            blood_bypass_damage = shape
+            damage *= normal_fraction
+        elif (
+            damage > 0
+            and blood_target_collapsed
+            and _attacker is not None
+            and _attacker.owner_id != self.owner_id
+            and game_state is not None
+        ):
+            has_ally_blood_artist = False
+            for _ally in game_state.get("characters", []):
+                if (
+                    _ally.alive
+                    and _ally.owner_id == _attacker.owner_id
+                    and getattr(_ally, "job_name", None)
+                    == BLOODARTIST_JOB_NAME
+                ):
+                    has_ally_blood_artist = True
+                    break
+            if has_ally_blood_artist:
+                blood_bypass_damage = (
+                    damage
+                    * BLOOD_ALLY_SHATTER_RATIO
+                    * BLOOD_SHATTER_DAMAGE_MULT
+                )
+        elif forced_shape > 0:
+            blood_bypass_damage = forced_shape
+        blood_shape_consume = float(
+            math.floor(blood_bypass_damage)
+        )
         if getattr(self, "envy_fortress", False) and damage > 0:
             damage *= 1.0 - GRUDGE_FORT_REDUCTION
         if getattr(self, "prelate_bless", False) and damage > 0:
@@ -10020,6 +10284,34 @@ class Character:
         # 69 铁卫【坚岩装甲】：最终单次实际伤害不超过自身最大生命的 4%
         if self.job_name == IRONCLAD_JOB_NAME and damage > 0:
             damage = min(damage, self.max_hp * DESIGN_IRONCLAD_HIT_CAP)
+        if blood_bypass_damage > 0:
+            if (
+                not ignore_shields
+                and self.true_shield > 0
+                and blood_bypass_damage > 0
+            ):
+                bypass_absorbed = min(
+                    self.true_shield, blood_bypass_damage
+                )
+                self.true_shield -= bypass_absorbed
+                blood_bypass_damage -= bypass_absorbed
+            damage = math.floor(damage + blood_bypass_damage)
+        elif blood_source_is_artist:
+            damage = math.floor(damage)
+        # 玄成承伤：优先用玄血抵扣伤害，玄血耗尽后才扣生命
+        if (
+            self.job_name == BLOODARTIST_JOB_NAME
+            and self.design_blood_fused
+            and damage > 0
+            and self.blood_essence_value() > 0
+        ):
+            blood_absorb = min(
+                self.blood_essence_value(), damage
+            )
+            self.set_blood_essence(
+                self.blood_essence_value() - blood_absorb
+            )
+            damage -= blood_absorb
         pre_damage_hp = self.hp
         actual_damage_taken = damage
         self.damageTaken += damage
@@ -10057,6 +10349,15 @@ class Character:
                     self.design_damage_contributors = contributors
                 contributors[id(source_character)] = source_character
             # 53 哨兵【巩固】：每受到一次实际伤害消耗 1 层，并获得 10 秒的 1% 最大生命值护盾
+        # 玄血武者：受到伤害后，将本次实际损伤的100%转化为玄血
+        if (
+            self.job_name == BLOODARTIST_JOB_NAME
+            and actual_damage_taken > 0
+        ):
+            self.gain_blood_essence(
+                float(math.floor(actual_damage_taken)),
+                game_state,
+            )
         # 86 缚魂者【灵魂链接】：带印记目标受到攻击后，其余带印记敌人分摊伤害
         if damage > 0:
             self.trigger_soulbinder_link(
@@ -10380,11 +10681,31 @@ class Character:
                     game_state, self.pos, QI_CHENGXIN_COLOR,
                     radius=30, thickness=3, burst_count=18,
                 )
-        if self.hp <= 0 and blood_protected and self.job_name == BLOODARTIST_JOB_NAME:
-            # 玄血护体（仅玄血武者）：本次受击前玄血>0（伤害已部分吸收）→ HP 归零保命（钳到 1 继续战斗）
-            self.hp = 1.0
+        if (
+            self.hp <= 0
+            and self.job_name == BLOODARTIST_JOB_NAME
+            and self.design_blood_fused
+            and self.blood_essence_value() > 0
+            and not self.design_blood_guard_used
+        ):
+            # 玄血护体：消耗当前50%玄血并等额转化生命（最低1），单场1次
+            current_blood = self.blood_essence_value()
+            guard_consume = float(
+                math.floor(current_blood * BLOOD_GUARD_RATIO)
+            )
+            self.set_blood_essence(
+                current_blood - guard_consume
+            )
+            self.hp = max(1.0, guard_consume)
+            self.design_blood_guard_used = True
             if game_state is not None:
-                spawn_damage_text(game_state, self, 0.0, text="玄血护体", color=BLOOD_ESSENCE_COLOR)
+                spawn_damage_text(
+                    game_state,
+                    self,
+                    0.0,
+                    text="玄血护体",
+                    color=BLOOD_ESSENCE_COLOR,
+                )
         if (
             self.hp <= 0
             and self.is_tiger()
@@ -10694,17 +11015,31 @@ class Character:
                 >= self.max_hp * BASTION_WALL_LOST_RATIO
             ):
                 self.trigger_bastion_wall_shield()
-        # 132 玄血武者：造成伤害时蓄等量玄血（攻击者为 132 且自身未玄成）
-        if damage > 0 and source_character is not None and source_character is not self and source_character.job_name == BLOODARTIST_JOB_NAME:
-            if not source_character.design_blood_fused:
-                source_character.design_blood_essence = min(
-                    getattr(source_character, "design_blood_essence_max", source_character.max_hp),
-                    source_character.design_blood_essence + damage,
+        # 132 玄血武者：造成伤害→自身玄血50%；对敌方→玄印；形毁消耗玄印
+        if (
+            actual_damage_taken > 0
+            and source_character is not None
+            and source_character is not self
+            and source_character.job_name == BLOODARTIST_JOB_NAME
+        ):
+            source_character.gain_blood_essence(
+                float(
+                    math.floor(
+                        actual_damage_taken
+                        * BLOOD_ESSENCE_GAIN_ON_HIT_RATIO
+                    )
+                ),
+                game_state,
+            )
+            if (
+                source_character.owner_id != self.owner_id
+                and self.alive
+            ):
+                self.add_blood_mark(
+                    float(math.floor(actual_damage_taken))
                 )
-                if source_character.design_blood_essence >= source_character.design_blood_essence_max:
-                    source_character.design_blood_fused = True
-                    if game_state is not None:
-                        spawn_damage_text(game_state, source_character, 0.0, text="玄成", color=BLOOD_ESSENCE_COLOR)
+        if blood_shape_consume > 0 and self.alive:
+            self.consume_blood_mark(blood_shape_consume)
         # 98 勇者·挨打升级：每次受到伤害获得 5 经验
         if damage > 0 and self.job_name == HERO_JOB_NAME:
             self.add_design_xp(5.0)
@@ -12681,6 +13016,31 @@ class Character:
                 self.bastion_wall_cooldown = max(
                     0.0, self.bastion_wall_cooldown - dt
                 )
+        if (
+            self.blood_mark_value() > 0
+            and self.blood_mark_cap() > 0
+            and self.blood_mark_value() >= self.blood_mark_cap()
+            and self.design_blood_collapse_timer <= 0.0
+        ):
+            self.design_blood_collapse_timer = (
+                BLOOD_COLLAPSE_DURATION
+            )
+        if self.design_blood_collapse_timer > 0:
+            self.design_blood_collapse_timer = max(
+                0.0, self.design_blood_collapse_timer - dt
+            )
+            if (
+                self.design_blood_collapse_timer == 0.0
+                or self.blood_mark_value() <= 0
+            ):
+                self.design_blood_collapse_timer = 0.0
+                self.set_blood_mark(0.0)
+        if (
+            self.job_name == BLOODARTIST_JOB_NAME
+            and not self.design_blood_fused
+            and self.blood_essence_value() >= self.blood_essence_cap()
+        ):
+            self.design_blood_fused = True
         if self.hammer_nail_stacks > 0:
             self.update_hammer_nail_debuffs(dt, game_state)
         if self.is_sea_sage():

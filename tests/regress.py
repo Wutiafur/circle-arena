@@ -13296,6 +13296,440 @@ def check_bastion_rework():
     print("[bastion] 重垒壁重做 OK（蓄能60过载 / 180MP全场+8强度+3层 / 壁垒崩解-15% / 8秒不破壁垒30%真盾）")
 
 
+def check_bloodartist_rework():
+    """玄血武者：玄血/玄印/玄成/玄溃/形毁、MP获取与玄斩。"""
+    from game.character import Character
+
+    job = "DesignRole132_blood_artist"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "玄血武者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1050.0) < 1e-6
+    assert abs(data["attack_damage"] - 16.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.2) < 1e-6
+    assert abs(data["move_speed"] - 110.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "custom"
+    assert abs(game.BLOOD_ESSENCE_CAP_RATIO - 1.0) < 1e-6
+    assert abs(game.BLOOD_ESSENCE_GAIN_ON_HIT_RATIO - 0.50) < 1e-6
+    assert abs(game.BLOOD_ESSENCE_GAIN_ON_TAKEN_RATIO - 1.0) < 1e-6
+    assert abs(game.BLOOD_SHATTER_DAMAGE_MULT - 1.5) < 1e-6
+    assert abs(game.BLOOD_SHATTER_EXECUTE_RATIO - 0.30) < 1e-6
+    assert abs(game.BLOOD_FUSED_SHATTER_RATIO - 0.80) < 1e-6
+    assert abs(game.BLOOD_ALLY_SHATTER_RATIO - 0.10) < 1e-6
+    assert abs(game.BLOOD_MARK_CAP_RATIO - 0.50) < 1e-6
+    assert abs(game.BLOOD_COLLAPSE_DURATION - 8.0) < 1e-6
+    assert abs(game.BLOOD_FUSED_DAMAGE_BONUS - 0.10) < 1e-6
+    assert abs(game.BLOOD_EXECUTE_HP_RATIO - 0.20) < 1e-6
+    assert abs(game.BLOOD_GUARD_RATIO - 0.50) < 1e-6
+    assert abs(game.BLOOD_MP_PER_BASIC_HIT - 8.0) < 1e-6
+    assert abs(game.BLOOD_MP_ON_DAMAGED - 5.0) < 1e-6
+    assert abs(game.BLOOD_SLASH_HITS - 3) < 1e-6
+    assert abs(game.BLOOD_SLASH_ATTACK_RATIO - 1.72) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("将本次实际受到的伤害值 100% 转化为自身【玄血】",
+                   "上限=自身最大生命值",
+                   "将本次实际造成的伤害值 50% 转化为玄血",
+                   "对敌方目标造成伤害时，按实际伤害值等量叠加目标【玄印】",
+                   "上限=目标最大生命值 50%",
+                   "带有玄印的目标受到生命回复",
+                   "先等额扣除当前玄印，剩余回复量再作用于生命值",
+                   "自身玄血累计达到上限时，永久进入【玄成】状态",
+                   "触发后玄血可正常消耗与补充，不会重置清零",
+                   "优先全额消耗玄血抵扣伤害",
+                   "立即消耗 50% 当前玄血并等额转化为生命值（最低保留1点）",
+                   "单场战斗仅触发1次",
+                   "自身造成的所有伤害提升 10%",
+                   "敌方目标玄印达到上限时立即进入【玄溃】状态，持续 8 秒",
+                   "期间玄印不会自然衰减",
+                   "80% 按【形毁】规则结算（伤害倍率×1.5，无视全部防御与减伤）",
+                   "额外附加本次伤害 10% 的形毁伤害",
+                   "玄印被消耗至0时玄溃提前结束；8秒结束后玄印清零",
+                   "生命值比例低于 20% 且带有玄印",
+                   "额外追加 30% 的形毁伤害",
+                   "与玄溃状态的形毁效果乘算结算",
+                   "每次普攻命中+8MP，自身受到伤害+5MP",
+                   "连续发动 3 次斩击",
+                   "172% 基础攻击力的物理伤害",
+                   "30% 基础攻击力的形毁伤害"):
+        assert phrase in description, "玄血武者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("普攻命中+8MP；自身受到伤害+5MP；MP上限100，满充能释放并消耗全部MP",
+                   "对最近敌人3段，每段172%基础攻击力（16×1.72=27.52→27）物理伤害",
+                   "目标处于玄溃时，每段额外追加30%基础攻击力的形毁伤害",
+                   "自身受伤实际伤害100%转玄血、造成伤害50%转玄血，上限自身最大生命",
+                   "玄血满上限永久玄成",
+                   "HP归零时消耗当前50%玄血等额转HP（最低1，单场1次）",
+                   "对敌造成实际伤害等量叠加，上限目标最大生命50%",
+                   "目标受到治疗/回血/吸血先等额扣玄印",
+                   "玄印满上限进入8秒玄溃；期间不自然衰减",
+                   "血武者对目标80%伤害转形毁、队友额外10%形毁",
+                   "玄印耗0提前结束，8秒后清空",
+                   "目标HP<20%且带玄印时，自身所有伤害额外追加30%形毁，与玄溃乘算"):
+        assert phrase in rows_text, "玄血武者技能伤害展示缺少: %s" % phrase
+
+    def duel(
+        id_base,
+        mp=0.0,
+        enemy_hp=5000.0,
+        enemy_res=1.0,
+        ally=False,
+        bhp=1050.0,
+    ):
+        state = game.create_game_state(2, False)
+        artist = Character(job, id_base, (300, 300), owner_id=1)
+        artist.spawn_fx_timer = 0.0
+        artist.physical_resistance = 1.0
+        artist.spell_resistance = 1.0
+        artist.max_hp = 1050.0
+        artist.hp = float(bhp)
+        artist.max_mp = 100.0
+        artist.mp = float(mp)
+        target = Character(
+            "DesignRole79_outlaw", id_base + 1, (330, 300), owner_id=2
+        )
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = float(enemy_res)
+        target.spell_resistance = 1.0
+        target.max_hp = 5000.0
+        target.hp = float(enemy_hp)
+        chars = [artist, target]
+        ally_unit = None
+        if ally:
+            ally_unit = Character(
+                "DesignRole79_outlaw", id_base + 2, (600, 300), owner_id=1
+            )
+            ally_unit.spawn_fx_timer = 0.0
+            ally_unit.physical_resistance = 1.0
+            ally_unit.spell_resistance = 1.0
+            ally_unit.max_hp = 1000.0
+            ally_unit.hp = 1000.0
+            chars.append(ally_unit)
+        state["characters"] = chars
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, artist, target, ally_unit
+
+    # 充能：无自然回复；普攻命中+8MP；自身受伤+5MP；上限100
+    state0, artist0, target0, _ = duel(132001)
+    artist0.process_effects(5.0, state0)
+    assert abs(artist0.mp) < 1e-6, "玄血武者仍有自然MP回复"
+    artist0.attack_cooldown = 0.0
+    artist0.fire_melee_attack(target0, state0)
+    assert abs((5000.0 - target0.hp) - 16.0) < 1e-6
+    assert abs(artist0.attack_cooldown - 1.2) < 1e-6, \
+        "玄血武者攻击间隔应为1.2秒"
+    assert abs(artist0.mp - 8.0) < 1e-6, "普攻命中未回复8MP"
+    assert abs(artist0.blood_essence_value() - 8.0) < 1e-6
+    assert abs(target0.blood_mark_value() - 16.0) < 1e-6
+    artist0.mp = 96.0
+    target0.take_damage(
+        16.0, source=artist0, damage_type="basic_melee",
+        game_state=state0,
+    )
+    assert abs(artist0.mp - 100.0) < 1e-6, "MP上限不是100"
+    state1, artist1, target1, _ = duel(132011)
+    artist1.take_damage(
+        100.0, source=target1, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert abs(artist1.hp - 950.0) < 1e-6
+    assert abs(artist1.blood_essence_value() - 100.0) < 1e-6, \
+        "受到100伤害应100%转化为玄血"
+    assert abs(artist1.mp - 5.0) < 1e-6, "自身受伤未回复5MP"
+    artist1.take_damage(
+        15.7, source=target1, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert abs(artist1.blood_essence_value() - 115.0) < 1e-6, \
+        "玄血获取没有向下取整"
+    # 玄斩：MP不足不可释放；满100释放并清空
+    state2, artist2, target2, _ = duel(132021, mp=50.0)
+    artist2.cast_skill(state2)
+    assert target2.hp == 5000.0, "MP不足仍释放玄斩"
+    assert abs(artist2.mp - 50.0) < 1e-6
+    state3, artist3, target3, _ = duel(132031, mp=100.0)
+    artist3.cast_skill(state3)
+    assert abs(artist3.mp) < 1e-6
+    assert abs((5000.0 - target3.hp) - 81.0) < 1e-6, \
+        "非玄溃目标3×floor(16×1.72)=81"
+    assert abs(target3.blood_mark_value() - 81.0) < 1e-6
+    assert abs(artist3.blood_essence_value() - 39.0) < 1e-6, \
+        "每段伤害实际27，50%取整后3×13=39玄血"
+    # 玄溃目标：每段20%正常+80%形毁×1.5+玄斩额外30%形毁
+    state4, artist4, target4, _ = duel(132041, mp=100.0)
+    target4.set_blood_mark(2500.0)
+    target4.design_blood_collapse_timer = 8.0
+    artist4.cast_skill(state4)
+    assert abs((5000.0 - target4.hp) - 135.0) < 1e-6, \
+        "玄溃目标每段应45，3段共135"
+    assert abs(target4.design_blood_mark - 2460.0) < 1e-6
+    assert artist4.is_blood_collapsed() is False
+    assert target4.is_blood_collapsed()
+    assert abs(artist4.blood_essence_value() - 66.0) < 1e-6
+    # 玄印达到上限但尚未设置玄溃计时：主动命中前仍按玄溃状态结算
+    state4b, artist4b, target4b, _ = duel(132045, mp=100.0)
+    target4b.set_blood_mark(2500.0)
+    artist4b.cast_skill(state4b)
+    assert abs((5000.0 - target4b.hp) - 135.0) < 1e-6, \
+        "玄印满值目标应自动进入玄溃并吃满主动增幅"
+    assert target4b.design_blood_mark == 2460.0
+    assert abs(target4b.design_blood_collapse_timer - 8.0) < 1e-6
+    # 玄成后所有伤害+10%：玄斩每段floor(27.52×1.1)=30
+    state5, artist5, target5, _ = duel(132051, mp=100.0)
+    artist5.set_blood_essence(1050.0)
+    assert artist5.design_blood_fused
+    artist5.cast_skill(state5)
+    assert abs((5000.0 - target5.hp) - 90.0) < 1e-6, \
+        "玄成后所有伤害应+10%"
+
+    # 玄血：上限=maxHP、玄成永久、可消耗与补充；满上限触发玄成
+    state6, artist6, target6, _ = duel(132061)
+    artist6.gain_blood_essence(1049.0)
+    assert abs(artist6.blood_essence_value() - 1049.0) < 1e-6
+    assert not artist6.design_blood_fused
+    artist6.gain_blood_essence(10.0)
+    assert abs(artist6.blood_essence_value() - 1050.0) < 1e-6, \
+        "玄血上限应为最大生命1050"
+    assert artist6.design_blood_fused, "玄血满上限没有触发玄成"
+    artist6.set_blood_essence(800.0)
+    artist6.gain_blood_essence(100.0)
+    assert abs(artist6.blood_essence_value() - 900.0) < 1e-6, \
+        "玄成后玄血无法正常补充"
+    assert artist6.design_blood_fused, "玄成状态不稳定"
+    # 未玄成不吸收伤害；玄成后优先生命值外玄血抵扣
+    state7, artist7, target7, _ = duel(132071, bhp=1000.0)
+    artist7.set_blood_essence(500.0)
+    artist7.take_damage(
+        100.0, source=target7, damage_type="design_physical_probe",
+        game_state=state7,
+    )
+    assert abs(artist7.blood_essence_value() - 600.0) < 1e-6, \
+        "未玄成时不应消耗玄血"
+    assert abs(artist7.hp - 900.0) < 1e-6
+    state8, artist8, target8, _ = duel(132081, bhp=1000.0)
+    artist8.set_blood_essence(1050.0)
+    artist8.set_blood_essence(500.0)
+    artist8.take_damage(
+        100.0, source=target8, damage_type="design_physical_probe",
+        game_state=state8,
+    )
+    assert abs(artist8.hp - 1000.0) < 1e-6, \
+        "玄成后未优先用玄血抵扣伤害"
+    assert abs(artist8.blood_essence_value() - 400.0) < 1e-6, \
+        "玄血吸收100后应为400且719不反充"
+    # 玄血不足：先耗玄血，剩余扣血，再按实际扣血100%回充玄血
+    artist8.set_blood_essence(50.0)
+    artist8.take_damage(
+        100.0, source=target8, damage_type="design_physical_probe",
+        game_state=state8,
+    )
+    assert abs(artist8.hp - 950.0) < 1e-6
+    assert abs(artist8.blood_essence_value() - 50.0) < 1e-6, \
+        "玄血50吸收后扣血50应回充50"
+    # 玄血护体：HP归零消耗当前50%玄血等额转HP，单场once
+    state9, artist9, target9, _ = duel(132091, bhp=100.0)
+    artist9.set_blood_essence(1050.0)
+    assert artist9.design_blood_fused
+    artist9.set_blood_essence(50.0)
+    artist9.design_blood_guard_used = False
+    # 给足够的玄血并存，确保HP归零前玄血未耗尽：先用治疗/??直接构造：
+    artist9.set_blood_essence(50.0)
+    artist9.hp = 100.0
+    # 200伤害：玄血50先吸收，HP扣150归零；随后受伤回血？按实际扣血150回玄血150→护体消耗75
+    artist9.take_damage(
+        200.0, source=target9, damage_type="design_physical_probe",
+        game_state=state9,
+    )
+    assert artist9.alive
+    assert artist9.design_blood_guard_used, "玄血护体未触发"
+    assert abs(artist9.hp - 75.0) < 1e-6, "玄血护体应消耗当前玄血50%等额转HP"
+    assert abs(artist9.blood_essence_value() - 75.0) < 1e-6
+    # 第二次致命伤害不应再次触发
+    artist9.hp = 100.0
+    artist9.set_blood_essence(50.0)
+    artist9.take_damage(
+        200.0, source=target9, damage_type="design_physical_probe",
+        game_state=state9,
+    )
+    assert not artist9.alive, "玄血护体应单场只触发1次"
+    # 初始血为0+未玄成，致命伤害不会护体
+    state10, artist10, target10, _ = duel(132101, bhp=50.0)
+    artist10.set_blood_essence(0.0)
+    artist10.hp = 50.0
+    artist10.take_damage(
+        100.0, source=target10, damage_type="design_physical_probe",
+        game_state=state10,
+    )
+    assert not artist10.alive
+
+    # 玄血转化：造成伤害50%回玄血；玄成后所有伤害+10%
+    state11, artist11, target11, _ = duel(132111)
+    target11.take_damage(
+        16.0, source=artist11, damage_type="basic_melee",
+        game_state=state11,
+    )
+    assert abs(artist11.blood_essence_value() - 8.0) < 1e-6
+    assert abs(target11.blood_mark_value() - 16.0) < 1e-6
+    artist11.set_blood_essence(1050.0)
+    artist11.set_blood_essence(500.0)
+    target11.design_blood_mark = 0.0
+    target11.design_blood_collapse_timer = 0.0
+    target11.hp = 5000.0
+    target11.take_damage(
+        16.0, source=artist11, damage_type="basic_melee",
+        game_state=state11,
+    )
+    assert abs((5000.0 - target11.hp) - 17.0) < 1e-6, \
+        "玄成后所有伤害应+10%（16→17）"
+    assert abs(artist11.blood_essence_value() - 508.0) < 1e-6
+
+    # 玄印：伤害实际值等量；治疗先扣玄印；上限50%
+    state12, artist12, target12, _ = duel(132121)
+    target12.hp = 4000.0
+    target12.take_damage(
+        16.0, source=artist12, damage_type="basic_melee",
+        game_state=state12,
+    )
+    assert abs(target12.blood_mark_value() - 16.0) < 1e-6
+    target12.hp = 4000.0
+    target12.heal(50.0)
+    assert abs(target12.blood_mark_value()) < 1e-6, "治疗应先扣除玄印"
+    assert abs(target12.hp - 4034.0) < 1e-6, \
+        "治疗50中先扣16玄印，仅34回复生命"
+    # 玄印上限2500，达到立即玄溃8秒；期间不衰减；8秒结束清零
+    state13, artist13, target13, _ = duel(132131)
+    target13.set_blood_mark(2492.0)
+    assert target13.blood_mark_cap() == 2500.0
+    target13.take_damage(
+        16.0, source=artist13, damage_type="basic_melee",
+        game_state=state13,
+    )
+    assert abs(target13.blood_mark_value() - 2500.0) < 1e-6
+    assert abs(target13.design_blood_collapse_timer - 8.0) < 1e-6
+    target13.process_effects(4.0, state13)
+    assert abs(target13.blood_mark_value() - 2500.0) < 1e-6, \
+        "玄溃期间玄印不应自然衰减"
+    assert abs(target13.design_blood_collapse_timer - 4.0) < 1e-6
+    target13.process_effects(4.1, state13)
+    assert target13.blood_mark_value() == 0.0
+    assert target13.design_blood_collapse_timer == 0.0
+    # 拥有玄印目标受到治疗：先扣玄印；扣到0则玄溃提前结束
+    state14, artist14, target14, _ = duel(132141)
+    target14.hp = 900.0
+    target14.set_blood_mark(10.0)
+    target14.design_blood_collapse_timer = 8.0
+    target14.heal(20.0)
+    assert abs(target14.hp - 910.0) < 1e-6
+    assert target14.blood_mark_value() == 0.0
+    assert target14.design_blood_collapse_timer == 0.0
+    # 队友对玄溃目标额外10%形毁并耗玄印；玄印归0提前结束
+    state15, artist15, target15, ally15 = duel(
+        132151, ally=True,
+    )
+    target15.set_blood_mark(10.0)
+    target15.design_blood_collapse_timer = 8.0
+    target15.take_damage(
+        100.0, source=ally15, damage_type="design_physical_probe",
+        game_state=state15,
+    )
+    assert abs((5000.0 - target15.hp) - 115.0) < 1e-6, \
+        "队友应附加本次伤害10%形毁（×1.5=15）"
+    assert target15.blood_mark_value() == 0.0
+    assert target15.design_blood_collapse_timer == 0.0, \
+        "玄印归0后玄溃应提前结束"
+    # 没有玄血武者存活时无队友形毁
+    state16, artist16, target16, ally16 = duel(
+        132161, ally=True,
+    )
+    artist16.alive = False
+    target16.set_blood_mark(10.0)
+    target16.design_blood_collapse_timer = 8.0
+    target16.take_damage(
+        100.0, source=ally16, damage_type="design_physical_probe",
+        game_state=state16,
+    )
+    assert abs((5000.0 - target16.hp) - 100.0) < 1e-6
+    assert abs(target16.blood_mark_value() - 10.0) < 1e-6
+    # 队友伤害不附加玄印
+    state17, artist17, target17, ally17 = duel(132171, ally=True)
+    target17.take_damage(
+        100.0, source=ally17, damage_type="design_physical_probe",
+        game_state=state17,
+    )
+    assert target17.blood_mark_value() == 0.0
+
+    # 形毁斩杀：HP<20%且带玄印；额外30%形毁；与玄溃乘算
+    state18, artist18, target18, _ = duel(
+        132181, enemy_hp=900.0,
+    )
+    target18.set_blood_mark(100.0)
+    target18.take_damage(
+        16.0, source=artist18, damage_type="basic_melee",
+        game_state=state18,
+    )
+    # 正常16 + 形毁floor(16×30%×1.5)=7 →23
+    assert abs((900.0 - target18.hp) - 23.0) < 1e-6, \
+        "低血斩杀额外30%形毁应造成23总伤"
+    assert abs(target18.blood_mark_value() - 116.0) < 1e-6, \
+        "玄印先+23，再因形毁消耗7，应为116"
+    assert abs(artist18.blood_essence_value() - 11.0) < 1e-6
+    # 无玄印时不触发斩杀
+    state19, artist19, target19, _ = duel(
+        132191, enemy_hp=900.0,
+    )
+    target19.take_damage(
+        16.0, source=artist19, damage_type="basic_melee",
+        game_state=state19,
+    )
+    assert abs((900.0 - target19.hp) - 16.0) < 1e-6
+    # 玄溃+低血：乘算，总伤floor(16×2.03)=32
+    state20, artist20, target20, _ = duel(
+        132201, enemy_hp=900.0,
+    )
+    target20.set_blood_mark(2500.0)
+    target20.design_blood_collapse_timer = 8.0
+    target20.take_damage(
+        16.0, source=artist20, damage_type="basic_melee",
+        game_state=state20,
+    )
+    assert abs((900.0 - target20.hp) - 32.0) < 1e-6, \
+        "玄溃与低血斩杀应乘算为32伤"
+    assert abs(target20.blood_mark_value() - 2471.0) < 1e-6, \
+        "玄印已满不增加，形毁消耗29"
+    # 形毁无视防御：目标物抗0.5，玄溃普攻仍为floor(3.2×0.5+19.2)=20
+    state21, artist21, target21, _ = duel(
+        132211, enemy_res=0.5,
+    )
+    target21.set_blood_mark(2500.0)
+    target21.design_blood_collapse_timer = 8.0
+    target21.take_damage(
+        16.0, source=artist21, damage_type="basic_melee",
+        game_state=state21,
+    )
+    assert abs((5000.0 - target21.hp) - 20.0) < 1e-6, \
+        "形毁部分应无视物抗，仅20%正常部分受抗性"
+    # 玄成+击杀低血：输出+10%后的形毁斩杀
+    state22, artist22, target22, _ = duel(
+        132221, enemy_hp=900.0,
+    )
+    artist22.set_blood_essence(1050.0)
+    artist22.set_blood_essence(500.0)
+    target22.set_blood_mark(100.0)
+    target22.take_damage(
+        16.0, source=artist22, damage_type="basic_melee",
+        game_state=state22,
+    )
+    assert abs((900.0 - target22.hp) - 25.0) < 1e-6, \
+        "玄成+斩杀：floor(17.6+7.92)=25"
+    print("[bloodartist] 玄血武者重做 OK（玄血/玄印/玄成输出 / 玄溃80%形毁 / 队友10% / 斩杀30% / MP命中8受伤5）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -13422,5 +13856,6 @@ if __name__ == "__main__":
     check_hammerman_rework()
     check_builder_rework()
     check_bastion_rework()
+    check_bloodartist_rework()
     check_boss_portraits()
     print("ALL PASS")

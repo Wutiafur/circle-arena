@@ -4594,6 +4594,16 @@ TOKEN_DAMAGE_ROWS = {
         ("过载震裂", "蓄能满60立即触发：全体敌人+2遮断强度与+1层遮断，触发1次遮断引爆；蓄能清零，自身3秒壁垒崩解双抗-15%"),
         ("不破壁垒", "累计受到伤害达最大生命15%时立即获得已损失生命30%真护盾并重置累计；每8秒最多1次；护盾无持续时间、耗尽失效"),
     ],
+    "blood_slash": [
+        ("充能规则", "普攻命中+8MP；自身受到伤害+5MP；MP上限100，满充能释放并消耗全部MP"),
+        ("玄斩", "对最近敌人3段，每段172%基础攻击力（16×1.72=27.52→27）物理伤害"),
+        ("玄溃追加", "目标处于玄溃时，每段额外追加30%基础攻击力的形毁伤害"),
+        ("玄血", "自身受伤实际伤害100%转玄血、造成伤害50%转玄血，上限自身最大生命；玄成后优先用玄血全额抵扣伤害"),
+        ("玄成", "玄血满上限永久玄成；玄血可消耗/补充；HP归零时消耗当前50%玄血等额转HP（最低1，单场1次）；自身所有伤害+10%"),
+        ("玄印", "对敌造成实际伤害等量叠加，上限目标最大生命50%；目标受到治疗/回血/吸血先等额扣玄印"),
+        ("玄溃", "玄印满上限进入8秒玄溃；期间不自然衰减；血武者对目标80%伤害转形毁、队友额外10%形毁；玄印耗0提前结束，8秒后清空"),
+        ("形毁斩杀", "目标HP<20%且带玄印时，自身所有伤害额外追加30%形毁，与玄溃乘算；形毁×1.5并无视全部防御减伤"),
+    ],
     "arrow_rain": [
         ("大箭伤害", "{RANGER_BIG_ARROW_BASE:g} + {RANGER_BIG_ARROW_ATTACK_RATIO:.0%} × 攻击力"),
         ("锁定", "后跳 {RANGER_DASH_DISTANCE:g} 距离；连接最近敌人 4 秒；期间对其普攻伤害 +50%"),
@@ -6529,14 +6539,22 @@ BASTION_QUAKE_BONUS_DURATION = 6.0
 BASTION_QUAKE_CHARGE_PER_LAYER = 12.0
 BASTION_QUAKE_EXTRA_LAYER_CAP = 5.0
 BASTION_COLOR = (168, 54, 58)
-# 132 玄血武者（暂定名）：玄血同源 / 形毁斩杀 / 三连玄斩
+# 132 玄血武者：玄血同源 / 玄成 / 玄溃·形毁 / 形毁斩杀 / 玄斩
 BLOODARTIST_JOB_NAME = "DesignRole132_blood_artist"
 BLOOD_ESSENCE_CAP_RATIO = 1.0
-BLOOD_ESSENCE_GAIN_ON_HIT_RATIO = 1.00
+BLOOD_ESSENCE_GAIN_ON_HIT_RATIO = 0.50
+BLOOD_ESSENCE_GAIN_ON_TAKEN_RATIO = 1.00
 BLOOD_SHATTER_DAMAGE_MULT = 1.5
 BLOOD_SHATTER_EXECUTE_RATIO = 0.30
 BLOOD_FUSED_SHATTER_RATIO = 0.80
 BLOOD_ALLY_SHATTER_RATIO = 0.10
+BLOOD_MARK_CAP_RATIO = 0.50
+BLOOD_COLLAPSE_DURATION = 8.0
+BLOOD_FUSED_DAMAGE_BONUS = 0.10
+BLOOD_EXECUTE_HP_RATIO = 0.20
+BLOOD_GUARD_RATIO = 0.50
+BLOOD_MP_PER_BASIC_HIT = 8.0
+BLOOD_MP_ON_DAMAGED = 5.0
 BLOOD_SLASH_HITS = 3
 BLOOD_SLASH_ATTACK_RATIO = 1.72
 # 刺客【背刺连斩】：闪到目标背后，造成 3 次（15 + 60% 攻击）物理伤害，并施加 3 秒虚弱

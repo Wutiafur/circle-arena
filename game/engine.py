@@ -9101,19 +9101,42 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, BASTION_COLOR, radius=30, thickness=4, burst_count=24)
         return True
     elif token == "blood_slash":
-        # 玄血武者【三连玄斩】：对最近敌人 3×172% 普攻物理伤害；
-        # 目标只剩玄血（HP≈0 且玄血>0）时每段追加原伤害 30% 形毁伤害
+        # 玄血武者【玄斩】：3段172%基础攻击力物理伤害；
+        # 目标处于玄溃时每段额外附加30%基础攻击力的形毁伤害
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is None:
+            return False
+        if caster.mp + 1e-6 < caster.max_mp:
             return False
         for _ in range(BLOOD_SLASH_HITS):
             if target is None or not target.alive:
                 break
-            strike = caster.get_current_basic_damage() * BLOOD_SLASH_ATTACK_RATIO
-            if getattr(target, "hp", 1.0) <= 1.0 and getattr(target, "design_blood_essence", 0.0) > 0:
-                target.take_damage(strike * (1.0 + BLOOD_SHATTER_EXECUTE_RATIO), source=caster, damage_type="design_physical_blood_slash_execute", game_state=game_state)
-            else:
-                target.take_damage(strike, source=caster, damage_type="design_physical_blood_slash", game_state=game_state)
+            strike = (
+                caster.base_attack_damage * BLOOD_SLASH_ATTACK_RATIO
+            )
+            extra_shape_base = 0.0
+            if (
+                not target.is_blood_collapsed()
+                and target.blood_mark_value() > 0
+                and target.blood_mark_cap() > 0
+                and target.blood_mark_value()
+                >= target.blood_mark_cap()
+            ):
+                target.design_blood_collapse_timer = (
+                    BLOOD_COLLAPSE_DURATION
+                )
+            if target.is_blood_collapsed():
+                extra_shape_base = (
+                    caster.base_attack_damage
+                    * BLOOD_SHATTER_EXECUTE_RATIO
+                )
+            target.take_damage(
+                strike,
+                source=caster,
+                damage_type="design_physical_blood_slash",
+                game_state=game_state,
+                blood_extra_shape_base=extra_shape_base,
+            )
             spawn_attack_impact(game_state, target.pos, BLOODARTIST_COLOR, radius=13, thickness=3, burst_count=10)
         return True
     return True
