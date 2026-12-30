@@ -15133,6 +15133,199 @@ def check_colossus_rework():
     print("[colossus] 血岩巨像重做 OK（岩拳双段 / 残血池50% / 攻击+10MP / 锁定损失150%二连跳）")
 
 
+def check_ironvow_rework():
+    """铁律守望：1秒三击窗口、80%格挡、满充能嘲讽与140%攻击力反击。"""
+    from game.character import Character
+
+    job = "DesignRole137_iron_vow"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "铁律守望"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 3200.0) < 1e-6
+    assert abs(data["attack_damage"] - 30.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 95.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 80.0) < 1e-6
+    assert config.get("mp_mode") == "damage_taken_scaled"
+    assert abs(config.get("mp_rate", 0.0) - 0.2) < 1e-6
+    assert game.IRONVOW_HIT_LIMIT == 3
+    assert abs(game.IRONVOW_WINDOW - 1.0) < 1e-6
+    assert abs(game.IRONVOW_BLOCK_REDUCTION - 0.80) < 1e-6
+    assert abs(game.IRONVOW_TAUNT_RADIUS - 80.0) < 1e-6
+    assert abs(game.IRONVOW_TAUNT_DURATION - 3.0) < 1e-6
+    assert abs(game.IRONVOW_COUNTER_RATIO - 1.40) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "每 1 秒为固定结算窗口",
+        "窗口内自身前 3 次受到的伤害正常结算",
+        "从第 4 次伤害起",
+        "减伤 80%",
+        "普通攻击、技能、持续伤害与真实伤害",
+        "头顶显示 3 颗小方石表示剩余可承受次数",
+        "窗口刷新后重新亮起",
+        "嘲讽自身 80 范围内所有敌人 3 秒",
+        "强制其攻击自己",
+        "第 4 次及之后的伤害",
+        "反击 140% 攻击力的物理伤害",
+    ):
+        assert phrase in description, "铁律守望技能描述缺少: %s" % phrase
+    assert "40% 普攻" not in description
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("嘲讽半径 80", "持续 3 秒", "格挡反击 140% 攻击力物理伤害"):
+        assert phrase in rows_text, "铁律守望技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, enemy_specs=None, enemy_res=1.0):
+        state = game.create_game_state(4, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 3200.0
+        caster.hp = 3200.0
+        caster.max_mp = 80.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        units = [caster]
+        enemies = []
+        for index, (enemy_hp, enemy_pos) in enumerate(
+            enemy_specs if enemy_specs is not None else [(10000.0, (350, 300))]
+        ):
+            enemy = Character(
+                "DesignRole79_outlaw",
+                id_base + 10 + index,
+                enemy_pos,
+                owner_id=2,
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.max_hp = 10000.0
+            enemy.hp = float(enemy_hp)
+            enemy.physical_resistance = enemy_res
+            enemy.spell_resistance = enemy_res
+            units.append(enemy)
+            enemies.append(enemy)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, enemies
+
+    # 没有嘲讽时：前 3 次正常，第 4/5 次减伤 80%，只格挡不反击
+    state0, caster0, enemies0 = build(137001)
+    damages0 = [
+        ("design_physical_basic", 100.0),
+        ("design_spell_probe", 100.0),
+        ("true_poison_dot", 100.0),
+        ("design_physical_skill", 100.0),
+        ("true_skill", 100.0),
+    ]
+    for index, (damage_type, amount) in enumerate(damages0, 1):
+        caster0.take_damage(
+            amount,
+            source=enemies0[0],
+            damage_type=damage_type,
+            game_state=state0,
+        )
+        assert caster0.design_ironvow_hits == index
+        if index <= 3:
+            assert abs(caster0.hp - (3200.0 - 100.0 * index)) < 1e-6
+        else:
+            assert abs(caster0.hp - (2900.0 - 20.0 * (index - 3))) < 1e-6
+            assert abs(caster0.design_ironvow_block_flash - 0.25) < 1e-6
+    assert abs(caster0.hp - 2860.0) < 1e-6
+    assert abs(enemies0[0].hp - 10000.0) < 1e-6, "无嘲讽不反击"
+    # 固定 1 秒窗口：0.5 秒不刷新，满 1 秒才刷新并重新亮起三颗石
+    caster0.update_ironvow(0.5, state0)
+    assert caster0.design_ironvow_hits == 5
+    assert max(0, game.IRONVOW_HIT_LIMIT - caster0.design_ironvow_hits) == 0
+    caster0.update_ironvow(0.5, state0)
+    assert caster0.design_ironvow_hits == 0
+    assert max(0, game.IRONVOW_HIT_LIMIT - caster0.design_ironvow_hits) == 3
+    caster0.take_damage(
+        100.0, source=enemies0[0],
+        damage_type="design_physical_basic",
+        game_state=state0,
+    )
+    assert abs(caster0.hp - 2760.0) < 1e-6, "窗口刷新后重新从正常结算开始"
+    assert caster0.design_ironvow_hits == 1
+
+    # 嘲讽80范围内所有敌人3秒，80距离边界；80范围外不嘲讽
+    state2, caster2, enemies2 = build(
+        137021,
+        mp=80.0,
+        enemy_specs=[(10000.0, (380, 300)), (10000.0, (430, 300))],
+    )
+    caster2.cast_skill(state2)
+    assert abs(caster2.mp) < 1e-6, "满80MP释放后清空"
+    assert abs(caster2.design_ironvow_taunt_timer - 3.0) < 1e-6
+    assert abs(enemies2[0].design_taunt_timer - 3.0) < 1e-6
+    assert enemies2[0].design_taunt_owner_id == 1
+    assert abs(enemies2[1].design_taunt_timer) < 1e-6, "80范围外不嘲讽"
+    # 满80MP自动施放
+    state3, caster3, enemies3 = build(137031, mp=80.0)
+    caster3.process_effects(0.1, state3)
+    assert abs(caster3.mp) < 1e-6
+    assert abs(caster3.design_ironvow_taunt_timer - 3.0) < 1e-6
+
+    # 嘲讽期间前3次不反击；第4次起每次格挡反击42（30×140%）
+    state4, caster4, enemies4 = build(137041, mp=80.0)
+    caster4.cast_skill(state4)
+    for index, (damage_type, amount) in enumerate(damages0, 1):
+        before_enemy_hp = enemies4[0].hp
+        caster4.take_damage(
+            amount,
+            source=enemies4[0],
+            damage_type=damage_type,
+            game_state=state4,
+        )
+        if index <= 3:
+            assert abs(enemies4[0].hp - before_enemy_hp) < 1e-6, \
+                "前3次正常伤害不反击"
+        else:
+            assert abs((before_enemy_hp - enemies4[0].hp) - 42.0) < 1e-6, \
+                "每次格挡反击140%攻击力=42"
+    assert abs(caster4.hp - 2860.0) < 1e-6
+    assert abs(enemies4[0].hp - 9916.0) < 1e-6
+    assert caster4.design_ironvow_hits == 5
+    # 嘲讽在3秒后结束：即使继续被格挡也不再反击
+    state5, caster5, enemies5 = build(137051, mp=80.0)
+    caster5.cast_skill(state5)
+    caster5.update_ironvow(3.0, state5)
+    assert caster5.design_ironvow_taunt_timer == 0.0
+    for _ in range(5):
+        caster5.take_damage(
+            100.0, source=enemies5[0],
+            damage_type="design_physical_basic",
+            game_state=state5,
+        )
+    assert abs(caster5.hp - 2860.0) < 1e-6
+    assert abs(enemies5[0].hp - 10000.0) < 1e-6, "嘲讽结束后格挡不反击"
+    # 反击为物理伤害，受目标物理抗性影响
+    state6, caster6, enemies6 = build(137061, mp=80.0, enemy_res=0.5)
+    caster6.cast_skill(state6)
+    for _ in range(3):
+        caster6.take_damage(
+            100.0, source=enemies6[0],
+            damage_type="design_physical_basic",
+            game_state=state6,
+        )
+    caster6.take_damage(
+        100.0, source=enemies6[0],
+        damage_type="design_physical_skill",
+        game_state=state6,
+    )
+    assert abs(caster6.hp - 2880.0) < 1e-6
+    assert abs((10000.0 - enemies6[0].hp) - 21.0) < 1e-6, \
+        "反击42经50%物抗后=21"
+    # 伤害充能沿用：每受4点伤害+1%MP
+    assert abs(caster0.mp - 80.0) < 1e-6
+    assert abs(caster6.mp - 80.0) < 1e-6
+
+    print("[ironvow] 铁律守望重做 OK（1秒3击窗口 / 80%格挡 / 满80MP嘲讽 / 140%反击）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -15264,5 +15457,6 @@ if __name__ == "__main__":
     check_rainmender_rework()
     check_ripple_miko_rework()
     check_colossus_rework()
+    check_ironvow_rework()
     check_boss_portraits()
     print("ALL PASS")

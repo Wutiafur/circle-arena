@@ -10225,7 +10225,7 @@ class Character:
             self.gain_mp(self.config["mp_rate"], "damage_event_any")
 
         # 137 铁律守望【三击铁律】：每 1 秒窗口内前 3 次伤害正常结算，之后的伤害减伤 80%；
-        # 嘲讽期间每次被格挡，立刻对来源反击 40% 普攻物理伤害（反击本身不再触发反击）
+        # 嘲讽期间每次被格挡，立刻对来源反击 140% 攻击力的物理伤害（反击本身不再触发反击）
         if self.job_name == IRONVOW_JOB_NAME and source_character is not self and damage > 0:
             self.design_ironvow_hits += 1
             if self.design_ironvow_hits > IRONVOW_HIT_LIMIT:
@@ -12703,6 +12703,11 @@ class Character:
             if not getattr(self, "_colossus_update_ran", False):
                 self.update_colossus(dt, game_state)
             self._colossus_update_ran = False
+        # 137 铁律守望：支持通过 process_effects 单独推进受击窗口与嘲讽计时
+        if self.job_name == IRONVOW_JOB_NAME:
+            if not getattr(self, "_ironvow_update_ran", False):
+                self.update_ironvow(dt, game_state)
+            self._ironvow_update_ran = False
         # 134 曦光祝祷庇护：所有角色统一在状态更新中递减
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(
@@ -13914,6 +13919,8 @@ class Character:
         if self.job_name == COLOSSUS_JOB_NAME:
             self._colossus_update_ran = True
         self.update_colossus(dt, game_state)
+        if self.job_name == IRONVOW_JOB_NAME:
+            self._ironvow_update_ran = True
         self.update_ironvow(dt, game_state)
         self.update_volley(dt, game_state)
         self.update_aether(dt, game_state)

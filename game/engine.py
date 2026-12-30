@@ -6638,7 +6638,7 @@ def cast_design_skill(caster, game_state, token=None):
         caster.design_volley_barrage_cooldown = 0.0
         spawn_attack_impact(game_state, caster.pos, VOLLEY_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "ironvow_taunt":
-        # 137 铁律守望【铁律嘲讽】：范围内敌人 3 秒内强制攻击自己；期间每次被格挡反击 40% 普攻伤害
+        # 137 铁律守望【铁律嘲讽】：范围内敌人3秒强制攻击自己；期间每次被格挡反击140%攻击力物理伤害
         caster.design_ironvow_taunt_timer = IRONVOW_TAUNT_DURATION
         caster.design_taunt_timer = max(caster.design_taunt_timer, IRONVOW_TAUNT_DURATION)
         taunted = 0

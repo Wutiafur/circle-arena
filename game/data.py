@@ -4541,7 +4541,8 @@ TOKEN_DAMAGE_ROWS = {
         ("百鬼夜行", "半径55内带惧意敌人受到（50+10×层数）法术伤害；满5层额外恐惧1.2秒并清除全部惧意"),
     ],
     "ironvow_taunt": [("嘲讽半径", "{IRONVOW_TAUNT_RADIUS:g}"),
-                      ("持续", "{IRONVOW_TAUNT_DURATION:g} 秒")],
+    ("持续", "{IRONVOW_TAUNT_DURATION:g} 秒"),
+    ("格挡反击", "{IRONVOW_COUNTER_RATIO:.0%} 攻击力物理伤害")],
     "crimson_frenzy": [
         ("血刃疾袭", "每次普攻动作+1层；每层+2%攻速，上限80层(+160%)；二连击单次动作只+1层；连续5秒未普攻后第6秒起每秒-2层，直至归零或重新普攻"),
         ("噬血本能", "普攻实际伤害的{CRIMSON_LIFESTEAL_RATIO:.0%}回复生命；二连击每段独立；护盾吸收部分不触发吸血"),
@@ -6668,7 +6669,7 @@ IRONVOW_WINDOW = 1.0
 IRONVOW_BLOCK_REDUCTION = 0.80
 IRONVOW_TAUNT_RADIUS = 80.0  # 嘲讽半径（像素）
 IRONVOW_TAUNT_DURATION = 3.0
-IRONVOW_COUNTER_RATIO = 0.40
+IRONVOW_COUNTER_RATIO = 1.40
 IRONVOW_COLOR = (126, 132, 118)
 IRONVOW_STONE_COLOR = (196, 204, 190)
 # 138 千刃游侠（远程物理）：每 5 次普攻追加 20% 弹丸 / 连射压制
