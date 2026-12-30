@@ -6127,10 +6127,6 @@ def fire_design_basic_attack(attacker, target, game_state):
                 # 追加法术伤害并回复自身生命
                 if role_num == 49:
                     attacker.trigger_flesh_mark_on_hit(target, game_state)
-                # 133 赤刃血姬【噬血本能】：普攻命中回复该次伤害 20%（二连击每段分别结算）
-                if role_num == 133:
-                    attacker.heal(dealt * CRIMSON_LIFESTEAL_RATIO)
-                    spawn_damage_text(game_state, attacker, 0.0, text="+%d" % round(dealt * CRIMSON_LIFESTEAL_RATIO), color=CRIMSON_HILITE_COLOR)
                 # 145 断界剑豪【刃痕】：普攻命中叠 1 层（最多 5 层）
                 if role_num == 145:
                     attacker.apply_rift_mark(target, game_state)
@@ -6503,7 +6499,9 @@ def cast_design_skill(caster, game_state, token=None):
         caster.clear_control_states()
         caster.sunfire_fire_timer = SUNFIRE_FIRE_DURATION
     elif token == "crimson_frenzy":
-        # 133 赤刃血姬【狂血二连】：10 秒内普攻变二连击、每段 +80% 攻击力、75% 物理闪避
+        # 133 赤刃血姬【狂血二连】：10 秒内普攻变二连击、攻击力+80%、75% 物理闪避
+        if caster.mp + 1e-6 < caster.max_mp:
+            return False
         caster.design_crimson_frenzy_timer = CRIMSON_FRENZY_DURATION
         caster.design_crimson_frenzy_pulse = 0.0
         game_state["beam_events"].append(BeamEvent(caster.pos, caster.pos + pygame.Vector2(0, -1) * 46.0, CRIMSON_COLOR))

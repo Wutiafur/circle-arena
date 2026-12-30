@@ -4542,8 +4542,12 @@ TOKEN_DAMAGE_ROWS = {
     ],
     "ironvow_taunt": [("嘲讽半径", "{IRONVOW_TAUNT_RADIUS:g}"),
                       ("持续", "{IRONVOW_TAUNT_DURATION:g} 秒")],
-    "crimson_frenzy": [("癫狂持续", "{CRIMSON_FRENZY_DURATION:g} 秒"),
-                       ("癫狂攻击加成", "{CRIMSON_FRENZY_ATTACK_BONUS:.0%}")],
+    "crimson_frenzy": [
+        ("血刃疾袭", "每次普攻动作+1层；每层+2%攻速，上限80层(+160%)；二连击单次动作只+1层；连续5秒未普攻后第6秒起每秒-2层，直至归零或重新普攻"),
+        ("噬血本能", "普攻实际伤害的{CRIMSON_LIFESTEAL_RATIO:.0%}回复生命；二连击每段独立；护盾吸收部分不触发吸血"),
+        ("充能规则", "每次普攻命中敌方+6MP；MP上限100，满充能释放并消耗全部MP"),
+        ("狂血二连", "进入狂血{CRIMSON_FRENZY_DURATION:g}秒：普攻二连击（两段独立物理伤害，均享受普攻加成）；攻击力+{CRIMSON_FRENZY_ATTACK_BONUS:.0%}；{CRIMSON_FRENZY_DODGE_CHANCE:.0%}物理闪避（仅物理，法术/真伤正常）；期间无法获得主动充能；不可叠加，重复释放只刷新时长"),
+    ],
     # ---- 第三批 ----
     "dragon_sweep": [
         ("雷木双形", "默认雷形态，仅由龙腾四海切换；雷形态物理近战、攻速+30%、受伤-20%、每3秒电击最近敌人造成4×攻击力真实伤害；木形态法术中远程、射程+50%、每4秒回复2%最大生命；两形态均有标识"),
@@ -6570,13 +6574,19 @@ BLOODARTIST_COLOR = (170, 50, 70)
 # 133 赤刃血姬：血刃疾袭（普攻叠攻速）/ 噬血本能（普攻吸血）/ 狂血二连（二连击+攻击力+物理闪避）
 CRIMSON_JOB_NAME = "DesignRole133_crimson_blade"
 CRIMSON_AS_PER_STACK = 0.02
-CRIMSON_AS_STACK_MAX = 150
+CRIMSON_AS_STACK_MAX = 80
 CRIMSON_AS_IDLE_DECAY_INTERVAL = 5.0
-CRIMSON_LIFESTEAL_RATIO = 0.20
+CRIMSON_AS_DECAY_START = 5.0
+CRIMSON_AS_DECAY_INTERVAL = 1.0
+CRIMSON_AS_DECAY_PER_TICK = 2
+CRIMSON_AS_DECAY_PER_SECOND = 2
+CRIMSON_LIFESTEAL_RATIO = 0.40
 CRIMSON_FRENZY_DURATION = 10.0
 CRIMSON_FRENZY_ATTACK_BONUS = 0.80
 CRIMSON_FRENZY_DODGE_CHANCE = 0.75
 CRIMSON_FRENZY_HITS = 2
+CRIMSON_MP_PER_HIT = 6.0
+CRIMSON_MP_MAX = 100.0
 CRIMSON_COLOR = (226, 74, 96)
 CRIMSON_HILITE_COLOR = (255, 214, 224)
 # 134 曦光祭司（治疗型辅助）：普攻治疗友方 / 余晖回响追疗 / 曦光祝祷群体治疗
@@ -7296,6 +7306,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "Behemoth": 90.0,
     # 131 重垒壁：主动【全场震裂】180MP
     "DesignRole131_bastion": 180.0,
+    # 133 赤刃血姬：主动【狂血二连】100MP，普攻命中+6MP
+    "DesignRole133_crimson_blade": 100.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限

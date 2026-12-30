@@ -642,6 +642,7 @@ class Character:
         # 133 赤刃血姬：血刃疾袭（攻速叠层）/ 狂血二连（二连击 + 攻击力 + 物理闪避）
         self.design_crimson_stacks = 0
         self.design_crimson_stack_idle = 0.0
+        self.design_crimson_decay_ticks = 0
         self.design_crimson_frenzy_timer = 0.0
         self.design_crimson_frenzy_pulse = 0.0
         # 134 曦光祭司：余晖回响（3 秒后追疗排期）+ 曦光祝祷减伤（挂给任意角色）
@@ -1809,7 +1810,7 @@ class Character:
             damage += PRELATE_LEAVATIN_ATTACK_BONUS
         if self.prelate_bless:
             damage *= 1.0 + PRELATE_FORT_DAMAGE
-        # 133 赤刃血姬【狂血二连】：技能期间每段普攻伤害 +80%
+        # 133 赤刃血姬【狂血二连】：技能期间攻击力 +80%
         if self.job_name == CRIMSON_JOB_NAME and self.design_crimson_frenzy_timer > 0:
             damage *= 1.0 + CRIMSON_FRENZY_ATTACK_BONUS
         # 139 虚蓝咒士【枯竭回响】：MP 越空，法术伤害越高（空蓝 +40%）
@@ -2401,7 +2402,7 @@ class Character:
                 COLLECTOR_FERVOR_CAP, int(self.design_collect_fervor)
             )
             multiplier /= 1.0 + collect_stacks * COLLECTOR_FERVOR_PER_STACK
-        # 133 赤刃血姬【血刃疾袭】：每层普攻后 +2% 攻速（上限 150 层）
+        # 133 赤刃血姬【血刃疾袭】：每层普攻后 +2% 攻速（上限 80 层）
         if self.job_name == CRIMSON_JOB_NAME and self.design_crimson_stacks > 0:
             multiplier /= 1.0 + min(CRIMSON_AS_STACK_MAX, self.design_crimson_stacks) * CRIMSON_AS_PER_STACK
         if self.is_windstorm_fox() and self.windstorm_qi_stacks > 0:
@@ -3739,7 +3740,8 @@ class Character:
             )
 
     def update_crimson_frenzy(self, dt, game_state):
-        """133 赤刃血姬：狂血计时 + 攻速叠层闲置衰减（5 秒未普攻后每 5 秒掉 1 层）。"""
+        """133 赤刃血姬：狂血计时 + 血刃闲置衰减。
+        连续5秒未普攻后，从第6秒开始每秒失去2层，直至归零或重新普攻。"""
         if self.job_name != CRIMSON_JOB_NAME:
             return
         if self.design_crimson_frenzy_timer > 0:
@@ -3747,12 +3749,31 @@ class Character:
             self.design_crimson_frenzy_pulse += dt
         if self.design_crimson_stacks > 0:
             self.design_crimson_stack_idle += dt
-            while self.design_crimson_stack_idle >= CRIMSON_AS_IDLE_DECAY_INTERVAL:
-                self.design_crimson_stack_idle -= CRIMSON_AS_IDLE_DECAY_INTERVAL
-                self.design_crimson_stacks = max(0, self.design_crimson_stacks - 1)
-                if self.design_crimson_stacks == 0:
-                    self.design_crimson_stack_idle = 0.0
-                    break
+            if self.design_crimson_stack_idle >= CRIMSON_AS_DECAY_START:
+                due_ticks = int(
+                    math.floor(
+                        (
+                            self.design_crimson_stack_idle
+                            - CRIMSON_AS_DECAY_START
+                        )
+                        / CRIMSON_AS_DECAY_INTERVAL
+                        + 1e-9
+                    )
+                )
+                if due_ticks > self.design_crimson_decay_ticks:
+                    lose = (
+                        due_ticks - self.design_crimson_decay_ticks
+                    ) * CRIMSON_AS_DECAY_PER_TICK
+                    self.design_crimson_stacks = max(
+                        0, self.design_crimson_stacks - lose
+                    )
+                    self.design_crimson_decay_ticks = due_ticks
+            if self.design_crimson_stacks == 0:
+                self.design_crimson_stack_idle = 0.0
+                self.design_crimson_decay_ticks = 0
+        else:
+            self.design_crimson_stack_idle = 0.0
+            self.design_crimson_decay_ticks = 0
 
     def apply_jurist_stack(self, target, game_state=None):
         """141 蓝律巫祝【蓝律】：普攻命中给目标挂 1 层（最多 4 层，7 秒，命中刷新）。"""
@@ -8697,6 +8718,7 @@ class Character:
             # 133 赤刃血姬【血刃疾袭】：每次普攻 +1 层攻速（二连击只算 1 次普攻）
             self.design_crimson_stacks = min(CRIMSON_AS_STACK_MAX, self.design_crimson_stacks + 1)
             self.design_crimson_stack_idle = 0.0
+            self.design_crimson_decay_ticks = 0
         if self.config["mp_mode"] == "attack_count":
             self.gain_mp(self.config["mp_rate"], "attack")
         if self.job_name == "Illusionist" and self.illusion_mirror_stacks > 0:
@@ -10312,6 +10334,12 @@ class Character:
                 self.blood_essence_value() - blood_absorb
             )
             damage -= blood_absorb
+        # 通用取整：赤刃血姬造成的最终伤害向下取整
+        if (
+            source_character is not None
+            and source_character.job_name == CRIMSON_JOB_NAME
+        ):
+            damage = float(math.floor(damage))
         pre_damage_hp = self.hp
         actual_damage_taken = damage
         self.damageTaken += damage
@@ -11038,6 +11066,39 @@ class Character:
                 self.add_blood_mark(
                     float(math.floor(actual_damage_taken))
                 )
+        # 133 赤刃血姬【噬血本能】：普攻实际伤害40%回复，护盾吸收部分不计
+        if (
+            actual_damage_taken > 0
+            and source_character is not None
+            and source_character is not self
+            and source_character.job_name == CRIMSON_JOB_NAME
+        ):
+            crimson_dt = str(damage_type)
+            crimson_basic_hit = (
+                crimson_dt
+                in {"basic", "basic_melee", "basic_ranged"}
+                or crimson_dt.startswith("basic_")
+                or crimson_dt.endswith("_basic")
+                or crimson_dt.endswith("_basic_melee")
+                or crimson_dt.startswith("weapon_")
+            )
+            if crimson_basic_hit:
+                crimson_heal = float(
+                    math.floor(
+                        actual_damage_taken
+                        * CRIMSON_LIFESTEAL_RATIO
+                    )
+                )
+                if crimson_heal > 0:
+                    source_character.heal(crimson_heal)
+                    if game_state is not None:
+                        spawn_damage_text(
+                            game_state,
+                            source_character,
+                            0.0,
+                            text="+%d" % int(crimson_heal),
+                            color=CRIMSON_HILITE_COLOR,
+                        )
         if blood_shape_consume > 0 and self.alive:
             self.consume_blood_mark(blood_shape_consume)
         # 98 勇者·挨打升级：每次受到伤害获得 5 经验
@@ -11542,6 +11603,10 @@ class Character:
         return healed
 
     def fire_melee_attack(self, target, game_state):
+        if self.job_name == CRIMSON_JOB_NAME:
+            # 设计角色普攻统一走设计普攻管线（含狂血二连与命中结算）
+            self.fire_basic_attack(target, game_state)
+            return
         if self.is_soul_casket():
             return
         if self.design_fear_timer > 0:
@@ -12569,6 +12634,12 @@ class Character:
                 self.warlock_charge_timer += WARLOCK_CHARGE_INTERVAL
 
     def process_effects(self, dt, game_state):
+        # 133 赤刃血姬：支持通过 process_effects 单独推进狂血计时/闲置衰减；
+        # Character.update 已在本帧调用过 update_crimson_frenzy 时跳过，避免重复。
+        if self.job_name == CRIMSON_JOB_NAME:
+            if not getattr(self, "_crimson_update_ran", False):
+                self.update_crimson_frenzy(dt, game_state)
+            self._crimson_update_ran = False
         # 88 火药桶：死亡倒计时期间保持可移动，仅推进自爆计时
         if self.job_name == POWDER_KEG_JOB_NAME and getattr(self, "design_powder_dying", False):
             self.hp = 0.0
@@ -13755,6 +13826,8 @@ class Character:
         self.update_chargemaster(dt, game_state)
         self.update_hammerman(dt, game_state)
         self.update_builder(dt, game_state)
+        if self.job_name == CRIMSON_JOB_NAME:
+            self._crimson_update_ran = True
         self.update_crimson_frenzy(dt, game_state)
         self.update_rainmender(dt, game_state)
         self.update_colossus(dt, game_state)

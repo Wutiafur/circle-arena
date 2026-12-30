@@ -291,7 +291,7 @@ ROLE_CONFIG_OVERRIDES = {
     130: {"skill_token": "builder_construct", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 8.0},
     131: {"skill_token": "bastion_quake", "basic_damage_kind": "physical", "mp_mode": "passive", "mp_rate": 8.0},
    132: {"skill_token": "blood_slash", "basic_damage_kind": "physical", "mp_mode": "custom", "mp_rate": 0.0, "attack_interval": 1.2},
-    133: {"skill_token": "crimson_frenzy", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 8.0},
+   133: {"skill_token": "crimson_frenzy", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 6.0},
     134: {"skill_token": "dawn_blessing", "basic_damage_kind": "spell"},
     135: {"skill_token": "ripple_blessing", "basic_damage_kind": "spell", "attack_range": 300.0},
     136: {"skill_token": "colossus_slam", "basic_damage_kind": "physical"},

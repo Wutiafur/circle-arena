@@ -13730,6 +13730,330 @@ def check_bloodartist_rework():
     print("[bloodartist] 玄血武者重做 OK（玄血/玄印/玄成输出 / 玄溃80%形毁 / 队友10% / 斩杀30% / MP命中8受伤5）")
 
 
+def check_crimson_blade_rework():
+    """赤刃血姬：血刃疾袭、噬血本能、狂血二连与物理闪避。"""
+    from unittest.mock import patch
+
+    from game.character import Character
+
+    job = "DesignRole133_crimson_blade"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "赤刃血姬"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1400.0) < 1e-6
+    assert abs(data["attack_damage"] - 22.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.8) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 6.0) < 1e-6
+    assert abs(game.CRIMSON_AS_PER_STACK - 0.02) < 1e-6
+    assert game.CRIMSON_AS_STACK_MAX == 80
+    assert abs(game.CRIMSON_AS_DECAY_START - 5.0) < 1e-6
+    assert abs(game.CRIMSON_AS_DECAY_INTERVAL - 1.0) < 1e-6
+    assert game.CRIMSON_AS_DECAY_PER_TICK == 2
+    assert abs(game.CRIMSON_LIFESTEAL_RATIO - 0.40) < 1e-6
+    assert abs(game.CRIMSON_FRENZY_DURATION - 10.0) < 1e-6
+    assert abs(game.CRIMSON_FRENZY_ATTACK_BONUS - 0.80) < 1e-6
+    assert abs(game.CRIMSON_FRENZY_DODGE_CHANCE - 0.75) < 1e-6
+    assert game.CRIMSON_FRENZY_HITS == 2
+    assert abs(game.CRIMSON_MP_PER_HIT - 6.0) < 1e-6
+    assert abs(game.CRIMSON_MP_MAX - 100.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每完成一次普攻动作后获得 1 层【血刃】",
+                   "每层提供 2% 攻击速度",
+                   "最多叠加 80 层（+160% 攻击速度）",
+                   "狂血状态下的二连击每次普攻动作仅叠加 1 层",
+                   "连续 5 秒未发动普攻",
+                   "从第 6 秒开始每秒失去 2 层血刃",
+                   "回复本次实际造成伤害值 40% 的生命",
+                   "每段伤害独立结算吸血",
+                   "对护盾造成的伤害不触发吸血",
+                   "每次普攻命中敌方目标+6MP，MP上限100",
+                   "满充能释放并消耗全部MP",
+                   "进入【狂血】状态 10 秒",
+                   "每次普攻动作触发两段独立物理伤害结算",
+                   "两段均享受普攻相关加成",
+                   "攻击力提升 80%",
+                   "75% 物理闪避概率",
+                   "仅物理伤害可闪避，法术伤害与真实伤害照常承受",
+                   "状态持续期间无法获得主动技能充能",
+                   "狂血状态不可叠加，重复释放仅刷新状态时长",
+                   "所有伤害、治疗、层数、充能计算向下取整"):
+        assert phrase in description, "赤刃血姬技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每次普攻动作+1层；每层+2%攻速，上限80层(+160%)",
+                   "二连击单次动作只+1层；连续5秒未普攻后第6秒起每秒-2层",
+                   "普攻实际伤害的40%回复生命",
+                   "护盾吸收部分不触发吸血",
+                   "每次普攻命中敌方+6MP；MP上限100，满充能释放并消耗全部MP",
+                   "普攻二连击（两段独立物理伤害，均享受普攻加成）",
+                   "攻击力+80%",
+                   "75%物理闪避（仅物理，法术/真伤正常）",
+                   "期间无法获得主动充能；不可叠加，重复释放只刷新时长"):
+        assert phrase in rows_text, "赤刃血姬技能伤害展示缺少: %s" % phrase
+
+    def duel(
+        id_base,
+        mp=0.0,
+        hp=1400.0,
+        enemy_hp=10000.0,
+        enemy_res=1.0,
+        shield=0.0,
+    ):
+        state = game.create_game_state(2, False)
+        blade = Character(job, id_base, (300, 300), owner_id=1)
+        blade.spawn_fx_timer = 0.0
+        blade.physical_resistance = 1.0
+        blade.spell_resistance = 1.0
+        blade.max_hp = 1400.0
+        blade.hp = float(hp)
+        blade.max_mp = 100.0
+        blade.mp = float(mp)
+        target = Character(
+            "DesignRole79_outlaw", id_base + 1, (330, 300), owner_id=2
+        )
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = float(enemy_res)
+        target.spell_resistance = 1.0
+        target.max_hp = float(enemy_hp)
+        target.hp = float(enemy_hp)
+        target.true_shield = float(shield)
+        state["characters"] = [blade, target]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, blade, target
+
+    # 普攻动作：+1血刃、+6MP、吸血40%且向下取整；攻击间隔0.8
+    state0, blade0, target0 = duel(133001, hp=1000.0)
+    assert abs(blade0.get_basic_attack_cooldown() - 0.8) < 1e-6
+    blade0.fire_basic_attack(target0, state0)
+    assert abs((10000.0 - target0.hp) - 22.0) < 1e-6
+    assert abs(blade0.design_crimson_stacks - 1) < 1e-6
+    assert abs(blade0.mp - 6.0) < 1e-6, "普攻命中应+6MP"
+    assert abs(blade0.hp - 1008.0) < 1e-6, "吸血应floor(22×40%)=8"
+    assert abs(blade0.design_crimson_stack_idle) < 1e-6
+    assert abs(blade0.design_crimson_decay_ticks) < 1e-6
+    # 每层+2%攻速，最高80层即0.8/2.6
+    blade0.design_crimson_stacks = 1
+    assert abs(
+        blade0.get_basic_attack_cooldown() - 0.8 / 1.02
+    ) < 1e-6
+    blade0.design_crimson_stacks = 80
+    assert abs(
+        blade0.get_basic_attack_cooldown() - 0.8 / 2.6
+    ) < 1e-6
+    # 叠层上限80，超出不增加
+    state1, blade1, target1 = duel(133011)
+    blade1.design_crimson_stacks = 79
+    blade1.fire_basic_attack(target1, state1)
+    assert blade1.design_crimson_stacks == 80
+    blade1.fire_basic_attack(target1, state1)
+    assert blade1.design_crimson_stacks == 80
+    # MP自然不回复；MP上限100
+    state2, blade2, target2 = duel(133021)
+    blade2.process_effects(5.0, state2)
+    assert abs(blade2.mp) < 1e-6, "赤刃血姬不应有自然MP回复"
+    blade2.mp = 96.0
+    blade2.fire_basic_attack(target2, state2)
+    assert abs(blade2.mp - 100.0) < 1e-6, "MP上限应为100"
+
+    # 噬血本能：护盾吸收部分不触发吸血
+    state3, blade3, target3 = duel(
+        133031, hp=1000.0, shield=10.0
+    )
+    blade3.fire_basic_attack(target3, state3)
+    assert abs((10000.0 - target3.hp) - 12.0) < 1e-6
+    assert abs(target3.true_shield) < 1e-6
+    assert abs(blade3.hp - 1004.0) < 1e-6, \
+        "护盾10吸收后实际伤害12，吸血floor(12×40%)=4"
+    state4, blade4, target4 = duel(
+        133041, hp=1000.0, shield=50.0
+    )
+    blade4.fire_basic_attack(target4, state4)
+    assert abs(target4.hp - 10000.0) < 1e-6
+    assert abs(target4.true_shield - 28.0) < 1e-6
+    assert abs(blade4.hp - 1000.0) < 1e-6, \
+        "全额护盾吸收时不得触发吸血"
+    # 防御后实际伤害向下取整，吸血按实际伤害
+    state5, blade5, target5 = duel(
+        133051, hp=1000.0, enemy_res=0.5
+    )
+    blade5.fire_basic_attack(target5, state5)
+    assert abs((10000.0 - target5.hp) - 11.0) < 1e-6
+    assert abs(blade5.hp - 1004.0) < 1e-6
+
+    # 血刃闲置衰减：连续5秒不普攻，第6秒开始每秒-2层
+    state6, blade6, target6 = duel(133061)
+    blade6.design_crimson_stacks = 10
+    blade6.update_crimson_frenzy(5.0, state6)
+    assert blade6.design_crimson_stacks == 10, "5秒内不应掉层"
+    blade6.update_crimson_frenzy(0.9, state6)
+    assert blade6.design_crimson_stacks == 10, "第6秒前不应掉层"
+    blade6.update_crimson_frenzy(0.1, state6)
+    assert blade6.design_crimson_stacks == 8, "第6秒开始每秒掉2层"
+    blade6.update_crimson_frenzy(1.0, state6)
+    assert blade6.design_crimson_stacks == 6
+    # 重新普攻后重置闲置计时与衰减进度，且只加1层
+    state7, blade7, target7 = duel(133071)
+    blade7.design_crimson_stacks = 10
+    blade7.update_crimson_frenzy(5.9, state7)
+    assert blade7.design_crimson_stacks == 10
+    blade7.fire_basic_attack(target7, state7)
+    assert blade7.design_crimson_stacks == 11
+    assert abs(blade7.design_crimson_stack_idle) < 1e-6
+    assert abs(blade7.design_crimson_decay_ticks) < 1e-6
+    blade7.update_crimson_frenzy(5.0, state7)
+    assert blade7.design_crimson_stacks == 11
+    blade7.update_crimson_frenzy(1.0, state7)
+    assert blade7.design_crimson_stacks == 9
+    # 掉到0后停止，不出现负数
+    state8, blade8, target8 = duel(133081)
+    blade8.design_crimson_stacks = 1
+    blade8.update_crimson_frenzy(5.9, state8)
+    blade8.update_crimson_frenzy(0.1, state8)
+    assert blade8.design_crimson_stacks == 0
+    blade8.update_crimson_frenzy(10.0, state8)
+    assert blade8.design_crimson_stacks == 0
+    # 单独调用 process_effects 也能推进闲置衰减
+    state8b, blade8b, target8b = duel(133085)
+    blade8b.design_crimson_stacks = 10
+    blade8b.process_effects(6.0, state8b)
+    assert blade8b.design_crimson_stacks == 8
+
+    # 主动：MP不足不释放；满100释放、清空MP、进入10秒狂血
+    state9, blade9, target9 = duel(133091, mp=50.0)
+    blade9.cast_skill(state9)
+    assert abs(blade9.mp - 50.0) < 1e-6
+    assert abs(blade9.design_crimson_frenzy_timer) < 1e-6, \
+        "MP不足不得进入狂血"
+    state10, blade10, target10 = duel(
+        133101, mp=100.0, hp=1000.0
+    )
+    blade10.cast_skill(state10)
+    assert abs(blade10.mp) < 1e-6
+    assert abs(blade10.design_crimson_frenzy_timer - 10.0) < 1e-6
+    assert abs(target10.hp - 10000.0) < 1e-6, "狂血二连不应直接造成伤害"
+    # 狂血二连：二连击每段floor(22×1.8)=39；每段独立吸血floor(39×40%)=15
+    blade10.fire_basic_attack(target10, state10)
+    assert abs((10000.0 - target10.hp) - 78.0) < 1e-6, \
+        "狂血二连应两段共78"
+    assert abs(blade10.hp - 1030.0) < 1e-6, \
+        "二连击两段各吸血15，共30"
+    assert blade10.design_crimson_stacks == 1, \
+        "狂血二连单次普攻只叠1层血刃"
+    assert abs(blade10.mp) < 1e-6, "狂血期间不得获得MP"
+    # 二连击每段独立处理护盾与实际伤害
+    state11, blade11, target11 = duel(
+        133111, mp=100.0, hp=1000.0, shield=10.0
+    )
+    blade11.cast_skill(state11)
+    blade11.fire_basic_attack(target11, state11)
+    # 第一段39：护盾10吸收、HP29；吸血floor(29×40%)=11
+    # 第二段39：HP39；吸血floor(39×40%)=15
+    assert abs((10000.0 - target11.hp) - 68.0) < 1e-6
+    assert abs(target11.true_shield) < 1e-6
+    assert abs(blade11.hp - 1026.0) < 1e-6, \
+        "二连击各段按护盾后实际伤害独立吸血"
+    # 重复释放只刷新时长，不叠加
+    blade11.update_crimson_frenzy(3.0, state11)
+    assert abs(blade11.design_crimson_frenzy_timer - 7.0) < 1e-6
+    blade11.mp = 100.0
+    blade11.cast_skill(state11)
+    assert abs(blade11.design_crimson_frenzy_timer - 10.0) < 1e-6
+    assert abs(blade11.mp) < 1e-6
+    # 单独调用 process_effects 也能推进狂血持续时间
+    blade11.process_effects(3.0, state11)
+    assert abs(blade11.design_crimson_frenzy_timer - 7.0) < 1e-6
+
+    # 狂血到期后恢复单段、+80%失效、可再次获得MP
+    state12, blade12, target12 = duel(133121, mp=100.0, hp=1000.0)
+    blade12.cast_skill(state12)
+    blade12.update_crimson_frenzy(10.1, state12)
+    assert abs(blade12.design_crimson_frenzy_timer) < 1e-6
+    blade12.fire_basic_attack(target12, state12)
+    assert abs((10000.0 - target12.hp) - 22.0) < 1e-6, \
+        "狂血结束后应恢复单段22"
+    assert abs(blade12.mp - 6.0) < 1e-6, \
+        "狂血结束后普攻应恢复充能"
+    assert abs(blade12.hp - 1008.0) < 1e-6
+
+    # 物理闪避：仅狂血期间且仅物理伤害；法术/真实不闪避
+    state13 = game.create_game_state(2, False)
+    dodge_target = Character(job, 133131, (300, 300), owner_id=1)
+    dodge_target.spawn_fx_timer = 0.0
+    dodge_target.max_hp = 1400.0
+    dodge_target.hp = 1400.0
+    dodge_target.physical_resistance = 1.0
+    dodge_target.spell_resistance = 1.0
+    dodge_target.design_crimson_frenzy_timer = 10.0
+    dummy = Character(
+        "DesignRole79_outlaw", 133132, (330, 300), owner_id=2
+    )
+    dummy.spawn_fx_timer = 0.0
+    state13["characters"] = [dodge_target, dummy]
+    state13["weapon_orbs"] = []
+    state13["elapsed_time"] = 10.0
+    with patch("random.random", return_value=0.0):
+        dealt = dodge_target.take_damage(
+            100.0, source=dummy,
+            damage_type="design_physical_probe",
+            game_state=state13,
+        )
+    assert abs(dealt) < 1e-6 and abs(dodge_target.hp - 1400.0) < 1e-6, \
+        "狂血物理闪避应完全免疫该次伤害"
+    with patch("random.random", return_value=0.74):
+        dealt = dodge_target.take_damage(
+            100.0, source=dummy,
+            damage_type="design_physical_probe",
+            game_state=state13,
+        )
+    assert abs(dealt) < 1e-6 and abs(dodge_target.hp - 1400.0) < 1e-6
+    with patch("random.random", return_value=0.76):
+        dealt = dodge_target.take_damage(
+            100.0, source=dummy,
+            damage_type="design_physical_probe",
+            game_state=state13,
+        )
+    assert abs(dealt - 100.0) < 1e-6
+    assert abs(dodge_target.hp - 1300.0) < 1e-6
+    dodge_target.hp = 1400.0
+    with patch("random.random", return_value=0.0):
+        dealt = dodge_target.take_damage(
+            100.0, source=dummy,
+            damage_type="design_spell_probe",
+            game_state=state13,
+        )
+    assert abs(dealt - 100.0) < 1e-6, "法术伤害不可被物理闪避"
+    assert abs(dodge_target.hp - 1300.0) < 1e-6
+    dodge_target.hp = 1400.0
+    with patch("random.random", return_value=0.0):
+        dealt = dodge_target.take_damage(
+            100.0, source=dummy,
+            damage_type="true_probe",
+            game_state=state13,
+        )
+    assert abs(dealt - 100.0) < 1e-6, "真实伤害不可被物理闪避"
+    assert abs(dodge_target.hp - 1300.0) < 1e-6
+    dodge_target.design_crimson_frenzy_timer = 0.0
+    dodge_target.hp = 1400.0
+    with patch("random.random", return_value=0.0):
+        dealt = dodge_target.take_damage(
+            100.0, source=dummy,
+            damage_type="design_physical_probe",
+            game_state=state13,
+        )
+    assert abs(dealt - 100.0) < 1e-6, "疯狂结束后不应再物理闪避"
+    assert abs(dodge_target.hp - 1300.0) < 1e-6
+
+    print("[crimson] 赤刃血姬重做 OK（血刃80层衰减 / 40%吸血 / 狂血二连+80% / 75%物理闪避 / 6MP）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -13857,5 +14181,6 @@ if __name__ == "__main__":
     check_builder_rework()
     check_bastion_rework()
     check_bloodartist_rework()
+    check_crimson_blade_rework()
     check_boss_portraits()
     print("ALL PASS")
