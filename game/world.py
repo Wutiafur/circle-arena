@@ -813,6 +813,24 @@ def apply_interrupt_ticks(game_state, dt):
                             )
                             > 0.0
                         )
+                        or (
+                            float(
+                                getattr(
+                                    target,
+                                    "bastion_interrupt_potency_bonus_timer",
+                                    0.0,
+                                )
+                            )
+                            > 0.0
+                            and float(
+                                getattr(
+                                    target,
+                                    "bastion_interrupt_potency_bonus",
+                                    0.0,
+                                )
+                            )
+                            > 0.0
+                        )
                     ):
                         target.design_interrupt_active = True
                     else:

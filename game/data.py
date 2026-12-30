@@ -4586,6 +4586,14 @@ TOKEN_DAMAGE_ROWS = {
         ("碰撞爆炸", "击退100路径上碰撞其他敌人：立即触发1次遮断引爆并受到同等数值法术伤害（不重复叠加强度）"),
         ("崩塌反震", "任意敌方单位触发遮断引爆时，额外受到本次前移量30%真实伤害（向下取整，单次上限40）"),
     ],
+    "bastion_quake": [
+        ("充能规则", "180MP充满释放并消耗全部MP"),
+        ("全场震裂", "对全体敌人施加+8遮断强度（6秒、不可叠加）与+3层遮断，并立即触发1次遮断引爆（消耗1层）；释放后清空全部震裂蓄能"),
+        ("蓄能增幅", "每持有12层震裂蓄能，额外为全体敌人施加1层遮断，最多额外+5层"),
+        ("震裂蓄能", "每次受伤获得min(受伤量×0.2,10)向下取整，上限60，无自然衰减；仅主动、过载或阵亡清零"),
+        ("过载震裂", "蓄能满60立即触发：全体敌人+2遮断强度与+1层遮断，触发1次遮断引爆；蓄能清零，自身3秒壁垒崩解双抗-15%"),
+        ("不破壁垒", "累计受到伤害达最大生命15%时立即获得已损失生命30%真护盾并重置累计；每8秒最多1次；护盾无持续时间、耗尽失效"),
+    ],
     "arrow_rain": [
         ("大箭伤害", "{RANGER_BIG_ARROW_BASE:g} + {RANGER_BIG_ARROW_ATTACK_RATIO:.0%} × 攻击力"),
         ("锁定", "后跳 {RANGER_DASH_DISTANCE:g} 距离；连接最近敌人 4 秒；期间对其普攻伤害 +50%"),
@@ -6507,10 +6515,19 @@ BASTION_JOB_NAME = "DesignRole131_bastion"
 BASTION_SELF_POTENCY_PER_HP = 0.20
 BASTION_SELF_POTENCY_CAP = 10.0
 BASTION_SELF_COUNT_PER_HIT = 1.0
+BASTION_CHARGE_CAP = 60.0
+BASTION_OVERLOAD_POTENCY = 2.0
+BASTION_OVERLOAD_COUNT = 1.0
+BASTION_OVERLOAD_BREAK_DURATION = 3.0
+BASTION_OVERLOAD_RESIST_MULT = 0.85
 BASTION_WALL_LOST_RATIO = 0.15
 BASTION_WALL_SHIELD_RATIO = 0.30
+BASTION_WALL_COOLDOWN = 8.0
 BASTION_QUAKE_POTENCY = 8.0
 BASTION_QUAKE_COUNT = 3.0
+BASTION_QUAKE_BONUS_DURATION = 6.0
+BASTION_QUAKE_CHARGE_PER_LAYER = 12.0
+BASTION_QUAKE_EXTRA_LAYER_CAP = 5.0
 BASTION_COLOR = (168, 54, 58)
 # 132 玄血武者（暂定名）：玄血同源 / 形毁斩杀 / 三连玄斩
 BLOODARTIST_JOB_NAME = "DesignRole132_blood_artist"
@@ -7257,9 +7274,10 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole150_arcweaver": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽
     "DesignRole141_mana_jurist": 130.0,
-    # 巨兽 / 重垒壁：挨打频率极高，80 点池子会被固定抽蓝过度克制，回调到 90
+    # 巨兽：挨打频率极高，80 点池子会被固定抽蓝过度克制，回调到 90
     "Behemoth": 90.0,
-    "DesignRole131_bastion": 90.0,
+    # 131 重垒壁：主动【全场震裂】180MP
+    "DesignRole131_bastion": 180.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限

@@ -13021,6 +13021,281 @@ def check_builder_rework():
     print("[builder] 修筑师重做 OK（可控遮断15 / 100MP坍方法伤 / 碰撞引爆+同伤 / 崩塌反震40 / 自遮断隔离）")
 
 
+def check_bastion_rework():
+    """重垒壁：震裂蓄能60过载、180MP全场震裂、壁垒崩解与8秒不破壁垒。"""
+    from game.character import Character
+
+    job = "DesignRole131_bastion"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "重垒壁"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 4500.0) < 1e-6
+    assert abs(data["attack_damage"] - 14.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 85.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 180.0) < 1e-6
+    assert abs(game.BASTION_SELF_POTENCY_PER_HP - 0.20) < 1e-6
+    assert abs(game.BASTION_SELF_POTENCY_CAP - 10.0) < 1e-6
+    assert abs(game.BASTION_CHARGE_CAP - 60.0) < 1e-6
+    assert abs(game.BASTION_OVERLOAD_POTENCY - 2.0) < 1e-6
+    assert abs(game.BASTION_OVERLOAD_COUNT - 1.0) < 1e-6
+    assert abs(game.BASTION_OVERLOAD_BREAK_DURATION - 3.0) < 1e-6
+    assert abs(game.BASTION_OVERLOAD_RESIST_MULT - 0.85) < 1e-6
+    assert abs(game.BASTION_WALL_LOST_RATIO - 0.15) < 1e-6
+    assert abs(game.BASTION_WALL_SHIELD_RATIO - 0.30) < 1e-6
+    assert abs(game.BASTION_WALL_COOLDOWN - 8.0) < 1e-6
+    assert abs(game.BASTION_QUAKE_POTENCY - 8.0) < 1e-6
+    assert abs(game.BASTION_QUAKE_COUNT - 3.0) < 1e-6
+    assert abs(game.BASTION_QUAKE_BONUS_DURATION - 6.0) < 1e-6
+    assert abs(game.BASTION_QUAKE_CHARGE_PER_LAYER - 12.0) < 1e-6
+    assert abs(game.BASTION_QUAKE_EXTRA_LAYER_CAP - 5.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每次受到伤害时，自身获得【震裂蓄能】",
+                   "叠加量 = min(受伤量×0.2, 10)（向下取整）",
+                   "上限 60 层",
+                   "蓄能达到 60 层时立即触发【过载震裂】",
+                   "对全体敌人施加 +2 级遮断强度与 +1 层遮断，并触发 1 次【遮断引爆】",
+                   "自身进入 3 秒【壁垒崩解】，物理抗性与法术抗性降低 15%",
+                   "【震裂蓄能】无自然衰减，仅在主动释放、过载触发或自身阵亡时清零",
+                   "累计受到的伤害达到自身最大生命值 15% 时",
+                   "立即获得相当于已损失生命值 30% 的真护盾",
+                   "该效果每 8 秒最多生效 1 次",
+                   "护盾无持续时间限制，被完全消耗后失效",
+                   "180MP 充满释放并消耗全部 MP",
+                   "持续 6 秒，不可叠加",
+                   "并立即触发全体敌人 1 次【遮断引爆】（消耗 1 层遮断）",
+                   "每持有 12 层【震裂蓄能】，本次额外为全体敌人施加 1 层遮断",
+                   "最多额外 5 层",
+                   "释放后立即清空全部【震裂蓄能】"):
+        assert phrase in description, "重垒壁技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("充能规则 180MP充满释放并消耗全部MP",
+                   "对全体敌人施加+8遮断强度（6秒、不可叠加）与+3层遮断，并立即触发1次遮断引爆（消耗1层）；释放后清空全部震裂蓄能",
+                   "每持有12层震裂蓄能，额外为全体敌人施加1层遮断，最多额外+5层",
+                   "每次受伤获得min(受伤量×0.2,10)向下取整，上限60，无自然衰减；仅主动、过载或阵亡清零",
+                   "蓄能满60立即触发：全体敌人+2遮断强度与+1层遮断，触发1次遮断引爆；蓄能清零，自身3秒壁垒崩解双抗-15%",
+                   "累计受到伤害达最大生命15%时立即获得已损失生命30%真护盾并重置累计；每8秒最多1次；护盾无持续时间、耗尽失效"):
+        assert phrase in rows_text, "重垒壁技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, mp=180.0, charge=0.0, enemy_count=2, res_phys=1.0, res_spell=1.0):
+        state = game.create_game_state(2, False)
+        bastion = Character(job, id_base, (300, 300), owner_id=1)
+        bastion.spawn_fx_timer = 0.0
+        bastion.physical_resistance = float(res_phys)
+        bastion.spell_resistance = float(res_spell)
+        bastion.max_hp = 4500.0
+        bastion.hp = 4500.0
+        bastion.max_mp = 180.0
+        bastion.mp = float(mp)
+        bastion.set_bastion_charge(charge)
+        enemies = []
+        for index in range(enemy_count):
+            enemy = Character(
+                "DesignRole79_outlaw",
+                id_base + 1 + index,
+                (330 + 40 * index, 300),
+                owner_id=2,
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.max_hp = 5000.0
+            enemy.hp = 5000.0
+            enemies.append(enemy)
+        state["characters"] = [bastion] + enemies
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, bastion, enemies
+
+    # 受伤蓄能：min(受伤量×0.2,10)向下取整、上限60、无自然衰减
+    state0, bastion0, enemies0 = duel(131001)
+    bastion0.take_damage(
+        50.0, source=None, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert abs(bastion0.bastion_charge_value() - 10.0) < 1e-6
+    assert bastion0.design_interrupt_count == 0.0, \
+        "震裂蓄能不应写入自身常规遮断层数"
+    bastion0.take_damage(
+        4.0, source=None, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert abs(bastion0.bastion_charge_value() - 10.0) < 1e-6, \
+        "4点伤害×0.2=0.8应向下取整为0"
+    bastion0.take_damage(
+        100.0, source=None, damage_type="design_physical_probe",
+        game_state=state0,
+    )
+    assert abs(bastion0.bastion_charge_value() - 20.0) < 1e-6, \
+        "单次受伤蓄能上限应为10"
+    bastion0.mp = 0.0
+    bastion0.process_effects(10.0, state0)
+    assert abs(bastion0.bastion_charge_value() - 20.0) < 1e-6, \
+        "震裂蓄能有自然衰减"
+    bastion0.bastion_charge_stacks = 30.0
+    assert abs(bastion0.bastion_charge_value() - 30.0) < 1e-6
+    # 过载：60层立即全体+2强度/+1层并引爆，清空蓄能，3秒壁垒崩解双抗-15%
+    state1, bastion1, enemies1 = duel(
+        131011, charge=59.0, res_phys=1.05, res_spell=0.95,
+    )
+    bastion1.take_damage(
+        5.0, source=None, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert abs(bastion1.bastion_charge_value()) < 1e-6
+    assert abs(bastion1.bastion_break_timer - 3.0) < 1e-6
+    assert abs(bastion1.physical_resistance - 1.05 * 0.85) < 1e-6, \
+        "壁垒崩解物理抗性应-15%"
+    assert abs(bastion1.spell_resistance - 0.95 * 0.85) < 1e-6, \
+        "壁垒崩解法术抗性应-15%"
+    for enemy in enemies1:
+        assert abs(enemy.design_interrupt_potency - 2.0) < 1e-6
+        assert abs(enemy.design_interrupt_count) < 1e-6, \
+            "过载+1层后引爆应消耗1层"
+        assert abs(enemy.design_interrupt_bar - 2.0) < 1e-6
+    bastion1.mp = 0.0
+    bastion1.process_effects(3.1, state1)
+    assert bastion1.bastion_break_timer == 0.0
+    assert abs(bastion1.physical_resistance - 1.05) < 1e-6
+    assert abs(bastion1.spell_resistance - 0.95) < 1e-6
+    # 过载期间再次过载：刷新3秒，不重复乘0.85
+    bastion1.bastion_break_timer = 2.0
+    bastion1.bastion_break_phys_saved = 1.05
+    bastion1.bastion_break_spell_saved = 0.95
+    bastion1.physical_resistance = 1.05 * 0.85
+    bastion1.spell_resistance = 0.95 * 0.85
+    bastion1.set_bastion_charge(59.0)
+    bastion1.take_damage(
+        6.0, source=None, damage_type="design_physical_probe",
+        game_state=state1,
+    )
+    assert abs(bastion1.bastion_break_timer - 3.0) < 1e-6
+    assert abs(bastion1.physical_resistance - 1.05 * 0.85) < 1e-6
+    bastion1.process_effects(3.1, state1)
+    assert abs(bastion1.physical_resistance - 1.05) < 1e-6
+
+    # 主动180MP；0蓄能对全体+8强度(6秒不可叠加)+3层并引爆1层
+    state2, bastion2, enemies2 = duel(131021, mp=100.0, charge=0.0)
+    bastion2.cast_skill(state2)
+    assert all(enemy.design_interrupt_potency == 0.0 for enemy in enemies2), \
+        "MP不足180仍释放全场震裂"
+    assert abs(bastion2.mp - 100.0) < 1e-6
+    state3, bastion3, enemies3 = duel(131031, mp=180.0, charge=0.0)
+    bastion3.cast_skill(state3)
+    assert abs(bastion3.mp) < 1e-6
+    assert abs(bastion3.bastion_charge_value()) < 1e-6
+    for enemy in enemies3:
+        assert abs(enemy.hp - 5000.0) < 1e-6, "全场震裂不应直接造成伤害"
+        assert abs(enemy.design_interrupt_potency - 8.0) < 1e-6
+        assert abs(enemy.design_interrupt_count - 2.0) < 1e-6, \
+            "+3层后引爆应消耗1层"
+        assert abs(enemy.design_interrupt_bar - 8.0) < 1e-6
+        assert abs(enemy.bastion_interrupt_potency_bonus_timer - 6.0) < 1e-6
+    # 蓄能增幅：每12层额外1层，最多5，释放后清空
+    for charge, expected_count in ((11.0, 2.0), (12.0, 3.0), (24.0, 4.0), (60.0, 7.0)):
+        state4, bastion4, enemies4 = duel(
+            131041 + int(charge), mp=180.0, charge=charge,
+        )
+        bastion4.cast_skill(state4)
+        assert abs(bastion4.bastion_charge_value()) < 1e-6
+        for enemy in enemies4:
+            assert abs(enemy.design_interrupt_potency - 8.0) < 1e-6
+            assert abs(enemy.design_interrupt_count - expected_count) < 1e-6, \
+                "蓄能%d层时层数应结算为%.1f" % (charge, expected_count)
+    # 强度6秒不可叠加：重复释放只刷新时间
+    state5, bastion5, enemies5 = duel(131051, mp=180.0, charge=0.0)
+    bastion5.cast_skill(state5)
+    bastion5.mp = 180.0
+    bastion5.cast_skill(state5)
+    for enemy in enemies5:
+        assert abs(enemy.design_interrupt_potency - 8.0) < 1e-6, \
+            "全场震裂的8级强度重复释放后叠加"
+        assert abs(enemy.bastion_interrupt_potency_bonus_timer - 6.0) < 1e-6
+        assert abs(enemy.design_interrupt_count - 4.0) < 1e-6
+    enemies5[0].process_effects(6.1, state5)
+    assert abs(enemies5[0].design_interrupt_potency) < 1e-6, \
+        "8级强度6秒后没有消失"
+
+    # 不破壁垒：累计15%→已损失30%真盾；8秒冷却；护盾无持续时间
+    state6, bastion6, _ = duel(131061, mp=0.0, enemy_count=0)
+    bastion6.take_damage(
+        400.0, source=None, damage_type="design_physical_probe",
+        game_state=state6,
+    )
+    assert abs(bastion6.bastion_lost_accum - 400.0) < 1e-6
+    assert bastion6.true_shield == 0.0
+    bastion6.take_damage(
+        300.0, source=None, damage_type="design_physical_probe",
+        game_state=state6,
+    )
+    assert abs(bastion6.hp - 3800.0) < 1e-6
+    assert abs(bastion6.true_shield - 210.0) < 1e-6, \
+        "累计700损失应给已损失700×30%=210真盾"
+    assert abs(bastion6.bastion_lost_accum) < 1e-6
+    assert abs(bastion6.bastion_wall_cooldown - 8.0) < 1e-6
+    bastion6.process_effects(0.1, state6)
+    assert abs(bastion6.true_shield - 210.0) < 1e-6, \
+        "不破壁垒护盾不应自然衰减"
+    # 冷却内再次受伤不触发；真盾优先吸收
+    bastion6.take_damage(
+        500.0, source=None, damage_type="design_physical_probe",
+        game_state=state6,
+    )
+    assert abs(bastion6.hp - 3510.0) < 1e-6, \
+        "真盾没有优先吸收210，剩余伤害290应立即扣血"
+    assert bastion6.true_shield == 0.0
+    assert abs(bastion6.bastion_lost_accum - 290.0) < 1e-6
+    assert abs(bastion6.bastion_wall_cooldown - 7.9) < 1e-6
+    bastion6.process_effects(8.1, state6)
+    assert bastion6.bastion_wall_cooldown == 0.0
+    assert bastion6.true_shield == 0.0
+    # 冷却结束后下一次受伤才结算积累；已损失1390→417真盾
+    bastion6.take_damage(
+        400.0, source=None, damage_type="design_physical_probe",
+        game_state=state6,
+    )
+    assert abs(bastion6.hp - 3110.0) < 1e-6
+    assert abs(bastion6.true_shield - 417.0) < 1e-6, \
+        "护盾应为1390×30%=417"
+    assert abs(bastion6.bastion_lost_accum) < 1e-6
+    assert abs(bastion6.bastion_wall_cooldown - 8.0) < 1e-6
+    bastion6.process_effects(20.0, state6)
+    assert abs(bastion6.true_shield - 417.0) < 1e-6, \
+        "护盾有持续时间限制"
+    # 真盾优先承受所有类型伤害（含真实伤害）
+    hp_before = bastion6.hp
+    bastion6.take_damage(
+        100.0, source=None, damage_type="true_probe",
+        game_state=state6,
+    )
+    assert abs(bastion6.hp - hp_before) < 1e-6
+    assert abs(bastion6.true_shield - 317.0) < 1e-6, \
+        "真盾没有优先吸收真实伤害"
+    # 真盾被完全消耗后失效
+    bastion6.take_damage(
+        500.0, source=None, damage_type="design_physical_probe",
+        game_state=state6,
+    )
+    assert bastion6.true_shield == 0.0
+
+    # 阵亡清空蓄能
+    state7, bastion7, _ = duel(131071, mp=0.0, enemy_count=0)
+    bastion7.set_bastion_charge(30.0)
+    bastion7.take_damage(
+        100000.0, source=None, damage_type="true_probe",
+        game_state=state7,
+    )
+    assert not bastion7.alive
+    assert bastion7.bastion_charge_value() == 0.0, \
+        "重垒壁阵亡时没有清空震裂蓄能"
+    print("[bastion] 重垒壁重做 OK（蓄能60过载 / 180MP全场+8强度+3层 / 壁垒崩解-15% / 8秒不破壁垒30%真盾）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -13146,5 +13421,6 @@ if __name__ == "__main__":
     check_lightweaver_rework()
     check_hammerman_rework()
     check_builder_rework()
+    check_bastion_rework()
     check_boss_portraits()
     print("ALL PASS")

@@ -596,6 +596,8 @@ class Character:
         self.hammer_interrupt_potency_bonus_timer = 0.0
         self.builder_interrupt_potency_bonus = 0.0
         self.builder_interrupt_potency_bonus_timer = 0.0
+        self.bastion_interrupt_potency_bonus = 0.0
+        self.bastion_interrupt_potency_bonus_timer = 0.0
         self.design_interrupt_break_timer = 0.0
         self.design_interrupt_break_phys_saved = 0.0
         self.design_interrupt_break_spell_saved = 0.0
@@ -623,6 +625,12 @@ class Character:
         self.builder_controllable_interrupt = 0.0
         # 131 重垒壁：不破壁垒累计损失
         self.bastion_lost_accum = 0.0
+        self.bastion_wall_cooldown = 0.0
+        self.bastion_charge = 0.0
+        self.bastion_quake_charge = 0.0
+        self.bastion_break_timer = 0.0
+        self.bastion_break_phys_saved = 0.0
+        self.bastion_break_spell_saved = 0.0
         # 132 玄血武者：玄血（第二生命条）
         self.design_blood_essence = 0.0
         self.design_blood_essence_max = 0.0
@@ -1284,6 +1292,30 @@ class Character:
                 getattr(self, "design_interrupt_potency", 0.0),
             ) + potency
         self.builder_interrupt_potency_bonus_timer = duration
+        self.design_interrupt_count += max(0.0, count)
+
+    def apply_bastion_interrupt_potency(
+        self,
+        potency=BASTION_QUAKE_POTENCY,
+        count=BASTION_QUAKE_COUNT,
+        duration=BASTION_QUAKE_BONUS_DURATION,
+    ):
+        """重垒壁全场震裂：+8遮断强度（6秒、不可叠加）与层数。"""
+        if not self.alive:
+            return
+        if (
+            getattr(
+                self, "bastion_interrupt_potency_bonus_timer", 0.0
+            )
+            <= 0.0
+        ):
+            self.bastion_interrupt_potency_bonus = potency
+            self.design_interrupt_active = True
+            self.design_interrupt_potency = max(
+                0.0,
+                getattr(self, "design_interrupt_potency", 0.0),
+            ) + potency
+        self.bastion_interrupt_potency_bonus_timer = duration
         self.design_interrupt_count += max(0.0, count)
 
     def apply_hammer_nail(self, source=None, amount=1):
@@ -8250,6 +8282,75 @@ class Character:
     def builder_controlled_layers(self, value):
         self.set_builder_controlled(value)
 
+    def bastion_charge_value(self):
+        return min(
+            BASTION_CHARGE_CAP,
+            max(
+                0.0,
+                float(getattr(self, "bastion_charge", 0.0)),
+                float(getattr(self, "bastion_quake_charge", 0.0)),
+            ),
+        )
+
+    def set_bastion_charge(self, value):
+        value = min(
+            BASTION_CHARGE_CAP,
+            max(0.0, float(value)),
+        )
+        self.bastion_charge = value
+        self.bastion_quake_charge = value
+        return value
+
+    @property
+    def bastion_charge_stacks(self):
+        return self.bastion_charge_value()
+
+    @bastion_charge_stacks.setter
+    def bastion_charge_stacks(self, value):
+        self.set_bastion_charge(value)
+
+    @property
+    def bastion_seismic_charge(self):
+        return self.bastion_charge_value()
+
+    @bastion_seismic_charge.setter
+    def bastion_seismic_charge(self, value):
+        self.set_bastion_charge(value)
+
+    def trigger_bastion_wall_shield(self):
+        lost = max(0.0, self.max_hp - self.hp)
+        self.bastion_lost_accum = 0.0
+        self.bastion_wall_cooldown = BASTION_WALL_COOLDOWN
+        if lost > 0:
+            self.add_true_shield(lost * BASTION_WALL_SHIELD_RATIO)
+
+    def trigger_bastion_overload(self, game_state=None):
+        self.set_bastion_charge(0.0)
+        if self.bastion_break_timer <= 0.0:
+            self.bastion_break_phys_saved = self.physical_resistance
+            self.bastion_break_spell_saved = self.spell_resistance
+            self.physical_resistance *= BASTION_OVERLOAD_RESIST_MULT
+            self.spell_resistance *= BASTION_OVERLOAD_RESIST_MULT
+        self.bastion_break_timer = BASTION_OVERLOAD_BREAK_DURATION
+        if game_state is None:
+            return
+        for other in get_targetables(game_state):
+            if (
+                not getattr(other, "alive", False)
+                or other.owner_id == self.owner_id
+            ):
+                continue
+            if isinstance(other, Character):
+                other.gain_interrupt_potency(
+                    BASTION_OVERLOAD_POTENCY,
+                    BASTION_OVERLOAD_COUNT,
+                )
+            trigger_interrupt_break(other, game_state)
+            if isinstance(other, Character):
+                other.design_interrupt_count = max(
+                    0.0, other.design_interrupt_count - 1.0
+                )
+
     def apply_sanctuary_ally_shield(self, game_state):
         """保存神域·友方施法庇护：同队钉锤工在场且保存>0 时，本次使用技能获得
         max_hp ×（钉锤工保存×1）% 护盾；全体友方共享10秒冷却，上限15%最大生命。"""
@@ -10384,6 +10485,8 @@ class Character:
                 return damage
             self.hp = 0
             self.alive = False
+            if self.job_name == BASTION_JOB_NAME:
+                self.set_bastion_charge(0.0)
             if self.is_tiger():
                 self.design_tiger_power = 0
             self.clear_weapon()
@@ -10562,15 +10665,35 @@ class Character:
         if damage > 0 and self.job_name == COLOSSUS_JOB_NAME:
             pool_cap = self.max_hp * COLOSSUS_POOL_RATIO
             self.design_colossus_pool = min(pool_cap, self.design_colossus_pool + damage * COLOSSUS_POOL_RATIO)
-        # 131 重垒壁：以伤铸震（受伤自充遮断）+ 不破壁垒（累计损失15%→已损失30%护盾）
-        if self.job_name == BASTION_JOB_NAME and damage > 0:
-            self.gain_interrupt_potency(min(BASTION_SELF_POTENCY_CAP, damage * BASTION_SELF_POTENCY_PER_HP), BASTION_SELF_COUNT_PER_HIT)
+        # 131 重垒壁：以伤铸震（震裂蓄能→60过载） + 不破壁垒（累计损失15%→已损失30%真盾）
+        if (
+            self.job_name == BASTION_JOB_NAME
+            and damage > 0
+            and self.alive
+        ):
+            charge_gain = int(
+                min(
+                    BASTION_SELF_POTENCY_CAP,
+                    damage * BASTION_SELF_POTENCY_PER_HP,
+                )
+            )
+            self.set_bastion_charge(
+                self.bastion_charge_value() + charge_gain
+            )
+            if (
+                self.bastion_charge_value()
+                >= BASTION_CHARGE_CAP
+                and self.alive
+            ):
+                self.trigger_bastion_overload(game_state)
             self.bastion_lost_accum += damage
-            if self.bastion_lost_accum >= self.max_hp * BASTION_WALL_LOST_RATIO:
-                self.bastion_lost_accum = 0.0
-                lost = max(0.0, self.max_hp - self.hp)
-                if lost > 0:
-                    self.add_true_shield(lost * BASTION_WALL_SHIELD_RATIO)
+            if (
+                self.alive
+                and self.bastion_wall_cooldown <= 0.0
+                and self.bastion_lost_accum
+                >= self.max_hp * BASTION_WALL_LOST_RATIO
+            ):
+                self.trigger_bastion_wall_shield()
         # 132 玄血武者：造成伤害时蓄等量玄血（攻击者为 132 且自身未玄成）
         if damage > 0 and source_character is not None and source_character is not self and source_character.job_name == BLOODARTIST_JOB_NAME:
             if not source_character.design_blood_fused:
@@ -12518,6 +12641,46 @@ class Character:
                     and self.design_interrupt_potency <= 0
                 ):
                     self.design_interrupt_active = False
+        if self.bastion_interrupt_potency_bonus_timer > 0:
+            self.bastion_interrupt_potency_bonus_timer = max(
+                0.0,
+                self.bastion_interrupt_potency_bonus_timer - dt,
+            )
+            if self.bastion_interrupt_potency_bonus_timer == 0.0:
+                bonus = self.bastion_interrupt_potency_bonus
+                self.bastion_interrupt_potency_bonus = 0.0
+                if bonus > 0:
+                    self.design_interrupt_potency = max(
+                        0.0, self.design_interrupt_potency - bonus
+                    )
+                if (
+                    self.design_interrupt_count <= 0
+                    and self.design_interrupt_potency <= 0
+                ):
+                    self.design_interrupt_active = False
+        if self.job_name == BASTION_JOB_NAME:
+            if (
+                self.alive
+                and self.bastion_charge_value() >= BASTION_CHARGE_CAP
+            ):
+                self.trigger_bastion_overload(game_state)
+            if self.bastion_break_timer > 0:
+                self.bastion_break_timer = max(
+                    0.0, self.bastion_break_timer - dt
+                )
+                if self.bastion_break_timer == 0.0:
+                    self.physical_resistance = (
+                        self.bastion_break_phys_saved
+                    )
+                    self.spell_resistance = (
+                        self.bastion_break_spell_saved
+                    )
+                    self.bastion_break_phys_saved = 0.0
+                    self.bastion_break_spell_saved = 0.0
+            if self.bastion_wall_cooldown > 0:
+                self.bastion_wall_cooldown = max(
+                    0.0, self.bastion_wall_cooldown - dt
+                )
         if self.hammer_nail_stacks > 0:
             self.update_hammer_nail_debuffs(dt, game_state)
         if self.is_sea_sage():

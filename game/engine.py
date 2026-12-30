@@ -9059,15 +9059,43 @@ def cast_design_skill(caster, game_state, token=None):
         target.apply_knockback(direction, BUILDER_QUAKE_KNOCKBACK)
         return True
     elif token == "bastion_quake":
-        # 重垒壁【全场震裂】：对全体敌人 +8 强度 +3 层，并全员引爆一次
+        # 重垒壁【全场震裂】：180MP；全体敌人+8强度(6秒不可叠加) +3层(+蓄能增幅)，
+        # 并立即引爆一次（消耗1层）；释放后清空震裂蓄能。
         # 防线铁律：get_targetables 含 Banner/图腾/召唤物等非角色，角色专属方法必须 isinstance 过滤
+        if caster.mp + 1e-6 < caster.max_mp:
+            return False
+        charge = (
+            caster.bastion_charge_value()
+            if hasattr(caster, "bastion_charge_value")
+            else 0.0
+        )
+        extra_layers = min(
+            BASTION_QUAKE_EXTRA_LAYER_CAP,
+            float(int(charge // BASTION_QUAKE_CHARGE_PER_LAYER)),
+        )
+        total_layers = BASTION_QUAKE_COUNT + extra_layers
         for other in get_targetables(game_state):
             if not other.alive or other.owner_id == caster.owner_id:
                 continue
             if isinstance(other, Character):
-                other.gain_interrupt_potency(BASTION_QUAKE_POTENCY, BASTION_QUAKE_COUNT)
+                if hasattr(other, "apply_bastion_interrupt_potency"):
+                    other.apply_bastion_interrupt_potency(
+                        BASTION_QUAKE_POTENCY,
+                        total_layers,
+                        BASTION_QUAKE_BONUS_DURATION,
+                    )
+                else:
+                    other.gain_interrupt_potency(
+                        BASTION_QUAKE_POTENCY, total_layers
+                    )
             trigger_interrupt_break(other, game_state)
+            if isinstance(other, Character):
+                other.design_interrupt_count = max(
+                    0.0, other.design_interrupt_count - 1.0
+                )
             spawn_attack_impact(game_state, other.pos, BASTION_COLOR, radius=14, thickness=3, burst_count=10)
+        if hasattr(caster, "set_bastion_charge"):
+            caster.set_bastion_charge(0.0)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.12)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 4.0)
         spawn_attack_impact(game_state, caster.pos, BASTION_COLOR, radius=30, thickness=4, burst_count=24)
