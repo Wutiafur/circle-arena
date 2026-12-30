@@ -618,7 +618,7 @@ def draw_result_summary(surface, title_font, body_font, game_state, panel_rect, 
         mvp_rect = pygame.Rect(panel_rect.left + 24, panel_rect.top + 292, panel_rect.width - 48, 40)
         draw_panel(surface, mvp_rect, (30, 36, 44), border_color=(74, 82, 92), radius=8, shadow_offset=(1, 1))
         mvp_text = body_font.render(f"MVP：{get_character_display_name(best)}（最高输出 {int(best.damageDealt)}）", True, (150, 214, 170))
-        surface.blit(mvp_text, mvp_text.get_rect(center=(panel_rect.centerx, panel_rect.centery - 18)))
+        surface.blit(mvp_text, mvp_text.get_rect(center=mvp_rect.center))
 
     # 押注结果
     bet_job = game_state.get("bet_job")
