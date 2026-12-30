@@ -1475,6 +1475,8 @@ PRELATE_LONE_REDUCTION = 0.30
 PRELATE_COLOR = (96, 72, 146)
 # 充能师 127 能量过载 / 能量强夺
 CHARGE_MASTER_JOB_NAME = "DesignRole127_chargemaster"
+CHARGE_ENERGY_MAX = 100.0
+CHARGE_OVERFLOW_CHECK_INTERVAL = 0.5
 CHARGE_OVERLOAD_INTERVAL = 8.0
 CHARGE_OVERLOAD_DURATION = 5.0
 CHARGE_OVERLOAD_MP_MULT = 1.8
@@ -4554,7 +4556,13 @@ TOKEN_DAMAGE_ROWS = {
         ("虎啸处决", "扑向最近带裂伤最多的敌人，对沿途及目标造成（60+已损失生命25%）物理伤害并减速30%持续2秒；击杀则刷新普攻冷却、回复25%最大生命、获得1层虎魄"),
         ("虎魄", "每层普攻伤害+15%，最多5层，死亡清空；可消耗3层在濒死时血量保持1持续10秒"),
     ],
-    "charge_drain": [("汲取伤害", "{CHARGE_DRAIN_DAMAGE:g}")],
+    "charge_drain": [
+        ("能量充能", "每获得1点MP同步积累1点能量充能（上限100）；满100可释放能量强夺，释放后清空全部充能"),
+        ("能量过载", "每8秒触发1次、持续5秒：激活瞬间全体同队角色（含自己）立即+15MP；期间全体同队MP获取效率+80%（所有回蓝额外+80%）；自身法术伤害+20%、受到所有伤害-10%"),
+        ("电容回流", "每0.5秒校验：自身MP达到上限后获得的MP 100%转移给MP占最大比例最低的友方（并列随机）；不超目标MP上限；所有友方满MP时作废"),
+        ("能量强夺", "能量充能满100释放：对最近敌人造成（40+目标最大生命1%）法术伤害；削减目标当前MP的30%，其中当前MP12%转化为自身MP、18%销毁；偷取不超自身MP上限，目标MP最低0；目标无MP或当前MP为0时额外造成目标最大生命3%法术伤害"),
+        ("汲取伤害", "{CHARGE_DRAIN_DAMAGE:g}"),
+    ],
     "arrow_rain": [
         ("大箭伤害", "{RANGER_BIG_ARROW_BASE:g} + {RANGER_BIG_ARROW_ATTACK_RATIO:.0%} × 攻击力"),
         ("锁定", "后跳 {RANGER_DASH_DISTANCE:g} 距离；连接最近敌人 4 秒；期间对其普攻伤害 +50%"),

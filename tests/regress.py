@@ -11765,6 +11765,284 @@ def check_envy_prelate_rework():
     print("[prelate] 嫉妒主教重做 OK（20仇怨/2充能 / 报复8秒5层 / 记录复仇 / 6秒反制改10秒40半径 / 封印3→莱瓦汀 / 即刻处刑）")
 
 
+def check_chargemaster_rework():
+    """充能师：MP→能量充能、能量强夺、能量过载与0.5秒电容回流。"""
+    from game.character import Character
+    from unittest.mock import patch as mock_patch
+
+    job = "DesignRole127_chargemaster"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "充能师"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1150.0) < 1e-6
+    assert abs(data["attack_damage"] - 18.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.85) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert abs(game.CHARGE_ENERGY_MAX - 100.0) < 1e-6
+    assert abs(game.CHARGE_OVERFLOW_CHECK_INTERVAL - 0.5) < 1e-6
+    assert abs(game.CHARGE_OVERLOAD_INTERVAL - 8.0) < 1e-6
+    assert abs(game.CHARGE_OVERLOAD_DURATION - 5.0) < 1e-6
+    assert abs(game.CHARGE_OVERLOAD_MP_MULT - 1.8) < 1e-6
+    assert abs(game.CHARGE_OVERLOAD_BURST_MP - 15.0) < 1e-6
+    assert abs(game.CHARGE_OVERLOAD_SELF_DAMAGE_BONUS - 0.20) < 1e-6
+    assert abs(game.CHARGE_OVERLOAD_SELF_REDUCTION - 0.10) < 1e-6
+    assert abs(game.CHARGE_DRAIN_MP_RATIO - 0.30) < 1e-6
+    assert abs(game.CHARGE_DRAIN_SELF_MP_RATIO - 0.12) < 1e-6
+    assert abs(game.CHARGE_DRAIN_DAMAGE - 40.0) < 1e-6
+    assert abs(game.CHARGE_DRAIN_HP_RATIO - 0.01) < 1e-6
+    assert abs(game.CHARGE_DRAIN_NO_MP_HP_RATIO - 0.03) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("自身每获得 1 点 MP 同步积累 1 点能量充能，上限 100 点",
+                   "能量充能满 100 时可释放，释放后清空全部充能",
+                   "对最近一名敌人造成（40 + 目标最大生命值 1%）法术伤害",
+                   "削减目标当前 MP 的 30%",
+                   "其中目标当前 MP 的 12% 转化为自身 MP，剩余 18% 直接销毁",
+                   "偷取的 MP 不会使自身超过最大 MP 上限",
+                   "目标 MP 最低削减至 0",
+                   "目标为无 MP 资源的单位、当前 MP 为 0 或无可夺取量",
+                   "额外造成目标最大生命值 3% 的法术伤害",
+                   "每 8 秒自动触发 1 次，持续 5 秒",
+                   "全体同队角色（含自身）立即恢复 15 点 MP",
+                   "MP 获取效率 +80%（所有回蓝效果均额外追加 80% 收益）",
+                   "造成的法术伤害 +20%、受到的所有伤害 -10%",
+                   "每 0.5 秒实时校验一次",
+                   "当前 MP 占最大 MP 比例最低的友方角色（并列则随机选择 1 名）",
+                   "转移不会使目标超过其 MP 上限",
+                   "若所有友方 MP 均已满，溢出 MP 直接作废"):
+        assert phrase in description, "充能师技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("每获得1点MP同步积累1点能量充能（上限100）",
+                   "满100可释放能量强夺，释放后清空全部充能",
+                   "每8秒触发1次、持续5秒",
+                   "全体同队角色（含自己）立即+15MP",
+                   "全体同队MP获取效率+80%（所有回蓝额外+80%）",
+                   "自身法术伤害+20%、受到所有伤害-10%",
+                   "每0.5秒校验：自身MP达到上限后获得的MP 100%转移给MP占最大比例最低的友方",
+                   "并列随机", "不超目标MP上限", "所有友方满MP时作废",
+                   "对最近敌人造成（40+目标最大生命1%）法术伤害",
+                   "削减目标当前MP的30%，其中当前MP12%转化为自身MP、18%销毁",
+                   "目标无MP或当前MP为0时额外造成目标最大生命3%法术伤害"):
+        assert phrase in rows_text, "充能师技能伤害展示缺少: %s" % phrase
+
+    def duel(
+        id_base,
+        caster_mp=0.0,
+        energy=0.0,
+        enemy_positions=((330, 300),),
+        allies=(),
+        enemy_mp=100.0,
+        enemy_max_mp=100.0,
+    ):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 1150.0
+        caster.hp = 1150.0
+        caster.max_mp = 100.0
+        caster.mp = float(caster_mp)
+        caster.charge_energy = float(energy)
+        caster.design_charge_energy = float(energy)
+        caster.design_overload_tick = 999.0
+        caster.design_charge_return_tick = 0.0
+        team = [caster]
+        for index, spec in enumerate(allies):
+            ally_job, ally_mp, ally_max_mp = spec
+            ally = Character(ally_job, id_base + 30 + index, (600 + 40 * index, 300), owner_id=1)
+            ally.spawn_fx_timer = 0.0
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.max_hp = 1000.0
+            ally.hp = 1000.0
+            ally.max_mp = float(ally_max_mp)
+            ally.mp = float(ally_mp)
+            ally.design_overload_tick = 999.0
+            team.append(ally)
+        enemies = []
+        for index, pos in enumerate(enemy_positions):
+            enemy = Character("DesignRole79_outlaw", id_base + 1 + index, pos, owner_id=2)
+            enemy.spawn_fx_timer = 0.0
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.max_hp = 5000.0
+            enemy.hp = 5000.0
+            enemy.max_mp = float(enemy_max_mp)
+            enemy.mp = float(enemy_mp)
+            enemies.append(enemy)
+        state["characters"] = team + enemies
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, team[1:], enemies
+
+    # 每获得1MP→能量+1，上限100
+    state0, caster0, _, enemies0 = duel(127001)
+    enemy0 = enemies0[0]
+    caster0.gain_mp(30.0, "test")
+    assert abs(caster0.mp - 30.0) < 1e-6
+    assert abs(caster0.charge_energy - 30.0) < 1e-6
+    assert abs(caster0.design_charge_energy - 30.0) < 1e-6
+    caster0.gain_mp(70.0, "test")
+    assert abs(caster0.mp - 100.0) < 1e-6
+    assert abs(caster0.charge_energy - 100.0) < 1e-6
+    # 无能量不可释放；能量未满直接施放失败
+    state1, caster1, _, enemies1 = duel(127011, caster_mp=100.0, energy=50.0)
+    caster1.cast_skill(state1)
+    assert enemies1[0].hp == 5000.0, "能量不足仍释放能量强夺"
+    assert abs(caster1.charge_energy - 50.0) < 1e-6
+    assert abs(caster1.mp - 100.0) < 1e-6
+    # 满能量主动：伤害90，目标MP100→70，偷12存入stash，清空能量
+    state2, caster2, _, enemies2 = duel(
+        127021, caster_mp=50.0, energy=100.0,
+    )
+    enemy2 = enemies2[0]
+    caster2.cast_skill(state2)
+    assert abs((5000.0 - enemy2.hp) - 90.0) < 1e-6, \
+        "能量强夺伤害不是40+5000×1%=90"
+    assert abs(enemy2.mp - 70.0) < 1e-6, "没有削减目标当前MP的30%"
+    assert abs(caster2.charge_energy) < 1e-6, "释放后没有清空能量充能"
+    assert abs(caster2.mp - 50.0) < 1e-6, "能量强夺不应消耗MP"
+    assert abs(caster2.design_drain_stash - 12.0) < 1e-6, \
+        "没有把目标当前MP的12%存入偷取量"
+    # 下一帧注入偷取MP→自身MP/能量同步
+    caster2.update(0.0, state2)
+    assert abs(caster2.mp - 62.0) < 1e-6
+    assert abs(caster2.charge_energy - 12.0) < 1e-6
+    assert abs(caster2.design_drain_stash) < 1e-6
+    # 能量/MP上限：获得200时能量封顶100、MP封顶100，多余进入电容回流暂存
+    state3, caster3, _, _ = duel(127031)
+    caster3.gain_mp(200.0, "test")
+    assert abs(caster3.mp - 100.0) < 1e-6
+    assert abs(caster3.charge_energy - 100.0) < 1e-6
+    assert abs(caster3.design_charge_overflow_pool - 100.0) < 1e-6
+    # 无MP目标额外3%最大生命法伤：90+150=240
+    state4, caster4, _, enemies4 = duel(
+        127041, energy=100.0, enemy_mp=0.0,
+    )
+    caster4.cast_skill(state4)
+    assert abs((5000.0 - enemies4[0].hp) - (90.0 + 150.0)) < 1e-6, \
+        "目标MP为0时没有追加3%最大生命法伤"
+    state5, caster5, _, enemies5 = duel(
+        127051, energy=100.0, enemy_mp=0.0, enemy_max_mp=0.0,
+    )
+    caster5.cast_skill(state5)
+    assert abs((5000.0 - enemies5[0].hp) - 240.0) < 1e-6, \
+        "无MP资源目标没有追加3%最大生命法伤"
+    # 偷取MP不超自身MP上限：目标1000MP，偷取量封顶自身100
+    state6, caster6, _, enemies6 = duel(
+        127061, energy=100.0, enemy_mp=1000.0, enemy_max_mp=1000.0,
+    )
+    caster6.cast_skill(state6)
+    assert abs(enemies6[0].mp - 700.0) < 1e-6
+    assert abs(caster6.design_drain_stash - 100.0) < 1e-6
+    caster6.gain_mp(caster6.design_drain_stash, "charge_drain_stash")
+    caster6.design_drain_stash = 0.0
+    assert abs(caster6.mp - 100.0) < 1e-6
+    # 过载：自身法术伤害+20%（普攻9? 攻击18×1.2=21.6）；主动90×1.2=108
+    state7, caster7, _, enemies7 = duel(127071, energy=100.0)
+    caster7.design_overload_timer = 5.0
+    assert abs(caster7.get_current_basic_damage() - 18.0 * 1.2) < 1e-6
+    caster7.cast_skill(state7)
+    assert abs((5000.0 - enemies7[0].hp) - (90.0 * 1.2)) < 1e-6, \
+        "过载期间能量强夺法术伤害没有+20%"
+    # 过载减伤10%
+    state8, caster8, _, enemies8 = duel(127081, caster_mp=0.0)
+    caster8.design_overload_timer = 5.0
+    caster8.take_damage(
+        100.0, source=enemies8[0], damage_type="design_physical_probe",
+        game_state=state8,
+    )
+    assert abs((1150.0 - caster8.hp) - 90.0) < 1e-6, \
+        "过载期间自身受到伤害没有-10%"
+    # 过载激活：全体+15MP，持续5秒；期间全体MP获取+80%
+    state9, caster9, allies9, _ = duel(
+        127091, allies=(("DesignRole79_outlaw", 0.0, 100.0),),
+    )
+    caster9.design_overload_tick = 0.0
+    caster9.design_overload_timer = 0.0
+    allies9[0].design_overload_timer = 0.0
+    caster9.update_chargemaster(0.01, state9)
+    assert abs(caster9.design_overload_timer - 5.0) < 1e-6
+    assert abs(allies9[0].design_overload_timer - 5.0) < 1e-6
+    assert abs(caster9.mp - 15.0) < 1e-6
+    assert abs(caster9.charge_energy - 15.0) < 1e-6
+    assert abs(allies9[0].mp - 15.0) < 1e-6
+    caster9.mp = 0.0
+    caster9.charge_energy = 0.0
+    caster9.design_charge_energy = 0.0
+    caster9.gain_mp(20.0, "test")
+    assert abs(caster9.mp - 36.0) < 1e-6, "过载期间自身MP获取没有×1.8"
+    assert abs(caster9.charge_energy - 36.0) < 1e-6, \
+        "过载期间能量积累没有按实际MP收益×1.8"
+    # 电容回流：0.5秒校验，期间溢出不立即转；并列随机选择
+    state10, caster10, allies10, _ = duel(
+        127101,
+        caster_mp=100.0,
+        allies=(
+            ("DesignRole79_outlaw", 30.0, 100.0),
+            ("DesignRole79_outlaw", 30.0, 100.0),
+        ),
+    )
+    caster10.gain_mp(20.0, "test")
+    assert abs(caster10.design_charge_overflow_pool - 20.0) < 1e-6
+    assert abs(caster10.mp - 100.0) < 1e-6
+    assert abs(caster10.charge_energy - 20.0) < 1e-6, \
+        "满MP后获得的MP仍应积累能量"
+    assert allies10[0].mp == 30.0 and allies10[1].mp == 30.0, \
+        "未到0.5秒就提前转移了溢出MP"
+    caster10.update_chargemaster(0.25, state10)
+    assert allies10[0].mp == 30.0 and allies10[1].mp == 30.0
+    with mock_patch("game.character.random.choice", return_value=allies10[1]):
+        caster10.update_chargemaster(0.25, state10)
+    assert abs(allies10[1].mp - 50.0) < 1e-6, "0.5秒没有转给MP比例最低的队友"
+    assert abs(allies10[0].mp - 30.0) < 1e-6
+    assert abs(caster10.design_charge_overflow_pool) < 1e-6
+    # 所有友方MP已满：溢出作废
+    for ally in allies10:
+        ally.mp = 100.0
+    caster10.gain_mp(20.0, "test")
+    assert abs(caster10.design_charge_overflow_pool - 20.0) < 1e-6
+    caster10.update_chargemaster(0.5, state10)
+    assert abs(caster10.design_charge_overflow_pool) < 1e-6
+    assert all(abs(ally.mp - 100.0) < 1e-6 for ally in allies10)
+    # 单次获得MP越过上限：先填满自身，其余暂存，0.5秒后转给最低队友
+    caster10.mp = 90.0
+    caster10.charge_energy = 0.0
+    caster10.design_charge_energy = 0.0
+    allies10[0].mp = 0.0
+    allies10[1].mp = 100.0
+    caster10.gain_mp(20.0, "test")
+    assert abs(caster10.mp - 100.0) < 1e-6
+    assert abs(caster10.design_charge_overflow_pool - 10.0) < 1e-6
+    assert abs(caster10.charge_energy - 20.0) < 1e-6
+    with mock_patch("game.character.random.choice", return_value=allies10[0]):
+        caster10.update_chargemaster(0.5, state10)
+    assert abs(allies10[0].mp - 10.0) < 1e-6
+    # 转移不使目标超过上限：目标当前95/100，只得到5，其余作废
+    caster10.mp = 100.0
+    caster10.design_charge_overflow_pool = 0.0
+    allies10[0].mp = 95.0
+    allies10[1].mp = 100.0
+    caster10.gain_mp(40.0, "test")
+    caster10.update_chargemaster(0.5, state10)
+    assert abs(allies10[0].mp - 100.0) < 1e-6
+    assert abs(caster10.design_charge_overflow_pool) < 1e-6
+    # 能量满时即使MP未满，也可自动释放主动
+    state11, caster11, _, enemies11 = duel(127111, caster_mp=0.0, energy=100.0)
+    caster11.process_effects(0.01, state11)
+    assert abs((5000.0 - enemies11[0].hp) - 90.0) < 1e-6, \
+        "能量满时MP未满也不会自动释放主动"
+    assert abs(caster11.charge_energy) < 1e-6
+    assert abs(caster11.design_drain_stash - 12.0) < 1e-6
+    print("[chargemaster] 充能师重做 OK（MP→100能量 / 能量强夺 / 过载+80%效率与+20%法伤 / 0.5秒随机电容回流）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -11886,5 +12164,6 @@ if __name__ == "__main__":
     check_loyalguard_rework()
     check_grudge_blade_rework()
     check_envy_prelate_rework()
+    check_chargemaster_rework()
     check_boss_portraits()
     print("ALL PASS")

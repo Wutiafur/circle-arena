@@ -983,6 +983,10 @@ class Character:
         self.design_overload_timer = 0.0
         self.design_overload_tick = 0.0
         self.design_drain_stash = 0.0
+        self.charge_energy = 0.0
+        self.design_charge_energy = 0.0
+        self.design_charge_overflow_pool = 0.0
+        self.design_charge_return_tick = 0.0
         # 128 聚光使：贯穿激光法抗削减（累计、结束恢复）
         self.design_ray_resist_timer = 0.0
         self.design_ray_resist_total = 0.0
@@ -3406,12 +3410,70 @@ class Character:
             if self.prelate_exe_charge == 0.0:
                 self.release_prelate_execution_final(game_state)
 
+    def charge_energy_value(self):
+        return max(
+            float(getattr(self, "charge_energy", 0.0)),
+            float(getattr(self, "design_charge_energy", 0.0)),
+        )
+
+    def add_charge_energy(self, amount):
+        if self.job_name != CHARGE_MASTER_JOB_NAME or amount <= 0:
+            return
+        value = min(
+            CHARGE_ENERGY_MAX,
+            self.charge_energy_value() + amount,
+        )
+        self.charge_energy = value
+        self.design_charge_energy = value
+
+    def clear_charge_energy(self):
+        self.charge_energy = 0.0
+        self.design_charge_energy = 0.0
+
+    def flush_charge_overflow(self, game_state):
+        pool = float(
+            getattr(self, "design_charge_overflow_pool", 0.0)
+        )
+        if pool <= 1e-9 or game_state is None:
+            return
+        self.design_charge_overflow_pool = 0.0
+        allies = [
+            unit
+            for unit in game_state.get("characters", [])
+            if unit is not self
+            and getattr(unit, "alive", False)
+            and unit.owner_id == self.owner_id
+            and unit.mp < unit.max_mp - 1e-6
+        ]
+        if not allies:
+            return
+        lowest_ratio = min(
+            unit.mp / max(1.0, unit.max_mp) for unit in allies
+        )
+        tied = [
+            unit
+            for unit in allies
+            if unit.mp / max(1.0, unit.max_mp)
+            <= lowest_ratio + 1e-6
+        ]
+        receiver = random.choice(tied)
+        receiver.gain_mp(pool, "charge_overflow")
+
     def update_chargemaster(self, dt, game_state):
-        """充能师：周期性触发【能量过载】——同队角色充能效率 +50% 持续 4 秒。（timer 递减在 update 通用区）"""
+        """充能师：每8秒触发5秒过载；每0.5秒结算电容回流。"""
         if self.job_name != CHARGE_MASTER_JOB_NAME:
             return
         if game_state is None:
             return
+        self.design_charge_return_tick += dt
+        while (
+            self.design_charge_return_tick
+            >= CHARGE_OVERFLOW_CHECK_INTERVAL
+        ):
+            self.design_charge_return_tick -= (
+                CHARGE_OVERFLOW_CHECK_INTERVAL
+            )
+            self.flush_charge_overflow(game_state)
         self.design_overload_tick -= dt
         if self.design_overload_tick <= 0:
             self.design_overload_tick += CHARGE_OVERLOAD_INTERVAL
@@ -8506,28 +8568,29 @@ class Character:
         # 充能师被动【能量过载】：期间同队充能效率 +80%（每获得 1 点 MP 额外 +0.8）
         if getattr(self, "design_overload_timer", 0.0) > 0:
             amount *= CHARGE_OVERLOAD_MP_MULT
-        # 127 充能师【电容回流】：自身 MP 已满时，之后获得的 MP 100% 转给最缺蓝的队友
-        if (
-            self.job_name == CHARGE_MASTER_JOB_NAME
-            and reason != "charge_overflow"
-            and self.mp >= self.max_mp - 1e-6
-            and runtime._LIVE_GAME_STATE is not None
-        ):
-            overflow_allies = [
-                unit
-                for unit in runtime._LIVE_GAME_STATE.get("characters", [])
-                if unit.alive
-                and unit.owner_id == self.owner_id
-                and unit is not self
-                and unit.mp < unit.max_mp - 1e-6
-            ]
-            if overflow_allies:
-                receiver = min(
-                    overflow_allies,
-                    key=lambda unit: (unit.mp / max(1.0, unit.max_mp), (unit.pos - self.pos).length_squared()),
-                )
-                receiver.gain_mp(amount, "charge_overflow")
+        # 127 充能师【电容回流】：自身 MP 已满时，将后续 MP 暂存，
+        # 每0.5秒由 update_chargemaster 统一转给MP比例最低的队友
+        if self.job_name == CHARGE_MASTER_JOB_NAME:
+            # 自身每获得1点MP同步积累1点能量充能（含随后被转移的溢出MP）
+            self.add_charge_energy(amount)
+            if (
+                reason != "charge_overflow"
+                and self.mp >= self.max_mp - 1e-6
+            ):
+                self.design_charge_overflow_pool += amount
                 return
+            space = max(0.0, self.max_mp - self.mp)
+            if amount > space:
+                self.mp = self.max_mp
+                if reason != "charge_overflow":
+                    self.design_charge_overflow_pool += (
+                        amount - space
+                    )
+                return
+            self.mp = clamp(
+                self.mp + amount, 0.0, self.max_mp
+            )
+            return
         self.mp = clamp(self.mp + amount, 0.0, self.max_mp)
 
     def apply_slow(self, amount, duration):
@@ -8925,6 +8988,28 @@ class Character:
         elif hasattr(source, "owner") and isinstance(source.owner, Character):
             source_character = source.owner
         damage_kind = get_damage_kind(damage_type, source_character)
+        if (
+            source_character is not None
+            and source_character.job_name == CHARGE_MASTER_JOB_NAME
+            and float(
+                getattr(source_character, "design_overload_timer", 0.0)
+            )
+            > 0.0
+            and damage_kind == DAMAGE_KIND_SPELL
+            and damage > 0
+        ):
+            dt_text = str(damage_type)
+            is_basic = (
+                dt_text in {"basic", "basic_melee", "basic_ranged"}
+                or dt_text.startswith("basic_")
+                or dt_text.endswith("_basic")
+                or dt_text.endswith("_basic_melee")
+                or dt_text.startswith("weapon_")
+            )
+            if not is_basic:
+                damage *= (
+                    1.0 + CHARGE_OVERLOAD_SELF_DAMAGE_BONUS
+                )
         # 嫉妒主教：记录本/复仇记录的增伤与减伤、敌方技能伤害统计
         if source_character is not None and damage > 0:
             record_stacks = min(
@@ -11114,8 +11199,12 @@ class Character:
             if self.stun_timer > 0 and self.design_meta.get("skill_token") not in {"phase_shift", "sunfire_kagura"}:
                 return
             if cast_design_skill(self, game_state):
-                spent_mp = max(0.0, self.mp)
-                self.mp = 0.0
+                if self.job_name == CHARGE_MASTER_JOB_NAME:
+                    # 能量强夺以【能量充能】为专属资源，不消耗MP
+                    spent_mp = 0.0
+                else:
+                    spent_mp = max(0.0, self.mp)
+                    self.mp = 0.0
                 self.on_mp_spent(spent_mp, game_state)
                 self.apply_builder_self_interrupt()
                 self.apply_sanctuary_ally_shield(game_state)
@@ -12816,12 +12905,26 @@ class Character:
         if getattr(self, "design_ray_channel_timer", 0.0) > 0:
             self.design_ray_channel_timer = max(0.0, self.design_ray_channel_timer - dt)
 
-        if self.mp >= self.max_mp and self.clone_mode is None and (
+        charge_energy_ready = (
+            self.job_name == CHARGE_MASTER_JOB_NAME
+            and self.charge_energy_value()
+            + 1e-6
+            >= CHARGE_ENERGY_MAX
+        )
+        if self.job_name == CHARGE_MASTER_JOB_NAME:
+            auto_cast_ready = charge_energy_ready
+        else:
+            auto_cast_ready = self.mp >= self.max_mp
+        if (
+            auto_cast_ready
+            and self.clone_mode is None
+            and (
             self.stun_timer <= 0
             or self.config["skill_id"] in {"time_rewind", "sunfire_kagura"}
         ) and (
             self.job_name != LIGHTWEAVER_JOB_NAME
             or getattr(self, "design_ray_channel_timer", 0.0) <= 0
+        )
         ):
             self.cast_skill(game_state)
 
