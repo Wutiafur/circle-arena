@@ -12043,6 +12043,246 @@ def check_chargemaster_rework():
     print("[chargemaster] 充能师重做 OK（MP→100能量 / 能量强夺 / 过载+80%效率与+20%法伤 / 0.5秒随机电容回流）")
 
 
+def check_lightweaver_rework():
+    """聚光使：MP满主动、5秒贯穿激光、法抗削弱上限/清零、引导限制。"""
+    import math
+    from game.character import Character
+
+    job = "DesignRole128_lightweaver"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "聚光使"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1000.0) < 1e-6
+    assert abs(data["attack_damage"] - 10.0) < 1e-6
+    assert abs(data["attack_interval"] - 6.0) < 1e-6
+    assert abs(data["move_speed"] - 60.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert abs(game.RAY_WIDTH - 50.0) < 1e-6
+    assert abs(game.RAY_DURATION - 5.0) < 1e-6
+    assert abs(game.RAY_DPS - 40.0) < 1e-6
+    assert abs(game.RAY_RESIST_STEP - 0.01) < 1e-6
+    assert abs(game.RAY_MAX_STACKS - 5.0) < 1e-6
+    assert abs(game.RAY_TURN_SPEED - 0.2618) < 1e-6
+    assert abs(game.LAZE_DURATION - 3.0) < 1e-6
+    assert tuple(game.LAZE_DAMAGES) == (30.0, 40.0, 50.0)
+    assert abs(game.LAZE_INTERVAL - 6.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("MP 充满释放，释放后消耗全部 MP",
+                   "宽 50 单位、贯穿全场的直线激光",
+                   "持续 5 秒",
+                   "每秒对所有命中敌方单位造成 40 点法术伤害",
+                   "并叠加 1 层【法抗削弱】",
+                   "每层使目标法术抗性 -1%，单目标最多 5 层",
+                   "目标脱离激光照射时层数暂存，激光完全结束后全部立即清零",
+                   "最大转向速度 15°/秒",
+                   "无法移动、无法进行普通攻击、无法再次释放主动技能",
+                   "MP 停止自然回复",
+                   "引导不会因受到伤害被打断，仅自身阵亡时提前终止"):
+        assert phrase in description, "聚光使技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("MP充满释放并消耗全部MP，进入5秒引导",
+                   "宽50、贯穿全场的直线激光，持续5秒，每秒对命中敌人造成40法术伤害与1层法抗削弱",
+                   "每层使目标法术抗性-1%，单目标最多5层；目标离开激光时层数暂存，激光完全结束后全部立即清零",
+                   "自动追踪最近敌人，最大转向速度15°/秒",
+                   "5秒内无法移动、无法普通攻击、无法再次释放主动；MP停止自然回复；不因受到伤害被打断，仅自身阵亡提前终止"):
+        assert phrase in rows_text, "聚光使技能伤害展示缺少: %s" % phrase
+
+    def duel(id_base, caster_mp=100.0, target_pos=(500, 300), target_res=1.0):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.max_hp = 1000.0
+        caster.hp = 1000.0
+        caster.max_mp = 100.0
+        caster.mp = float(caster_mp)
+        caster.facing_angle = 0.0
+        caster.attack_cooldown = 0.0
+        target = Character("DesignRole79_outlaw", id_base + 1, target_pos, owner_id=2)
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = float(target_res)
+        target.max_hp = 5000.0
+        target.hp = 5000.0
+        target.max_mp = 100.0
+        target.mp = 0.0
+        state["characters"] = [caster, target]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, target
+
+    def rays(state):
+        return [
+            effect
+            for effect in state.get("design_effects", [])
+            if getattr(effect, "effect_type", None) == "pierce_ray"
+        ]
+
+    def lazes(state):
+        return [
+            effect
+            for effect in state.get("design_effects", [])
+            if getattr(effect, "effect_type", None) == "laze"
+        ]
+
+    # 主动需MP满并消耗全部MP；引导5秒，冷却中不可再次释放
+    state0, caster0, target0 = duel(128001, caster_mp=50.0)
+    caster0.cast_skill(state0)
+    assert len(rays(state0)) == 0, "MP不满仍释放贯穿激光"
+    assert caster0.design_ray_channel_timer == 0.0
+    assert abs(caster0.mp - 50.0) < 1e-6
+    state1, caster1, target1 = duel(128011, caster_mp=100.0)
+    caster1.cast_skill(state1)
+    ray1 = rays(state1)
+    assert len(ray1) == 1
+    assert abs(caster1.mp) < 1e-6, "贯穿激光没有消耗全部MP"
+    assert abs(caster1.design_ray_channel_timer - 5.0) < 1e-6
+    assert abs(ray1[0].lifetime - 5.0) < 1e-6
+    assert abs(ray1[0].radius - 25.0) < 1e-6
+    assert ray1[0].direction.x > 0.99 and abs(ray1[0].direction.y) < 1e-6
+    caster1.mp = 100.0
+    caster1.cast_skill(state1)
+    assert len(rays(state1)) == 1, "引导期间再次释放了主动技能"
+    assert abs(caster1.design_ray_channel_timer - 5.0) < 1e-6
+    caster1.mp = 0.0
+    # 5秒后引导结束，MP自然回复恢复
+    for _ in range(5):
+        caster1.process_effects(1.0, state1)
+        assert abs(caster1.mp) < 1e-6, "引导期间MP自然回复没有停止"
+    assert caster1.design_ray_channel_timer == 0.0
+    caster1.process_effects(0.5, state1)
+    assert abs(caster1.mp - 4.0) < 1e-6, "引导结束后MP自然回复没有恢复"
+    # 引导只停止自然回复，来自技能/队友的MP仍可获得
+    caster1.design_ray_channel_timer = 5.0
+    caster1.mp = 0.0
+    caster1.gain_mp(10.0, "test")
+    assert abs(caster1.mp - 10.0) < 1e-6, "引导期间外部MP获取被错误禁止"
+    # 普通攻击在引导期间被禁止
+    caster1.design_ray_channel_timer = 5.0
+    caster1.attack_cooldown = 0.0
+    before_lazes = len(lazes(state1))
+    caster1.fire_basic_attack(target1, state1)
+    assert len(lazes(state1)) == before_lazes, "引导期间仍能进行普通攻击"
+    # 进入引导时终止尚未结束的激光滋人
+    state2, caster2, target2 = duel(128021, caster_mp=0.0)
+    caster2.fire_basic_attack(target2, state2)
+    assert len(lazes(state2)) == 1
+    caster2.mp = 100.0
+    caster2.cast_skill(state2)
+    assert len(lazes(state2)) == 1
+    assert lazes(state2)[0].alive is False, "引导开始没有终止进行中的普攻激光"
+    assert len(rays(state2)) == 1
+    # 普攻激光：锁定3秒，第1/2/3秒30/40/50，6秒周期，造成伤害回复MP
+    state3, caster3, target3 = duel(128031, caster_mp=0.0)
+    caster3.fire_basic_attack(target3, state3)
+    laze3 = lazes(state3)
+    assert len(laze3) == 1
+    assert abs(caster3.attack_cooldown - 6.0) < 1e-6
+    laze3 = laze3[0]
+    laze3.update(1.0, state3)
+    assert abs((5000.0 - target3.hp) - 30.0) < 1e-6
+    assert caster3.mp > 0.0, "普攻激光造成伤害后没有回复MP"
+    laze3.update(1.0, state3)
+    assert abs((5000.0 - target3.hp) - 70.0) < 1e-6
+    laze3.update(1.0, state3)
+    assert abs((5000.0 - target3.hp) - 120.0) < 1e-6
+    # 贯穿激光：每秒40法伤+1层法抗削弱，第5秒上限并清零
+    state4, caster4, target4 = duel(128041)
+    caster4.cast_skill(state4)
+    ray4 = rays(state4)[0]
+    ray4.update(1.0, state4)
+    assert abs((5000.0 - target4.hp) - 40.0) < 1e-6
+    assert abs((1.0 - target4.spell_resistance) - 0.01) < 1e-6
+    assert abs(target4.design_ray_resist_total - 0.01) < 1e-6
+    ray4.update(1.0, state4)
+    assert abs(target4.design_ray_resist_total - 0.02) < 1e-6
+    ray4.update(1.0, state4)
+    ray4.update(1.0, state4)
+    assert abs(target4.design_ray_resist_total - 0.04) < 1e-6
+    ray4.update(1.0, state4)
+    assert ray4.alive is False
+    assert abs(target4.design_ray_resist_total) < 1e-6, "激光结束后法抗削减没有立即清零"
+    assert abs(target4.spell_resistance - 1.0) < 1e-6
+    assert abs((5000.0 - target4.hp) - 196.0) < 1e-6
+    # 直接叠加：单目标最多5层，清零恢复
+    direct = Character("DesignRole79_outlaw", 128099, (800, 300), owner_id=2)
+    direct.spawn_fx_timer = 0.0
+    direct.spell_resistance = 1.0
+    for _ in range(7):
+        direct.apply_laser_resist_penalty()
+    assert abs(direct.design_ray_resist_total - 0.05) < 1e-6, \
+        "法抗削弱没有封顶5层"
+    assert abs(direct.spell_resistance - 0.95) < 1e-6
+    direct.clear_laser_resist_penalty()
+    assert abs(direct.design_ray_resist_total) < 1e-6
+    assert abs(direct.spell_resistance - 1.0) < 1e-6
+    # 目标脱离激光：层数暂存，激光结束立即清零
+    state5, caster5, target5 = duel(128051)
+    caster5.cast_skill(state5)
+    ray5 = rays(state5)[0]
+    ray5.update(1.0, state5)
+    assert abs(target5.design_ray_resist_total - 0.01) < 1e-6
+    target5.pos = pygame.Vector2(-500, 300)
+    ray5.update(1.0, state5)
+    assert abs((5000.0 - target5.hp) - 40.0) < 1e-6, "目标离开激光后仍被每秒命中"
+    assert abs(target5.design_ray_resist_total - 0.01) < 1e-6, \
+        "目标离开激光后层数没有暂存"
+    ray5.update(3.0, state5)
+    assert ray5.alive is False
+    assert abs(target5.design_ray_resist_total) < 1e-6
+    assert abs(target5.spell_resistance - 1.0) < 1e-6
+    # 大dt一次推进5秒也结算5次
+    state6, caster6, target6 = duel(128061)
+    caster6.cast_skill(state6)
+    ray6 = rays(state6)[0]
+    ray6.update(5.0, state6)
+    assert ray6.data.get("ticks_done") == 5
+    assert abs((5000.0 - target6.hp) - 196.0) < 1e-6
+    assert abs(target6.spell_resistance - 1.0) < 1e-6
+    # 施法者阵亡：激光提前终止并清算法抗削弱
+    state7, caster7, target7 = duel(128071)
+    caster7.cast_skill(state7)
+    ray7 = rays(state7)[0]
+    ray7.update(1.0, state7)
+    assert abs(target7.design_ray_resist_total - 0.01) < 1e-6
+    caster7.alive = False
+    ray7.update(1.0, state7)
+    assert ray7.alive is False
+    assert abs(target7.design_ray_resist_total) < 1e-6
+    assert abs(target7.spell_resistance - 1.0) < 1e-6
+    # 转向：初始面向确定直射方向，最大15°/秒追踪最近敌人
+    state8, caster8, target8 = duel(128081, target_pos=(300, 500))
+    caster8.cast_skill(state8)
+    ray8 = rays(state8)[0]
+    assert ray8.direction.x > 0.99
+    ray8.update(0.1, state8)
+    angle8 = math.atan2(ray8.direction.y, ray8.direction.x)
+    assert 0.0 < angle8 <= math.radians(15.0) * 0.1 + 1e-5, \
+        "激光转向速度超过15°/秒或没有追踪最近敌人"
+    # 引导受伤害/眩晕不打断
+    state9, caster9, target9 = duel(128091)
+    caster9.cast_skill(state9)
+    caster9.take_damage(
+        100.0, source=target9, damage_type="design_physical_probe",
+        game_state=state9,
+    )
+    assert caster9.design_ray_channel_timer > 0.0, "引导因受到伤害被打断"
+    caster9.apply_stun(1.0)
+    caster9.process_effects(0.2, state9)
+    assert caster9.design_ray_channel_timer > 0.0, "引导因眩晕被打断"
+    # 引导期间即使MP满也不会自动再次释放主动
+    caster9.mp = 100.0
+    caster9.process_effects(0.01, state9)
+    assert len(rays(state9)) == 1, "引导期间自动再次释放了主动技能"
+    print("[lightweaver] 聚光使重做 OK（MP满5秒引导 / 40法伤与5层削抗 / 转向15°/s / 普攻禁止与阵亡终止）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -12165,5 +12405,6 @@ if __name__ == "__main__":
     check_grudge_blade_rework()
     check_envy_prelate_rework()
     check_chargemaster_rework()
+    check_lightweaver_rework()
     check_boss_portraits()
     print("ALL PASS")

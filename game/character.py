@@ -1198,12 +1198,24 @@ class Character:
         self.equilibrium_resistance_penalty_timer = max(self.equilibrium_resistance_penalty_timer, duration)
 
     def apply_laser_resist_penalty(self, amount=RAY_RESIST_STEP, duration=RAY_DURATION):
-        """聚光使【贯穿激光】：累计削减法术抗性，激光结束后统一恢复。"""
+        """聚光使【贯穿激光】：累计削减法术抗性，最多5层，激光结束后恢复。"""
         if amount <= 0:
             return
-        self.design_ray_resist_total = getattr(self, "design_ray_resist_total", 0.0) + amount
-        self.spell_resistance = max(0.0, self.spell_resistance - amount)
+        max_total = RAY_RESIST_STEP * RAY_MAX_STACKS
+        current = getattr(self, "design_ray_resist_total", 0.0)
+        added = min(amount, max(0.0, max_total - current))
+        if added > 0:
+            self.design_ray_resist_total = current + added
+            self.spell_resistance = max(
+                0.0, self.spell_resistance - added
+            )
         self.design_ray_resist_timer = max(getattr(self, "design_ray_resist_timer", 0.0), duration)
+
+    def clear_laser_resist_penalty(self):
+        if self.design_ray_resist_total > 0:
+            self.spell_resistance += self.design_ray_resist_total
+            self.design_ray_resist_total = 0.0
+        self.design_ray_resist_timer = 0.0
 
     def gain_interrupt_potency(self, potency, count=1.0):
         """遮断阵营通用入口：为目标叠加【遮断】强度与层数（技能/被动调用）。
@@ -8540,8 +8552,12 @@ class Character:
         # 虚蓝咒士【法力护体】：护体抵挡伤害后 2 秒内无法回复 MP
         if self.job_name == AETHER_JOB_NAME and self.design_aether_regen_lock > 0:
             return
-        # 聚光使【贯穿激光】引导期间：不回复 MP（被动充能/激光滋人回蓝均被阻止）
-        if self.job_name == LIGHTWEAVER_JOB_NAME and getattr(self, "design_ray_channel_timer", 0.0) > 0:
+        # 聚光使【贯穿激光】引导期间：停止自然MP回复（reason=passive）
+        if (
+            self.job_name == LIGHTWEAVER_JOB_NAME
+            and getattr(self, "design_ray_channel_timer", 0.0) > 0
+            and reason == "passive"
+        ):
             return
         # 誓盾守卫【誓盾共鸣】链接期间：不获得任何 MP 充能（防止链接常驻）
         if self.job_name == OATHWARDEN_JOB_NAME and self.design_oath_link_timer > 0:
@@ -10661,6 +10677,11 @@ class Character:
             self.mech_burst_target = None
 
     def fire_basic_attack(self, target, game_state):
+        if (
+            self.job_name == LIGHTWEAVER_JOB_NAME
+            and getattr(self, "design_ray_channel_timer", 0.0) > 0
+        ):
+            return
         if self.is_soul_casket():
             return
         if getattr(self, "design_powder_dying", False):
@@ -11060,6 +11081,11 @@ class Character:
         self.on_attack_committed()
 
     def fire_equipped_weapon(self, target, game_state):
+        if (
+            self.job_name == LIGHTWEAVER_JOB_NAME
+            and getattr(self, "design_ray_channel_timer", 0.0) > 0
+        ):
+            return
         if self.held_weapon is None:
             return
         if self.job_name == COLLECTOR_JOB_NAME:
@@ -13205,6 +13231,11 @@ class Character:
                 can_fire = self.attack_cooldown <= 0 and self.sniper_charge_timer <= 0 and self.charm_timer <= 0 and self.disarm_timer <= 0 and self.blind_timer <= 0
                 if self.is_soul_casket():
                     can_fire = False  # 本体不出手，由剑灵代打
+                if (
+                    self.job_name == LIGHTWEAVER_JOB_NAME
+                    and getattr(self, "design_ray_channel_timer", 0.0) > 0
+                ):
+                    can_fire = False
                 in_range = distance <= current_range or current_range >= WEAPON_RANGE_INFINITE
                 if can_fire and in_range:
                     if self.held_weapon is None:

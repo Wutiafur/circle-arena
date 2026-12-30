@@ -2472,7 +2472,13 @@ class DesignEffect:
                 if id(candidate) == target_id and candidate.alive:
                     target = candidate
                     break
-            if target is None or not target.alive or self.owner is None or not getattr(self.owner, "alive", False):
+            if (
+                target is None
+                or not target.alive
+                or self.owner is None
+                or not getattr(self.owner, "alive", False)
+                or getattr(self.owner, "design_ray_channel_timer", 0.0) > 0
+            ):
                 self.alive = False
                 return
             self.pos = pygame.Vector2(target.pos)
@@ -2498,7 +2504,18 @@ class DesignEffect:
         elif self.effect_type == "pierce_ray":
             # 贯穿激光：慢速转向跟随最近敌人，每秒对激光命中敌人造成 40 法伤 + 削减 1% 法抗
             owner = self.owner
+            ray_targets = self.data.setdefault("ray_targets", [])
+
+            def clear_ray_targets():
+                for victim in ray_targets:
+                    if hasattr(victim, "clear_laser_resist_penalty"):
+                        victim.clear_laser_resist_penalty()
+                ray_targets.clear()
+
             if owner is None or not getattr(owner, "alive", False):
+                clear_ray_targets()
+                if owner is not None:
+                    owner.design_ray_channel_timer = 0.0
                 self.alive = False
                 return
             # 慢速转向最近敌人（转角速度限制）
@@ -2519,8 +2536,13 @@ class DesignEffect:
                         self.direction = current.rotate(math.degrees(sign * turn))
             # 每秒结算一次（每秒 40 法伤 + 每秒 -1% 法抗）
             self.data["tick_acc"] = self.data.get("tick_acc", 0.0) + dt
-            if self.data["tick_acc"] >= 1.0:
+            ticks_done = int(self.data.get("ticks_done", 0))
+            while (
+                self.data["tick_acc"] >= 1.0
+                and ticks_done < int(RAY_DURATION)
+            ):
                 self.data["tick_acc"] -= 1.0
+                ticks_done += 1
                 start_pos = self.pos - self.direction * 750.0
                 end_pos = self.pos + self.direction * 750.0
                 beam_hit = False
@@ -2531,11 +2553,23 @@ class DesignEffect:
                     if dist_to_ray <= victim.radius + self.radius:
                         victim.take_damage(float(self.data.get("dps", RAY_DPS)), source=owner, damage_type="design_spell_pierce_ray", game_state=game_state)
                         if hasattr(victim, "apply_laser_resist_penalty"):
-                            victim.apply_laser_resist_penalty(self.data.get("resist_step", RAY_RESIST_STEP), self.lifetime)
+                            victim.apply_laser_resist_penalty(
+                                self.data.get("resist_step", RAY_RESIST_STEP),
+                                RAY_DURATION,
+                            )
+                            if not any(
+                                target is victim
+                                for target in ray_targets
+                            ):
+                                ray_targets.append(victim)
                         beam_hit = True
                 if beam_hit:
                     spawn_attack_impact(game_state, start_pos + (end_pos - start_pos) * 0.3, RAY_COLOR, radius=16, thickness=3, burst_count=6)
+            self.data["ticks_done"] = ticks_done
             if self.lifetime <= 0:
+                clear_ray_targets()
+                if owner is not None and getattr(owner, "alive", False):
+                    owner.design_ray_channel_timer = 0.0
                 self.alive = False
         elif self.effect_type == "ghost_ship":
             # 幽灵船（纯视觉）：跟随方向保持，寿命结束自动消散
@@ -5131,6 +5165,11 @@ def fire_design_basic_attack(attacker, target, game_state):
         return
     if getattr(attacker, "twin_mirror_chant_timer", 0.0) > 0:
         return
+    if (
+        attacker.job_name == LIGHTWEAVER_JOB_NAME
+        and getattr(attacker, "design_ray_channel_timer", 0.0) > 0
+    ):
+        return
     role_num = attacker.design_meta.get("role_num")
     if getattr(attacker, "design_fear_timer", 0.0) > 0:
         return
@@ -7562,6 +7601,15 @@ def cast_design_skill(caster, game_state, token=None):
         # 引导期间角色定身、不回复 MP 且不能再次释放主动技能
         if getattr(caster, "design_ray_channel_timer", 0.0) > 0:
             return False
+        if caster.mp + 1e-6 < caster.max_mp:
+            return False
+        # 进入引导后无法继续普通攻击：终止自身尚未结束的激光滋人
+        for effect in game_state.get("design_effects", []):
+            if (
+                getattr(effect, "effect_type", None) == "laze"
+                and getattr(effect, "owner", None) is caster
+            ):
+                effect.alive = False
         # 初始方向 = 角色当前面向（facing_angle），而非直接瞄准最近敌人
         face_rad = math.radians(getattr(caster, "facing_angle", 0.0))
         direction = pygame.Vector2(math.cos(face_rad), math.sin(face_rad))
