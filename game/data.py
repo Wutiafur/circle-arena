@@ -4560,6 +4560,12 @@ TOKEN_DAMAGE_ROWS = {
         ("蓄势涟泉", "消耗120MP；为全体友方（含自身）治疗基础攻击力200%+自身最大生命8%，并附加3秒泉盾：受到的所有伤害-15%；泉盾不可叠加，重复释放仅刷新时长"),
         ("充能", "每次普攻结算后+10MP（治疗链或替代攻击均触发）；MP上限120"),
     ],
+    "colossus_slam": [
+        ("不破之力", "自身受到伤害扣除生命后，将本次实际损失生命的50%存入残血池（向下取整），上限=自身最大生命的50%；残血不自然衰减，阵亡清零。自身对敌方造成伤害后，将本次实际伤害的50%从残血池等额转化为生命（向下取整）；残血池不足时全部转化"),
+        ("岩拳", "普攻命中敌方时，在基础物理伤害外额外附带100%基础攻击力的物理伤害；两段同步结算，均视为普攻伤害，可触发充能、残血转化等联动"),
+        ("崩岩二连跳", "消耗180MP；自身120范围内至少存在1名敌人时才能释放。跳向最近敌人所在位置为落点：0.4秒后第一段落地，对40半径内敌人造成40+锁定损失生命值150%的物理伤害；随后原地弹起，0.4秒后第二段落地造成等额伤害，并施加0.5秒击飞与向外击退30。每段独立按命中敌人数衰减：1名100%，每多1名-20%，最低60%"),
+        ("充能", "每次普攻命中敌方目标后+10MP；MP上限180，超出不累积"),
+    ],
     # ---- 第三批 ----
     "dragon_sweep": [
         ("雷木双形", "默认雷形态，仅由龙腾四海切换；雷形态物理近战、攻速+30%、受伤-20%、每3秒电击最近敌人造成4×攻击力真实伤害；木形态法术中远程、射程+50%、每4秒回复2%最大生命；两形态均有标识"),
@@ -6635,19 +6641,24 @@ RIPPLE_MP_PER_ATTACK = 10.0
 RIPPLE_MAX_MP = 120.0
 RIPPLE_COLOR = (92, 172, 236)
 RIPPLE_HEAL_COLOR = (150, 220, 255)
-# 136 血岩巨像（残血暂存坦克）：残血池 / 伤害回流 / 崩岩二连跳
+# 136 血岩巨像（残血池坦克）：不破之力 / 岩拳 / 崩岩二连跳
 COLOSSUS_JOB_NAME = "DesignRole136_blood_colossus"
 COLOSSUS_POOL_RATIO = 0.50
 COLOSSUS_CONVERT_RATIO = 0.50
 COLOSSUS_LEAP_DISTANCE = 120.0
+COLOSSUS_CAST_RANGE = 120.0
 COLOSSUS_LEAP_AIR_TIME = 0.4
 COLOSSUS_SLAM_RADIUS = 40.0
 COLOSSUS_SLAM_BASE = 40.0
-COLOSSUS_SLAM_HP_RATIO = 0.01
+COLOSSUS_SLAM_LOST_HP_RATIO = 1.50
 COLOSSUS_MULTI_DECAY = 0.20
 COLOSSUS_MULTI_MIN = 0.60
 COLOSSUS_KNOCKUP_DISTANCE = 30.0
 COLOSSUS_KNOCKUP_DURATION = 0.5
+COLOSSUS_ROCK_FIST_RATIO = 1.0
+COLOSSUS_ULT_MP_COST = 180.0
+COLOSSUS_MP_PER_ATTACK = 10.0
+COLOSSUS_MAX_MP = 180.0
 COLOSSUS_COLOR = (160, 62, 60)
 COLOSSUS_POOL_COLOR = (150, 34, 40)
 # 137 铁律守望（受击次数闸门坦克）：每 1 秒限 3 次伤害 / 溢出减伤 80% / 嘲讽反击
@@ -7326,6 +7337,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole133_crimson_blade": 100.0,
     # 135 涟泉巫女：主动【蓄势涟泉】120MP，普攻结算后+10MP
     "DesignRole135_ripple_miko": 120.0,
+    # 136 血岩巨像：主动【崩岩二连跳】180MP，普攻命中+10MP
+    "DesignRole136_blood_colossus": 180.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
@@ -7360,6 +7373,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole77_shadow_dancer": 10.0,
     # 135 涟泉巫女：每次普攻结算后固定+10MP（按120MP上限）
     "DesignRole135_ripple_miko": 10.0,
+    # 136 血岩巨像：每次普攻命中固定+10MP（按180MP上限）
+    "DesignRole136_blood_colossus": 10.0,
 }
 
 

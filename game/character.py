@@ -651,11 +651,12 @@ class Character:
     # 135 涟泉巫女：泉盾群体减伤（旧蓄势字段保留兼容）
         self.design_ripple_empowered = False
         self.design_ripple_guard_timer = 0.0
-        # 136 血岩巨像：残血暂存池 + 崩岩二连跳滞空/落地
+    # 136 血岩巨像：不破之力残血池 + 岩拳 + 崩岩二连跳锁定落点/损失生命
         self.design_colossus_pool = 0.0
         self.design_colossus_stage = 0
         self.design_colossus_air_timer = 0.0
         self.design_colossus_land_pos = pygame.Vector2(self.pos)
+        self.design_colossus_locked_lost = 0.0
         # 137 铁律守望：每秒受击次数闸门 / 嘲讽反击
         self.design_ironvow_hits = 0
         self.design_ironvow_window_timer = IRONVOW_WINDOW
@@ -8078,14 +8079,17 @@ class Character:
         return landing
 
     def start_colossus_slam(self, game_state):
-        """136 血岩巨像【崩岩二连跳】：起跳 → 0.4 秒落地 AOE → 再次起跳 → 落地 AOE + 击飞。"""
+        """136 血岩巨像【崩岩二连跳】：锁定落点与当前损失生命，起跳→第一段→原地第二段。"""
+        self.design_colossus_locked_lost = max(
+            0.0, float(self.max_hp - self.hp)
+        )
         self.design_colossus_stage = 1
         self.design_colossus_air_timer = COLOSSUS_LEAP_AIR_TIME
         self.design_colossus_land_pos = self.colossus_pick_land_pos(game_state)
 
     def colossus_slam_land(self, game_state, stage):
-        """落地结算：40 半径内敌人受（40 + 1% 现存生命）物理伤害；多目标每多 1 人 -20%，最低 60%。
-        第二段落地额外击飞 0.5 秒（击退 30）。"""
+        """落地结算：40 + 锁定损失生命×150%，40半径内敌人；每多1人衰减20%，最低60%。
+        两段独立计算衰减；第二段附带0.5秒击飞与30击退。"""
         if game_state is None:
             return
         victims = []
@@ -8096,7 +8100,16 @@ class Character:
                 victims.append(unit)
         if victims:
             decay = max(COLOSSUS_MULTI_MIN, 1.0 - COLOSSUS_MULTI_DECAY * (len(victims) - 1))
-            slam_damage = (COLOSSUS_SLAM_BASE + self.hp * COLOSSUS_SLAM_HP_RATIO) * decay
+            slam_damage = float(
+                math.floor(
+                    (
+                        COLOSSUS_SLAM_BASE
+                        + self.design_colossus_locked_lost
+                        * COLOSSUS_SLAM_LOST_HP_RATIO
+                    )
+                    * decay
+                )
+            )
             for unit in victims:
                 dealt = unit.take_damage(
                     slam_damage,
@@ -8129,7 +8142,6 @@ class Character:
                 if stage == 1:
                     self.design_colossus_stage = 2
                     self.design_colossus_air_timer = COLOSSUS_LEAP_AIR_TIME
-                    self.design_colossus_land_pos = self.colossus_pick_land_pos(game_state)
                 else:
                     self.design_colossus_stage = 0
 
@@ -8603,9 +8615,15 @@ class Character:
         if damage <= 0 or not self.alive:
             return
         self.damageDealt += damage
-        # 136 血岩巨像【残血回流】：造成伤害的 80% 由残血池等额转化为生命（池空即止）
+        # 136 血岩巨像【不破之力·残血转化】：实际造成伤害的50%从残血池等额转化为生命（向下取整，池空即止）
         if self.job_name == COLOSSUS_JOB_NAME and self.design_colossus_pool > 0 and "blood_cost" not in str(damage_type):
-            back = min(self.design_colossus_pool, damage * COLOSSUS_CONVERT_RATIO)
+            convert = float(
+                math.floor(damage * COLOSSUS_CONVERT_RATIO)
+            )
+            back = min(
+                float(self.design_colossus_pool),
+                float(math.floor(convert)),
+            )
             if back > 0:
                 self.design_colossus_pool -= back
                 self.hp = min(self.max_hp, self.hp + back)
@@ -10340,7 +10358,7 @@ class Character:
         if (
             source_character is not None
             and source_character.job_name
-            in {CRIMSON_JOB_NAME, RIPPLE_JOB_NAME}
+            in {CRIMSON_JOB_NAME, RIPPLE_JOB_NAME, COLOSSUS_JOB_NAME}
         ):
             damage = float(math.floor(damage))
         pre_damage_hp = self.hp
@@ -10839,6 +10857,8 @@ class Character:
             self.alive = False
             if self.job_name == BASTION_JOB_NAME:
                 self.set_bastion_charge(0.0)
+            if self.job_name == COLOSSUS_JOB_NAME:
+                self.design_colossus_pool = 0.0
             if self.is_tiger():
                 self.design_tiger_power = 0
             self.clear_weapon()
@@ -11013,10 +11033,22 @@ class Character:
             self.hp = min(self.max_hp, self.hp + SOUL_EATER_DAMAGE_TAKEN_HEAL)
         if damage > 0 and self.is_xuanwu() and not xuanwu_bulwark_gained:
             self.add_shell(1)
-        # 136 血岩巨像【残血暂存】：每损失生命的 50% 进入残血池（上限 50% 最大生命，不自然衰减）
-        if damage > 0 and self.job_name == COLOSSUS_JOB_NAME:
-            pool_cap = self.max_hp * COLOSSUS_POOL_RATIO
-            self.design_colossus_pool = min(pool_cap, self.design_colossus_pool + damage * COLOSSUS_POOL_RATIO)
+        # 136 血岩巨像【不破之力】：按扣除减伤后的实际生命损失50%存入残血池（向下取整，上限50%最大生命）
+        if damage > 0 and self.job_name == COLOSSUS_JOB_NAME and self.alive:
+            actual_loss = max(
+                0.0,
+                min(float(pre_damage_hp), float(actual_damage_taken)),
+            )
+            pool_cap = float(
+                math.floor(self.max_hp * COLOSSUS_POOL_RATIO)
+            )
+            pool_gain = float(
+                math.floor(actual_loss * COLOSSUS_POOL_RATIO)
+            )
+            self.design_colossus_pool = min(
+                pool_cap,
+                self.design_colossus_pool + pool_gain,
+            )
         # 131 重垒壁：以伤铸震（震裂蓄能→60过载） + 不破壁垒（累计损失15%→已损失30%真盾）
         if (
             self.job_name == BASTION_JOB_NAME
@@ -11608,6 +11640,10 @@ class Character:
     def fire_melee_attack(self, target, game_state):
         if self.job_name == CRIMSON_JOB_NAME:
             # 设计角色普攻统一走设计普攻管线（含狂血二连与命中结算）
+            self.fire_basic_attack(target, game_state)
+            return
+        if self.job_name == COLOSSUS_JOB_NAME:
+            # 设计角色普攻统一走设计普攻管线（含岩拳额外普攻伤害）
             self.fire_basic_attack(target, game_state)
             return
         if self.is_soul_casket():
@@ -12662,6 +12698,11 @@ class Character:
             if not getattr(self, "_rainmender_update_ran", False):
                 self.update_rainmender(dt, game_state)
             self._rainmender_update_ran = False
+        # 136 血岩巨像：支持通过 process_effects 单独推进崩岩二连跳滞空/落地
+        if self.job_name == COLOSSUS_JOB_NAME:
+            if not getattr(self, "_colossus_update_ran", False):
+                self.update_colossus(dt, game_state)
+            self._colossus_update_ran = False
         # 134 曦光祝祷庇护：所有角色统一在状态更新中递减
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(
@@ -13834,6 +13875,8 @@ class Character:
 
     def update(self, dt, game_state):
         if not self.alive:
+            if self.job_name == COLOSSUS_JOB_NAME:
+                self.design_colossus_pool = 0.0
             return
         twin_chanting_at_start = (
             self.is_twin_mirror()
@@ -13868,6 +13911,8 @@ class Character:
         if self.job_name == RAINMENDER_JOB_NAME:
             self._rainmender_update_ran = True
         self.update_rainmender(dt, game_state)
+        if self.job_name == COLOSSUS_JOB_NAME:
+            self._colossus_update_ran = True
         self.update_colossus(dt, game_state)
         self.update_ironvow(dt, game_state)
         self.update_volley(dt, game_state)
@@ -14549,7 +14594,7 @@ class Character:
         # MP 具体数值：显示「当前/上限」（例 63/120）
         mp_text = label_font.render("{}/{}".format(int(round(self.mp)), int(round(self.max_mp))), True, MANA_COLOR)
         surface.blit(mp_text, (mp_rect.right + 3, mp_rect.centery - mp_text.get_height() // 2))
-        # 136 血岩巨像【残血暂存】：血条上方暗红细条（有玄血条时上移避免重叠）
+    # 136 血岩巨像【残血池】：血条上方暗红细条（有玄血条时上移避免重叠）
         if getattr(self, "design_colossus_pool", 0.0) > 0:
             pool_top = hp_rect.top - 17 if Character._blood_visual_enabled else hp_rect.top - 12
             pool_rect = pygame.Rect(hp_rect.left, pool_top, hp_rect.width, 4)

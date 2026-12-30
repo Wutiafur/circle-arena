@@ -5328,6 +5328,10 @@ def fire_design_basic_attack(attacker, target, game_state):
         return
     repeats = max(1, int(attacker.config.get("attack_repeat", 1)))
     damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target)
+    if role_num == 136:
+        # 136 血岩巨像【岩拳】：额外附带100%基础攻击力的物理伤害，
+        # 与基础普攻伤害合并为同一次同步结算，均视为普攻伤害。
+        damage += attacker.base_attack_damage * COLOSSUS_ROCK_FIST_RATIO
     if role_num == 52 and getattr(attacker, "gravekeeper_empowered_hits", 0) > 0:
         damage = (
             GRAVEKEEPER_EMPOWERED_BASE_DAMAGE
@@ -6652,7 +6656,22 @@ def cast_design_skill(caster, game_state, token=None):
         if taunted > 0:
             spawn_attack_impact(game_state, caster.pos, IRONVOW_STONE_COLOR, radius=IRONVOW_TAUNT_RADIUS * 0.35, thickness=2, burst_count=8)
     elif token == "colossus_slam":
-        # 136 血岩巨像【崩岩二连跳】：起跳 → 0.4 秒落地 AOE → 再起跳 → 落地 AOE + 击飞
+        # 136 血岩巨像【崩岩二连跳】：180MP；120范围内需有敌人；锁定落点与损失生命
+        if caster.mp + 1e-6 < COLOSSUS_ULT_MP_COST:
+            return False
+        enemies = [
+            unit
+            for unit in get_targetables(game_state)
+            if unit.alive and unit.owner_id != caster.owner_id
+        ]
+        if not enemies:
+            return False
+        nearest = min(
+            enemies,
+            key=lambda unit: (unit.pos - caster.pos).length_squared(),
+        )
+        if (nearest.pos - caster.pos).length() > COLOSSUS_CAST_RANGE:
+            return False
         caster.start_colossus_slam(game_state)
         spawn_attack_impact(game_state, caster.pos, COLOSSUS_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "ripple_blessing":

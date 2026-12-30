@@ -14752,6 +14752,387 @@ def check_ripple_miko_rework():
     print("[ripple] 涟泉巫女重做 OK（150%治疗链 / +50低血上限100 / 30%余波 / 120MP泉盾）")
 
 
+def check_colossus_rework():
+    """血岩巨像：岩拳、残血池、攻击充能、锁定损失生命的崩岩二连跳。"""
+    from game.character import Character
+
+    job = "DesignRole136_blood_colossus"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "血岩巨像"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 3600.0) < 1e-6
+    assert abs(data["attack_damage"] - 14.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 90.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 180.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert abs(game.COLOSSUS_POOL_RATIO - 0.50) < 1e-6
+    assert abs(game.COLOSSUS_CONVERT_RATIO - 0.50) < 1e-6
+    assert abs(game.COLOSSUS_LEAP_DISTANCE - 120.0) < 1e-6
+    assert abs(game.COLOSSUS_CAST_RANGE - 120.0) < 1e-6
+    assert abs(game.COLOSSUS_LEAP_AIR_TIME - 0.4) < 1e-6
+    assert abs(game.COLOSSUS_SLAM_RADIUS - 40.0) < 1e-6
+    assert abs(game.COLOSSUS_SLAM_BASE - 40.0) < 1e-6
+    assert abs(game.COLOSSUS_SLAM_LOST_HP_RATIO - 1.50) < 1e-6
+    assert abs(game.COLOSSUS_MULTI_DECAY - 0.20) < 1e-6
+    assert abs(game.COLOSSUS_MULTI_MIN - 0.60) < 1e-6
+    assert abs(game.COLOSSUS_KNOCKUP_DISTANCE - 30.0) < 1e-6
+    assert abs(game.COLOSSUS_KNOCKUP_DURATION - 0.5) < 1e-6
+    assert abs(game.COLOSSUS_ROCK_FIST_RATIO - 1.0) < 1e-6
+    assert abs(game.COLOSSUS_ULT_MP_COST - 180.0) < 1e-6
+    assert abs(game.COLOSSUS_MP_PER_ATTACK - 10.0) < 1e-6
+    assert abs(game.COLOSSUS_MAX_MP - 180.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("将本次实际损失生命值的 50% 存入【残血池】",
+                   "残血池上限 = 自身最大生命值的 50%",
+                   "残血不会自然衰减，角色死亡后残血池清零",
+                   "对敌方造成任意伤害并结算完成后，将本次实际造成伤害值的 50%",
+                   "若残血池余量不足则全部转化",
+                   "额外附带 100% 基础攻击力的物理伤害",
+                   "两段伤害同步结算，均视为普攻伤害，可正常触发充能、残血转化等联动效果",
+                   "消耗180MP",
+                   "自身120范围内存在至少1名敌方单位时方可释放",
+                   "锁定落点与当前损失生命值",
+                   "40 + 自身损失生命值×150%",
+                   "0.4秒后第一段落地",
+                   "随后立即原地弹起，0.4秒后第二段落地",
+                   "与第一段等额的物理伤害",
+                   "0.5秒击飞",
+                   "沿落点中心向外击退30单位",
+                   "每段落地伤害独立计算衰减",
+                   "命中1名敌人时100%",
+                   "每额外命中1名敌人本次伤害降低20%",
+                   "最低衰减至原伤害的60%",
+                   "所有伤害、治疗、资源转化、MP数值向下取整"):
+        assert phrase in description, "血岩巨像技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("将本次实际损失生命的50%存入残血池（向下取整）",
+                   "残血池不足时全部转化",
+                   "额外附带100%基础攻击力的物理伤害",
+                   "两段同步结算，均视为普攻伤害",
+                   "消耗180MP",
+                   "自身120范围内至少存在1名敌人时才能释放",
+                   "40+锁定损失生命值150%",
+                   "0.5秒击飞与向外击退30",
+                   "每多1名-20%，最低60%",
+                   "MP上限180"):
+        assert phrase in rows_text, "血岩巨像技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        caster_hp=3600.0,
+        caster_pos=(300.0, 300.0),
+        enemy_specs=None,
+    ):
+        state = game.create_game_state(5, False)
+        caster = Character(job, id_base, caster_pos, owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 3600.0
+        caster.hp = float(caster_hp)
+        caster.max_mp = 180.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        units = [caster]
+        enemies = []
+        for index, (enemy_hp, enemy_pos) in enumerate(
+            enemy_specs if enemy_specs is not None else [(10000.0, (350, 300))]
+        ):
+            enemy = Character(
+                "DesignRole79_outlaw",
+                id_base + 10 + index,
+                enemy_pos,
+                owner_id=2,
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.max_hp = 10000.0
+            enemy.hp = float(enemy_hp)
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            units.append(enemy)
+            enemies.append(enemy)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, enemies
+
+    # 岩拳：基础14 + 100%基础攻击力14 = 28；两次伤害同步且只+10MP
+    state0, caster0, enemies0 = build(136001, caster_hp=3000.0)
+    caster0.fire_basic_attack(enemies0[0], state0)
+    assert abs((10000.0 - enemies0[0].hp) - 28.0) < 1e-6
+    assert abs(caster0.mp - 10.0) < 1e-6
+    # 攻击力倍率影响基础普攻，但岩拳额外仍为100%基础攻击力
+    state1, caster1, enemies1 = build(136011)
+    caster1.damage_multiplier = 2.0
+    caster1.fire_basic_attack(enemies1[0], state1)
+    assert abs((10000.0 - enemies1[0].hp) - 42.0) < 1e-6, \
+        "基础普攻28 + 岩拳14 = 42"
+    assert abs(caster1.mp - 10.0) < 1e-6
+    # 向下取整：14×1.1+14=29.4 → 29
+    state2, caster2, enemies2 = build(136021)
+    caster2.damage_multiplier = 1.1
+    caster2.fire_basic_attack(enemies2[0], state2)
+    assert abs((10000.0 - enemies2[0].hp) - 29.0) < 1e-6
+    # 岩拳与基础伤害同步触发残血转化
+    state3, caster3, enemies3 = build(136031, caster_hp=3000.0)
+    caster3.design_colossus_pool = 100.0
+    caster3.fire_basic_attack(enemies3[0], state3)
+    assert abs(enemies3[0].hp - 9972.0) < 1e-6
+    assert abs(caster3.hp - 3014.0) < 1e-6, "28实际伤害→floor14转化回血"
+    assert abs(caster3.design_colossus_pool - 86.0) < 1e-6
+    assert abs(caster3.mp - 10.0) < 1e-6
+
+    # 充能：受伤不充能；无自然充能；上限180；自动施放
+    state4, caster4, enemies4 = build(136041)
+    caster4.take_damage(
+        100.0, source=enemies4[0],
+        damage_type="design_physical_probe",
+        game_state=state4,
+    )
+    assert abs(caster4.mp) < 1e-6, "受伤不再获得MP"
+    state5, caster5, enemies5 = build(136051)
+    caster5.process_effects(5.0, state5)
+    assert abs(caster5.mp) < 1e-6, "血岩巨像不应自然获得MP"
+    state6, caster6, enemies6 = build(136061, mp=175.0)
+    caster6.fire_basic_attack(enemies6[0], state6)
+    assert abs(caster6.mp - 180.0) < 1e-6, "MP上限应为180"
+    state7, caster7, enemies7 = build(136071, mp=179.0, caster_hp=2600.0)
+    caster7.cast_skill(state7)
+    assert abs(caster7.mp - 179.0) < 1e-6
+    assert caster7.design_colossus_stage == 0
+    state8, caster8, enemies8 = build(136081, mp=180.0, caster_hp=2600.0)
+    caster8.process_effects(0.1, state8)
+    assert abs(caster8.mp) < 1e-6, "180MP自动施放后应清空"
+    assert caster8.design_colossus_stage == 1
+    assert abs(caster8.design_colossus_locked_lost - 1000.0) < 1e-6
+
+    # 残血池：实际损失50%、取整、上限、不衰减、死亡清零
+    state9, caster9, enemies9 = build(136091)
+    caster9.take_damage(
+        100.0, source=enemies9[0],
+        damage_type="design_physical_probe",
+        game_state=state9,
+    )
+    assert abs(caster9.hp - 3500.0) < 1e-6
+    assert abs(caster9.design_colossus_pool - 50.0) < 1e-6
+    caster9.take_damage(
+        1.0, source=enemies9[0],
+        damage_type="design_physical_probe",
+        game_state=state9,
+    )
+    assert abs(caster9.design_colossus_pool - 50.0) < 1e-6, \
+        "损失1点→floor(0.5)=0"
+    state10, caster10, enemies10 = build(136101)
+    caster10.take_damage(
+        3.0, source=enemies10[0],
+        damage_type="design_physical_probe",
+        game_state=state10,
+    )
+    assert abs(caster10.design_colossus_pool - 1.0) < 1e-6
+    state11, caster11, enemies11 = build(136111)
+    caster11.physical_resistance = 0.5
+    caster11.take_damage(
+        100.0, source=enemies11[0],
+        damage_type="design_physical_probe",
+        game_state=state11,
+    )
+    assert abs(caster11.hp - 3550.0) < 1e-6, "减伤后实际损失50"
+    assert abs(caster11.design_colossus_pool - 25.0) < 1e-6
+    state12, caster12, enemies12 = build(136121)
+    caster12.true_shield = 20.0
+    caster12.take_damage(
+        100.0, source=enemies12[0],
+        damage_type="design_physical_probe",
+        game_state=state12,
+    )
+    assert abs(caster12.hp - 3520.0) < 1e-6
+    assert abs(caster12.design_colossus_pool - 40.0) < 1e-6, \
+        "护盾吸收20后实际损失80→池40"
+    state13, caster13, enemies13 = build(136131)
+    caster13.design_colossus_pool = 1799.0
+    caster13.take_damage(
+        100.0, source=enemies13[0],
+        damage_type="design_physical_probe",
+        game_state=state13,
+    )
+    assert abs(caster13.design_colossus_pool - 1800.0) < 1e-6, \
+        "残血池上限50%最大生命=1800"
+    state14, caster14, enemies14 = build(136141)
+    caster14.design_colossus_pool = 123.0
+    caster14.process_effects(10.0, state14)
+    assert abs(caster14.design_colossus_pool - 123.0) < 1e-6, \
+        "残血不会自然衰减"
+    state15, caster15, enemies15 = build(136151, caster_hp=10.0)
+    caster15.design_colossus_pool = 500.0
+    caster15.take_damage(
+        100.0, source=enemies15[0],
+        damage_type="design_physical_probe",
+        game_state=state15,
+    )
+    assert not caster15.alive
+    assert caster15.design_colossus_pool == 0.0, "死亡后残血池应清零"
+
+    # 残血转化：floor(伤害×50%)；池不足全部转化
+    state16, caster16, enemies16 = build(136161, caster_hp=3000.0)
+    caster16.design_colossus_pool = 100.0
+    caster16.on_damage_dealt(15.0, "design_physical_basic_melee")
+    assert abs(caster16.hp - 3007.0) < 1e-6
+    assert abs(caster16.design_colossus_pool - 93.0) < 1e-6
+    state17, caster17, enemies17 = build(136171, caster_hp=3000.0)
+    caster17.design_colossus_pool = 10.0
+    caster17.fire_basic_attack(enemies17[0], state17)
+    assert abs(caster17.hp - 3010.0) < 1e-6, "池仅10时全部转化"
+    assert caster17.design_colossus_pool == 0.0
+    assert abs(caster17.mp - 10.0) < 1e-6
+
+    # 主动：180MP、120范围；锁定落点与当前损失生命；两段伤害+第二段击飞击退
+    state18, caster18, enemies18 = build(
+        136181, mp=180.0, caster_hp=2600.0
+    )
+    caster18.cast_skill(state18)
+    assert abs(caster18.mp) < 1e-6
+    assert caster18.design_colossus_stage == 1
+    assert abs(caster18.design_colossus_locked_lost - 1000.0) < 1e-6
+    assert abs(caster18.design_colossus_land_pos.x - 350.0) < 1e-6
+    caster18.hp = 3600.0  # 起跳后生命改变，不影响锁定损失
+    caster18.update_colossus(0.4, state18)
+    assert abs((10000.0 - enemies18[0].hp) - 1540.0) < 1e-6, \
+        "第一段：40+1000×150%=1540"
+    assert abs(enemies18[0].stun_timer) < 1e-6, "第一段纯伤害无击飞"
+    assert caster18.design_colossus_stage == 2
+    land_pos18 = pygame.Vector2(caster18.design_colossus_land_pos)
+    caster18.update_colossus(0.4, state18)
+    assert abs((10000.0 - enemies18[0].hp) - 3080.0) < 1e-6, \
+        "第二段应与第一段等额"
+    assert abs(enemies18[0].stun_timer - 0.5) < 1e-6, "第二段击飞0.5秒"
+    assert caster18.design_colossus_stage == 0
+    assert (caster18.design_colossus_land_pos - land_pos18).length() < 1e-6
+    assert (enemies18[0].pos - pygame.Vector2(350, 300)).length() > 1e-6, \
+        "第二段应产生强制位移"
+
+    # 第二段原地落点：目标离开后不会重新追向目标
+    state19, caster19, enemies19 = build(
+        136191, mp=180.0, caster_hp=2600.0
+    )
+    caster19.cast_skill(state19)
+    caster19.update_colossus(0.4, state19)
+    assert abs((10000.0 - enemies19[0].hp) - 1540.0) < 1e-6
+    enemies19[0].pos = pygame.Vector2(500.0, 300.0)
+    caster19.update_colossus(0.4, state19)
+    assert abs(enemies19[0].hp - 8460.0) < 1e-6, \
+        "第二段应落回原落点，不再追踪已离开目标"
+    assert abs(enemies19[0].stun_timer) < 1e-6
+    assert abs(caster19.pos.x - 350.0) < 1e-6
+
+    # 或多目标衰减：2名→20%衰减（1232）；3名→最低60%（924）；逐段独立
+    state20, caster20, enemies20 = build(
+        136201,
+        mp=180.0,
+        caster_hp=2600.0,
+        enemy_specs=[
+            (10000.0, (350, 300)),
+            (10000.0, (370, 300)),
+        ],
+    )
+    caster20.cast_skill(state20)
+    caster20.update_colossus(0.4, state20)
+    for enemy in enemies20:
+        assert abs((10000.0 - enemy.hp) - 1232.0) < 1e-6, \
+            "2目标第一段：floor(1540×0.8)=1232"
+        assert abs(enemy.stun_timer) < 1e-6
+    caster20.update_colossus(0.4, state20)
+    for enemy in enemies20:
+        assert abs((10000.0 - enemy.hp) - 2464.0) < 1e-6
+        assert abs(enemy.stun_timer - 0.5) < 1e-6
+    assert abs(enemies20[1].pos.x - 400.0) < 1e-6, \
+        "第二段沿落点中心向外击退30"
+    state21, caster21, enemies21 = build(
+        136211,
+        mp=180.0,
+        caster_hp=2600.0,
+        enemy_specs=[
+            (10000.0, (350, 300)),
+            (10000.0, (360, 300)),
+            (10000.0, (370, 300)),
+        ],
+    )
+    caster21.cast_skill(state21)
+    caster21.update_colossus(0.4, state21)
+    for enemy in enemies21:
+        assert abs((10000.0 - enemy.hp) - 924.0) < 1e-6, \
+            "3目标第一段：floor(1540×0.6)=924"
+    # 起跳后损失生命变化不影响锁定；向下取整
+    state22, caster22, enemies22 = build(
+        136221, mp=180.0, caster_hp=2599.0
+    )
+    caster22.cast_skill(state22)
+    assert abs(caster22.design_colossus_locked_lost - 1001.0) < 1e-6
+    caster22.update_colossus(0.4, state22)
+    assert abs((10000.0 - enemies22[0].hp) - 1541.0) < 1e-6, \
+        "40+1001×150%=1541.5 → 1541"
+    caster22.update_colossus(0.4, state22)
+    assert abs((10000.0 - enemies22[0].hp) - 3082.0) < 1e-6
+
+    # 主动门槛：120内可放，超过120不可放；无敌人不可放
+    state23, caster23, enemies23 = build(
+        136231, mp=180.0, caster_hp=2600.0,
+        enemy_specs=[(10000.0, (420, 300))],
+    )
+    caster23.cast_skill(state23)
+    assert caster23.design_colossus_stage == 1, "距离120应可释放"
+    state24, caster24, enemies24 = build(
+        136241, mp=180.0, caster_hp=2600.0,
+        enemy_specs=[(10000.0, (430, 300))],
+    )
+    caster24.cast_skill(state24)
+    assert caster24.design_colossus_stage == 0
+    assert abs(caster24.mp - 180.0) < 1e-6
+    state25, caster25, enemies25 = build(
+        136251, mp=180.0, caster_hp=2600.0, enemy_specs=[]
+    )
+    caster25.cast_skill(state25)
+    assert caster25.design_colossus_stage == 0
+    assert abs(caster25.mp - 180.0) < 1e-6
+
+    # 主动两段伤害分别触发残血转化
+    state26, caster26, enemies26 = build(
+        136261, mp=180.0, caster_hp=2600.0
+    )
+    caster26.design_colossus_pool = 1000.0
+    caster26.cast_skill(state26)
+    caster26.update_colossus(0.4, state26)
+    assert abs(caster26.hp - 3370.0) < 1e-6
+    assert abs(caster26.design_colossus_pool - 230.0) < 1e-6
+    caster26.update_colossus(0.4, state26)
+    assert abs(caster26.hp - 3600.0) < 1e-6
+    assert caster26.design_colossus_pool == 0.0, \
+        "第二段池不足时全部转化"
+    assert abs((10000.0 - enemies26[0].hp) - 3080.0) < 1e-6
+    # 满180MP自动施放，且可用process_effects推进落地
+    state27, caster27, enemies27 = build(
+        136271, mp=180.0, caster_hp=2600.0
+    )
+    caster27.process_effects(0.1, state27)
+    assert abs(caster27.mp) < 1e-6
+    assert caster27.design_colossus_stage == 1
+    assert abs(caster27.design_colossus_locked_lost - 1000.0) < 1e-6
+    caster27.process_effects(0.4, state27)
+    assert abs((10000.0 - enemies27[0].hp) - 1540.0) < 1e-6
+    assert caster27.design_colossus_stage == 2
+    caster27.process_effects(0.4, state27)
+    assert abs((10000.0 - enemies27[0].hp) - 3080.0) < 1e-6
+    assert abs(enemies27[0].stun_timer - 0.5) < 1e-6
+
+    print("[colossus] 血岩巨像重做 OK（岩拳双段 / 残血池50% / 攻击+10MP / 锁定损失150%二连跳）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -14882,5 +15263,6 @@ if __name__ == "__main__":
     check_crimson_blade_rework()
     check_rainmender_rework()
     check_ripple_miko_rework()
+    check_colossus_rework()
     check_boss_portraits()
     print("ALL PASS")

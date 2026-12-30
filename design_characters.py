@@ -294,7 +294,7 @@ ROLE_CONFIG_OVERRIDES = {
    133: {"skill_token": "crimson_frenzy", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 6.0},
     134: {"skill_token": "dawn_blessing", "basic_damage_kind": "spell"},
    135: {"skill_token": "ripple_blessing", "basic_damage_kind": "spell", "attack_range": 300.0, "mp_mode": "attack_count", "mp_rate": 10.0},
-    136: {"skill_token": "colossus_slam", "basic_damage_kind": "physical"},
+   136: {"skill_token": "colossus_slam", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 10.0},
     137: {"skill_token": "ironvow_taunt", "basic_damage_kind": "physical"},
     138: {"skill_token": "volley_barrage", "basic_damage_kind": "physical"},
     139: {"skill_token": "aether_drain", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 8.0},
