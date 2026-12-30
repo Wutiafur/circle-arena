@@ -594,6 +594,8 @@ class Character:
         self.design_interrupt_tick = 0.0
         self.hammer_interrupt_potency_bonus = 0.0
         self.hammer_interrupt_potency_bonus_timer = 0.0
+        self.builder_interrupt_potency_bonus = 0.0
+        self.builder_interrupt_potency_bonus_timer = 0.0
         self.design_interrupt_break_timer = 0.0
         self.design_interrupt_break_phys_saved = 0.0
         self.design_interrupt_break_spell_saved = 0.0
@@ -617,6 +619,8 @@ class Character:
         self.hammer_sanctuary_ally_shield_timer = 0.0
         # 130 修筑师：自身遮断条衰减计时
         self.builder_bar_decay_timer = 0.0
+        self.builder_controlled_interrupt = 0.0
+        self.builder_controllable_interrupt = 0.0
         # 131 重垒壁：不破壁垒累计损失
         self.bastion_lost_accum = 0.0
         # 132 玄血武者：玄血（第二生命条）
@@ -1256,6 +1260,30 @@ class Character:
                 getattr(self, "design_interrupt_potency", 0.0),
             ) + potency
         self.hammer_interrupt_potency_bonus_timer = duration
+        self.design_interrupt_count += max(0.0, count)
+
+    def apply_builder_interrupt_potency(
+        self,
+        potency=BUILDER_QUAKE_POTENCY_GAIN,
+        count=1.0,
+        duration=BUILDER_INTERRUPT_BONUS_DURATION,
+    ):
+        """修筑师坍方顶砸：+4遮断强度（6秒、不可叠加），并附带基础层数。"""
+        if not self.alive:
+            return
+        if (
+            getattr(
+                self, "builder_interrupt_potency_bonus_timer", 0.0
+            )
+            <= 0.0
+        ):
+            self.builder_interrupt_potency_bonus = potency
+            self.design_interrupt_active = True
+            self.design_interrupt_potency = max(
+                0.0,
+                getattr(self, "design_interrupt_potency", 0.0),
+            ) + potency
+        self.builder_interrupt_potency_bonus_timer = duration
         self.design_interrupt_count += max(0.0, count)
 
     def apply_hammer_nail(self, source=None, amount=1):
@@ -3658,15 +3686,20 @@ class Character:
                 self.hammer_protection = min(DARK_PROTECTION_CAP, self.hammer_protection + saved * SAVE_TO_PROTECTION_MULT)
 
     def update_builder(self, dt, game_state):
-        """修筑师被动2【震荡自身】：每 5 秒减少自身 50% 遮断条。"""
+        """修筑师被动2【震荡自身】：每5秒衰减当前50%可控遮断层数（向下取整）。"""
         if self.job_name != BUILDER_JOB_NAME:
             return
         if game_state is None:
             return
         self.builder_bar_decay_timer += dt
-        if self.builder_bar_decay_timer >= BUILDER_SELF_BAR_DECAY_INTERVAL and self.design_interrupt_bar > 0:
+        while self.builder_bar_decay_timer >= BUILDER_SELF_BAR_DECAY_INTERVAL:
             self.builder_bar_decay_timer -= BUILDER_SELF_BAR_DECAY_INTERVAL
-            self.design_interrupt_bar *= 1.0 - BUILDER_SELF_BAR_DECAY_RATIO
+            self.set_builder_controlled(
+                math.floor(
+                    self.builder_controlled_value()
+                    * BUILDER_SELF_BAR_DECAY_RATIO
+                )
+            )
 
     def update_crimson_frenzy(self, dt, game_state):
         """133 赤刃血姬：狂血计时 + 攻速叠层闲置衰减（5 秒未普攻后每 5 秒掉 1 层）。"""
@@ -8158,10 +8191,64 @@ class Character:
         self.design_rainmender_pending = remaining
 
     def apply_builder_self_interrupt(self):
-        """修筑师被动2【震荡自身】：使用技能时对自身施加 2 层【遮断】（+2 强度 +2 层）。"""
+        """修筑师被动2：使用技能时立即获得2层【可控遮断】。"""
         if self.job_name != BUILDER_JOB_NAME or not self.alive:
             return
-        self.gain_interrupt_potency(BUILDER_SELF_INTERRUPT_GAIN, BUILDER_SELF_INTERRUPT_GAIN)
+        self.set_builder_controlled(
+            self.builder_controlled_value()
+            + BUILDER_CONTROLLED_GAIN
+        )
+
+    def builder_controlled_value(self):
+        return min(
+            BUILDER_CONTROLLED_CAP,
+            max(
+                0.0,
+                float(
+                    getattr(
+                        self, "builder_controlled_interrupt", 0.0
+                    )
+                ),
+                float(
+                    getattr(
+                        self, "builder_controllable_interrupt", 0.0
+                    )
+                ),
+            ),
+        )
+
+    def set_builder_controlled(self, value):
+        value = min(
+            BUILDER_CONTROLLED_CAP,
+            max(0.0, float(value)),
+        )
+        self.builder_controlled_interrupt = value
+        self.builder_controllable_interrupt = value
+        return value
+
+    @property
+    def builder_control(self):
+        return self.builder_controlled_value()
+
+    @builder_control.setter
+    def builder_control(self, value):
+        self.set_builder_controlled(value)
+
+    @property
+    def builder_control_layers(self):
+        return self.builder_controlled_value()
+
+    @builder_control_layers.setter
+    def builder_control_layers(self, value):
+        self.set_builder_controlled(value)
+
+    @property
+    def builder_controlled_layers(self):
+        return self.builder_controlled_value()
+
+    @builder_controlled_layers.setter
+    def builder_controlled_layers(self, value):
+        self.set_builder_controlled(value)
 
     def apply_sanctuary_ally_shield(self, game_state):
         """保存神域·友方施法庇护：同队钉锤工在场且保存>0 时，本次使用技能获得
@@ -12405,6 +12492,23 @@ class Character:
             if self.hammer_interrupt_potency_bonus_timer == 0.0:
                 bonus = self.hammer_interrupt_potency_bonus
                 self.hammer_interrupt_potency_bonus = 0.0
+                if bonus > 0:
+                    self.design_interrupt_potency = max(
+                        0.0, self.design_interrupt_potency - bonus
+                    )
+                if (
+                    self.design_interrupt_count <= 0
+                    and self.design_interrupt_potency <= 0
+                ):
+                    self.design_interrupt_active = False
+        if self.builder_interrupt_potency_bonus_timer > 0:
+            self.builder_interrupt_potency_bonus_timer = max(
+                0.0,
+                self.builder_interrupt_potency_bonus_timer - dt,
+            )
+            if self.builder_interrupt_potency_bonus_timer == 0.0:
+                bonus = self.builder_interrupt_potency_bonus
+                self.builder_interrupt_potency_bonus = 0.0
                 if bonus > 0:
                     self.design_interrupt_potency = max(
                         0.0, self.design_interrupt_potency - bonus

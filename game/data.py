@@ -4578,6 +4578,14 @@ TOKEN_DAMAGE_ROWS = {
         ("遮断爆发", "首段命中后目标+4遮断强度（6秒，不可叠加）与+3层遮断，触发第1次遮断引爆消耗1层；此时钉子≥3再引爆消耗1层；主目标周围半径80内其他敌人各+1钉子"),
         ("保存神域", "自身在场时：友方释放技能获自身最大生命×(锤工保存×1%)护盾，团队共享10秒冷却、上限15%；全体友方双抗+20%；遮断友方普攻伤害+保存×1%（最多+10%）；敌方移速-20%、受到遮断引爆时前移量+10%"),
     ],
+    "builder_construct": [
+        ("充能规则", "100MP充满释放并消耗全部MP"),
+        ("坍方顶砸", "对最近敌人造成40+5×自身当前可控遮断层数法术伤害，并使其获得4级遮断强度（6秒、不可叠加）"),
+        ("可控遮断", "专属资源上限15；主动每释放一次自身+2层；每5秒衰减当前50%（向下取整）；不触发自身失控、不可被敌方引爆"),
+        ("强化释放", "释放前可控遮断≥10可消耗10层：本次伤害+50%，命中后额外为目标施加3层遮断"),
+        ("碰撞爆炸", "击退100路径上碰撞其他敌人：立即触发1次遮断引爆并受到同等数值法术伤害（不重复叠加强度）"),
+        ("崩塌反震", "任意敌方单位触发遮断引爆时，额外受到本次前移量30%真实伤害（向下取整，单次上限40）"),
+    ],
     "arrow_rain": [
         ("大箭伤害", "{RANGER_BIG_ARROW_BASE:g} + {RANGER_BIG_ARROW_ATTACK_RATIO:.0%} × 攻击力"),
         ("锁定", "后跳 {RANGER_DASH_DISTANCE:g} 距离；连接最近敌人 4 秒；期间对其普攻伤害 +50%"),
@@ -6479,8 +6487,10 @@ HAMMER_NAIL_COLOR = (255, 208, 120)
 # 130 修筑师（遮断第 2 人）：崩塌反震 / 震荡自身 / 坍方顶砸
 BUILDER_JOB_NAME = "DesignRole130_builder"
 BUILDER_RUMBLE_TRUE_RATIO = 0.30
-BUILDER_RUMBLE_TRUE_CAP = 20.0
+BUILDER_RUMBLE_TRUE_CAP = 40.0
 BUILDER_SELF_INTERRUPT_GAIN = 2.0
+BUILDER_CONTROLLED_CAP = 15.0
+BUILDER_CONTROLLED_GAIN = 2.0
 BUILDER_SELF_BAR_DECAY_INTERVAL = 5.0
 BUILDER_SELF_BAR_DECAY_RATIO = 0.50
 BUILDER_QUAKE_CHARGE_COST = 10.0
@@ -6488,6 +6498,7 @@ BUILDER_QUAKE_POWER_BONUS = 0.50
 BUILDER_QUAKE_BASE = 40.0
 BUILDER_QUAKE_PER_LAYER = 5.0
 BUILDER_QUAKE_POTENCY_GAIN = 4.0
+BUILDER_INTERRUPT_BONUS_DURATION = 6.0
 BUILDER_QUAKE_EXTRA_LAYERS = 3.0
 BUILDER_QUAKE_KNOCKBACK = 100.0
 BUILDER_COLOR = (170, 152, 96)

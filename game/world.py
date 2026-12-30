@@ -777,22 +777,42 @@ def apply_interrupt_ticks(game_state, dt):
                 target.design_interrupt_count = max(0.0, count)
                 if count <= 0:
                     if (
-                        float(
-                            getattr(
-                                target,
-                                "hammer_interrupt_potency_bonus_timer",
-                                0.0,
+                        (
+                            float(
+                                getattr(
+                                    target,
+                                    "hammer_interrupt_potency_bonus_timer",
+                                    0.0,
+                                )
                             )
-                        )
-                        > 0.0
-                        and float(
-                            getattr(
-                                target,
-                                "hammer_interrupt_potency_bonus",
-                                0.0,
+                            > 0.0
+                            and float(
+                                getattr(
+                                    target,
+                                    "hammer_interrupt_potency_bonus",
+                                    0.0,
+                                )
                             )
+                            > 0.0
                         )
-                        > 0.0
+                        or (
+                            float(
+                                getattr(
+                                    target,
+                                    "builder_interrupt_potency_bonus_timer",
+                                    0.0,
+                                )
+                            )
+                            > 0.0
+                            and float(
+                                getattr(
+                                    target,
+                                    "builder_interrupt_potency_bonus",
+                                    0.0,
+                                )
+                            )
+                            > 0.0
+                        )
                     ):
                         target.design_interrupt_active = True
                     else:

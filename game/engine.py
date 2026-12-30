@@ -8993,21 +8993,43 @@ def cast_design_skill(caster, game_state, token=None):
                         )
         return True
     elif token == "builder_construct":
-        # 修筑师【坍方顶砸】：消耗10层自身遮断可+50%威力并额外+3层；
-        # 对最近敌人 (40+5×自身遮断层数) 物伤、目标+4强度；击退100，沿线碰撞其他敌人则引爆
+        # 修筑师【坍方顶砸】：消耗10层可控遮断可+50%威力并额外+3层；
+        # 对最近敌人 (40+5×自身可控遮断层数) 法伤、目标+4强度(6秒不可叠加)；
+        # 击退100，沿线碰撞其他敌人则引爆并受同数值法伤
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is None:
             return False
+        if caster.mp + 1e-6 < caster.max_mp:
+            return False
         consumed = False
-        own_layers = float(getattr(caster, "design_interrupt_count", 0.0))
+        if hasattr(caster, "builder_controlled_value"):
+            own_layers = float(caster.builder_controlled_value())
+        else:
+            own_layers = float(
+                getattr(caster, "design_interrupt_count", 0.0)
+            )
         if own_layers >= BUILDER_QUAKE_CHARGE_COST:
-            caster.design_interrupt_count = max(0.0, own_layers - BUILDER_QUAKE_CHARGE_COST)
+            if hasattr(caster, "set_builder_controlled"):
+                caster.set_builder_controlled(
+                    own_layers - BUILDER_QUAKE_CHARGE_COST
+                )
+            else:
+                caster.design_interrupt_count = max(
+                    0.0, own_layers - BUILDER_QUAKE_CHARGE_COST
+                )
             consumed = True
         # 伤害按消耗前层数计算；消耗时威力 +50%
         damage_ratio = 1.0 + (BUILDER_QUAKE_POWER_BONUS if consumed else 0.0)
         strike = (BUILDER_QUAKE_BASE + BUILDER_QUAKE_PER_LAYER * own_layers) * damage_ratio
-        target.take_damage(strike, source=caster, damage_type="design_physical_builder_quakestrike", game_state=game_state)
-        target.gain_interrupt_potency(BUILDER_QUAKE_POTENCY_GAIN, 1.0)
+        target.take_damage(strike, source=caster, damage_type="design_spell_builder_quakestrike", game_state=game_state)
+        if hasattr(target, "apply_builder_interrupt_potency"):
+            target.apply_builder_interrupt_potency(
+                BUILDER_QUAKE_POTENCY_GAIN,
+                1.0,
+                BUILDER_INTERRUPT_BONUS_DURATION,
+            )
+        else:
+            target.gain_interrupt_potency(BUILDER_QUAKE_POTENCY_GAIN, 1.0)
         if consumed and hasattr(target, "design_interrupt_count"):
             target.design_interrupt_count += BUILDER_QUAKE_EXTRA_LAYERS
         spawn_attack_impact(game_state, target.pos, BUILDER_COLOR, radius=14, thickness=3, burst_count=12)
@@ -9023,6 +9045,16 @@ def cast_design_skill(caster, game_state, token=None):
                 continue
             if distance_point_to_segment(other.pos, start_pos, end_pos) <= other.radius + 14.0:
                 trigger_interrupt_break(other, game_state)
+                if hasattr(other, "design_interrupt_count"):
+                    other.design_interrupt_count = max(
+                        0.0, other.design_interrupt_count - 1.0
+                    )
+                other.take_damage(
+                    strike,
+                    source=caster,
+                    damage_type="design_spell_builder_quakestrike",
+                    game_state=game_state,
+                )
                 spawn_attack_impact(game_state, other.pos, BUILDER_COLOR, radius=14, thickness=3, burst_count=10)
         target.apply_knockback(direction, BUILDER_QUAKE_KNOCKBACK)
         return True

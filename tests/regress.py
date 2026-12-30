@@ -12753,6 +12753,274 @@ def check_hammerman_rework():
     print("[hammerman] 钉锤工重做 OK（钉子10秒/4层/离场8秒 / 保存20→加护5倍 / 10秒首盾与15%团队盾 / 遮断+4强度6秒 / 光环）")
 
 
+def check_builder_rework():
+    """修筑师：可控遮断上限15/衰减、坍方顶砸、碰撞引爆与崩塌反震上限40。"""
+    from game.character import Character
+
+    job = "DesignRole130_builder"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "修筑师"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近法"
+    assert abs(data["max_hp"] - 1150.0) < 1e-6
+    assert abs(data["attack_damage"] - 16.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 105.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert abs(game.BUILDER_RUMBLE_TRUE_RATIO - 0.30) < 1e-6
+    assert abs(game.BUILDER_RUMBLE_TRUE_CAP - 40.0) < 1e-6
+    assert abs(game.BUILDER_SELF_INTERRUPT_GAIN - 2.0) < 1e-6
+    assert abs(game.BUILDER_CONTROLLED_CAP - 15.0) < 1e-6
+    assert abs(game.BUILDER_CONTROLLED_GAIN - 2.0) < 1e-6
+    assert abs(game.BUILDER_SELF_BAR_DECAY_INTERVAL - 5.0) < 1e-6
+    assert abs(game.BUILDER_SELF_BAR_DECAY_RATIO - 0.50) < 1e-6
+    assert abs(game.BUILDER_QUAKE_CHARGE_COST - 10.0) < 1e-6
+    assert abs(game.BUILDER_QUAKE_POWER_BONUS - 0.50) < 1e-6
+    assert abs(game.BUILDER_QUAKE_BASE - 40.0) < 1e-6
+    assert abs(game.BUILDER_QUAKE_PER_LAYER - 5.0) < 1e-6
+    assert abs(game.BUILDER_QUAKE_POTENCY_GAIN - 4.0) < 1e-6
+    assert abs(game.BUILDER_INTERRUPT_BONUS_DURATION - 6.0) < 1e-6
+    assert abs(game.BUILDER_QUAKE_EXTRA_LAYERS - 3.0) < 1e-6
+    assert abs(game.BUILDER_QUAKE_KNOCKBACK - 100.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("任意敌方单位触发【遮断引爆】时",
+                   "本次遮断条前移量 30% 的真实伤害（向下取整，单次引爆最多 40 点真实伤害）",
+                   "所有来源的引爆均生效，包括自身、队友与敌方自身触发",
+                   "释放主动技能时，立即为自身叠加 2 层【可控遮断】（上限 15 层）",
+                   "每 5 秒自动衰减自身当前 50% 的【可控遮断】层数（向下取整，最少 0 层）",
+                   "【可控遮断】不会触发自身失控，也无法被敌方引爆，仅用于强化主动技能",
+                   "100MP 充满释放并消耗全部 MP",
+                   "释放前若自身【可控遮断】≥10 层，可消耗 10 层",
+                   "本次技能威力 +50%，命中后额外为目标施加 3 层遮断",
+                   "40 + 5×自身当前可控遮断层数的法术伤害",
+                   "4 级遮断强度（持续 6 秒，不可叠加）",
+                   "击退 100 距离",
+                   "碰撞到的其他敌人立即触发 1 次【遮断引爆】",
+                   "受到同等数值的法术伤害（不重复叠加遮断强度）"):
+        assert phrase in description, "修筑师技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("充能规则 100MP充满释放并消耗全部MP",
+                   "对最近敌人造成40+5×自身当前可控遮断层数法术伤害，并使其获得4级遮断强度（6秒、不可叠加）",
+                   "专属资源上限15；主动每释放一次自身+2层；每5秒衰减当前50%（向下取整）；不触发自身失控、不可被敌方引爆",
+                   "可控遮断≥10可消耗10层：本次伤害+50%，命中后额外为目标施加3层遮断",
+                   "击退100路径上碰撞其他敌人：立即触发1次遮断引爆并受到同等数值法术伤害（不重复叠加强度）",
+                   "任意敌方单位触发遮断引爆时，额外受到本次前移量30%真实伤害（向下取整，单次上限40）"):
+        assert phrase in rows_text, "修筑师技能伤害展示缺少: %s" % phrase
+
+    def duel(
+        id_base,
+        controlled=0.0,
+        mp=100.0,
+        collider=False,
+        collider_potency=0.0,
+        collider_count=0.0,
+        target_spell_res=1.0,
+    ):
+        state = game.create_game_state(2, False)
+        builder = Character(job, id_base, (300, 300), owner_id=1)
+        builder.spawn_fx_timer = 0.0
+        builder.physical_resistance = 1.0
+        builder.spell_resistance = 1.0
+        builder.max_hp = 1150.0
+        builder.hp = 1150.0
+        builder.max_mp = 100.0
+        builder.mp = float(mp)
+        builder.builder_controlled_interrupt = float(controlled)
+        builder.builder_controllable_interrupt = float(controlled)
+        target = Character(
+            "DesignRole79_outlaw", id_base + 1, (330, 300), owner_id=2
+        )
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = float(target_spell_res)
+        target.max_hp = 5000.0
+        target.hp = 5000.0
+        chars = [builder, target]
+        other = None
+        if collider:
+            other = Character(
+                "DesignRole79_outlaw", id_base + 2, (400, 300), owner_id=2
+            )
+            other.spawn_fx_timer = 0.0
+            other.physical_resistance = 1.0
+            other.spell_resistance = 1.0
+            other.max_hp = 5000.0
+            other.hp = 5000.0
+            other.design_interrupt_potency = float(collider_potency)
+            other.design_interrupt_count = float(collider_count)
+            chars.append(other)
+        state["characters"] = chars
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, builder, target, other
+
+    # 可控遮断：初始0、非自身遮断层数
+    state0, builder0, target0, _ = duel(130001)
+    assert builder0.builder_controlled_value() == 0.0
+    assert builder0.design_interrupt_potency == 0.0
+    assert builder0.design_interrupt_count == 0.0
+    assert builder0.design_interrupt_bar == 0.0
+    # 主动0层：40法伤、目标+4强度（6秒不可叠加）+1层、自身+2可控
+    builder0.cast_skill(state0)
+    assert abs(builder0.mp) < 1e-6
+    assert abs((5000.0 - target0.hp) - 40.0) < 1e-6
+    assert abs(target0.design_interrupt_potency - 4.0) < 1e-6
+    assert abs(target0.design_interrupt_count - 1.0) < 1e-6
+    assert abs(target0.builder_interrupt_potency_bonus_timer - 6.0) < 1e-6
+    assert builder0.builder_controlled_value() == 2.0
+    assert builder0.design_interrupt_potency == 0.0, \
+        "可控遮断不应写入自身常规遮断强度"
+    assert builder0.design_interrupt_count == 0.0
+    assert builder0.design_interrupt_bar == 0.0
+    # 主动10层：消耗10→0，伤害(40+50)×1.5=135，额外+3层，自身+2
+    state1, builder1, target1, _ = duel(130011, controlled=10.0)
+    builder1.cast_skill(state1)
+    assert abs((5000.0 - target1.hp) - 135.0) < 1e-6
+    assert abs(target1.design_interrupt_potency - 4.0) < 1e-6
+    assert abs(target1.design_interrupt_count - 4.0) < 1e-6
+    assert builder1.builder_controlled_value() == 2.0
+    # 主动15层：消耗10→5，伤害(40+75)×1.5=172.5，自身→7
+    state2, builder2, target2, _ = duel(130021, controlled=15.0)
+    builder2.cast_skill(state2)
+    assert abs((5000.0 - target2.hp) - 172.5) < 1e-6
+    assert abs(target2.design_interrupt_count - 4.0) < 1e-6
+    assert builder2.builder_controlled_value() == 7.0
+    # 9层不消耗：伤害40+45=85，命中+1层，自身+2→11
+    state3, builder3, target3, _ = duel(130031, controlled=9.0)
+    builder3.cast_skill(state3)
+    assert abs((5000.0 - target3.hp) - 85.0) < 1e-6
+    assert abs(target3.design_interrupt_count - 1.0) < 1e-6
+    assert builder3.builder_controlled_value() == 11.0
+    # MP不足100不可释放
+    state4, builder4, target4, _ = duel(130041, mp=50.0)
+    builder4.cast_skill(state4)
+    assert target4.hp == 5000.0
+    assert abs(builder4.mp - 50.0) < 1e-6
+    assert builder4.builder_controlled_value() == 0.0
+    # 伤害类型为法术：目标法抗0.5下40→20
+    state5, builder5, target5, _ = duel(
+        130051, controlled=0.0, target_spell_res=0.5,
+    )
+    builder5.cast_skill(state5)
+    assert abs((5000.0 - target5.hp) - 20.0) < 1e-6, \
+        "坍方顶砸没有按法术伤害结算"
+
+    # 可控遮断上限15；每5秒衰减当前50%向下取整
+    state6 = game.create_game_state(2, False)
+    builder6 = Character(job, 130061, (300, 300), owner_id=1)
+    builder6.spawn_fx_timer = 0.0
+    state6["characters"] = [builder6]
+    state6["weapon_orbs"] = []
+    state6["elapsed_time"] = 10.0
+    for _ in range(10):
+        builder6.apply_builder_self_interrupt()
+    assert builder6.builder_controlled_value() == 15.0, "可控遮断上限不是15"
+    builder6.update_builder(4.9, state6)
+    assert builder6.builder_controlled_value() == 15.0
+    builder6.update_builder(0.2, state6)
+    assert builder6.builder_controlled_value() == 7.0, \
+        "5秒应衰减当前50%：15→floor(7.5)=7"
+    builder6.update_builder(5.0, state6)
+    assert builder6.builder_controlled_value() == 3.0
+    builder6.update_builder(5.0, state6)
+    assert builder6.builder_controlled_value() == 1.0
+    builder6.update_builder(5.0, state6)
+    assert builder6.builder_controlled_value() == 0.0
+    # 计时连续：空层时也走5秒周期
+    builder6.builder_bar_decay_timer = 0.0
+    builder6.set_builder_controlled(0.0)
+    builder6.update_builder(5.0, state6)
+    builder6.set_builder_controlled(10.0)
+    builder6.update_builder(4.9, state6)
+    assert builder6.builder_controlled_value() == 10.0
+    builder6.update_builder(0.1, state6)
+    assert builder6.builder_controlled_value() == 5.0
+    # 别名可读写
+    builder6.builder_control = 12.0
+    assert builder6.builder_controlled_value() == 12.0
+    builder6.builder_control_layers = 8.0
+    assert builder6.builder_controlled_value() == 8.0
+
+    # 目标4级强度6秒不可叠加；重复释放只刷新时间；基础层数+1
+    state7, builder7, target7, _ = duel(130071)
+    builder7.cast_skill(state7)
+    builder7.mp = 100.0
+    builder7.cast_skill(state7)
+    assert abs(target7.design_interrupt_potency - 4.0) < 1e-6, \
+        "坍方顶砸的4级遮断强度可叠加"
+    assert abs(target7.builder_interrupt_potency_bonus_timer - 6.0) < 1e-6
+    assert abs(target7.design_interrupt_count - 2.0) < 1e-6, \
+        "两次释放应各附带1层基础遮断"
+    target7.process_effects(6.1, state7)
+    assert abs(target7.design_interrupt_potency) < 1e-6, \
+        "4级遮断强度6秒后没有消失"
+    assert abs(target7.builder_interrupt_potency_bonus_timer) < 1e-6
+
+    # 击退路径碰撞：被撞者引爆消耗1层、受同等数值法伤，不获得强度
+    state8, builder8, target8, collider8 = duel(
+        130081, controlled=10.0, collider=True,
+        collider_potency=5.0, collider_count=2.0,
+    )
+    builder8.cast_skill(state8)
+    strike8 = 135.0
+    assert abs((5000.0 - target8.hp) - strike8) < 1e-6
+    # 被撞者：崩震真伤=floor(5×30%)=1，碰撞法伤=135，随后引爆消耗1层
+    assert abs((5000.0 - collider8.hp) - (strike8 + 1.0)) < 1e-6, \
+        "碰撞敌人应受到同数值法伤与崩塌反震真伤"
+    assert abs(collider8.design_interrupt_bar - 5.0) < 1e-6
+    assert abs(collider8.design_interrupt_count - 1.0) < 1e-6, \
+        "碰撞引爆没有消耗1层遮断"
+    assert abs(collider8.design_interrupt_potency - 5.0) < 1e-6, \
+        "碰撞目标不应叠加坍方顶砸的遮断强度"
+    assert abs(collider8.builder_interrupt_potency_bonus_timer) < 1e-6
+    assert abs(target8.design_interrupt_count - 4.0) < 1e-6
+    # 无遮断层数的碰撞目标也受同等法伤
+    state9, builder9, target9, collider9 = duel(
+        130091, controlled=0.0, collider=True,
+        collider_potency=0.0, collider_count=0.0,
+    )
+    builder9.cast_skill(state9)
+    assert abs((5000.0 - collider9.hp) - 40.0) < 1e-6
+    assert collider9.design_interrupt_count == 0.0
+
+    # 被动1：任意来源引爆，真伤=floor(前移量×30%)，单次最多40
+    state10, builder10, target10, _ = duel(130101)
+    target10.design_interrupt_potency = 10.0
+    target10.design_interrupt_count = 2.0
+    target10.design_interrupt_bar = 0.0
+    game.trigger_interrupt_break(target10, state10)
+    assert abs(target10.design_interrupt_bar - 10.0) < 1e-6
+    assert abs((5000.0 - target10.hp) - 3.0) < 1e-6, \
+        "崩塌反震应造成floor(10×30%)=3真伤"
+    target10.design_interrupt_potency = 200.0
+    target10.design_interrupt_count = 2.0
+    target10.design_interrupt_bar = 0.0
+    hp_before = target10.hp
+    game.trigger_interrupt_break(target10, state10)
+    assert abs(target10.design_interrupt_bar - 200.0) < 1e-6
+    assert abs((hp_before - target10.hp) - 40.0) < 1e-6, \
+        "崩塌反震单次引爆上限不是40"
+    target10.design_interrupt_potency = 7.5
+    target10.design_interrupt_count = 2.0
+    target10.design_interrupt_bar = 0.0
+    hp_before = target10.hp
+    game.trigger_interrupt_break(target10, state10)
+    assert abs((hp_before - target10.hp) - 2.0) < 1e-6, \
+        "崩塌反震7.5×30%=2.25应向下取整为2"
+    builder10.alive = False
+    target10.design_interrupt_potency = 20.0
+    target10.design_interrupt_count = 2.0
+    target10.design_interrupt_bar = 0.0
+    hp_before = target10.hp
+    game.trigger_interrupt_break(target10, state10)
+    assert target10.hp == hp_before, "修筑师阵亡后崩塌反震仍生效"
+    print("[builder] 修筑师重做 OK（可控遮断15 / 100MP坍方法伤 / 碰撞引爆+同伤 / 崩塌反震40 / 自遮断隔离）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -12877,5 +13145,6 @@ if __name__ == "__main__":
     check_chargemaster_rework()
     check_lightweaver_rework()
     check_hammerman_rework()
+    check_builder_rework()
     check_boss_portraits()
     print("ALL PASS")
