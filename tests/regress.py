@@ -14373,6 +14373,385 @@ def check_rainmender_rework():
     print("[rainmender] 曦光祭司重做 OK（200%自疗 / 80%余晖 / 80MP三目标祝祷 / 3秒-10%）")
 
 
+def check_ripple_miko_rework():
+    """涟泉巫女：治疗链、低血补强、涟泉余波、攻击充能与120MP蓄势涟泉。"""
+    from game.character import Character
+
+    job = "DesignRole135_ripple_miko"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "涟泉巫女"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1100.0) < 1e-6
+    assert abs(data["attack_damage"] - 18.0) < 1e-6
+    assert abs(data["attack_interval"] - 2.0) < 1e-6
+    assert abs(data["move_speed"] - 105.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 300.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 120.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert abs(game.RIPPLE_HEAL_RATIO - 1.50) < 1e-6
+    assert abs(game.RIPPLE_SKILL_HEAL_RATIO - 2.00) < 1e-6
+    assert game.RIPPLE_CHAIN_TARGETS == 3
+    assert abs(game.RIPPLE_CHAIN_DECAY - 0.75) < 1e-6
+    assert abs(game.RIPPLE_CHAIN_RADIUS - 160.0) < 1e-6
+    assert abs(game.RIPPLE_LOW_HP_THRESHOLD - 0.50) < 1e-6
+    assert abs(game.RIPPLE_LOW_HP_BONUS - 50.0) < 1e-6
+    assert abs(game.RIPPLE_LOW_HP_BONUS_CAP - 100.0) < 1e-6
+    assert abs(game.RIPPLE_SPLASH_RATIO - 0.30) < 1e-6
+    assert abs(game.RIPPLE_SPLASH_RADIUS - 50.0) < 1e-6
+    assert abs(game.RIPPLE_ULT_HP_RATIO - 0.08) < 1e-6
+    assert abs(game.RIPPLE_ULT_REDUCTION - 0.15) < 1e-6
+    assert abs(game.RIPPLE_ULT_REDUCTION_DURATION - 3.0) < 1e-6
+    assert abs(game.RIPPLE_ULT_MP_COST - 120.0) < 1e-6
+    assert abs(game.RIPPLE_MP_PER_ATTACK - 10.0) < 1e-6
+    assert abs(game.RIPPLE_MAX_MP - 120.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("首个目标固定选取全场生命值比例最低且未满血的友方（含自身）",
+                   "治疗量为自身基础攻击力的 150%",
+                   "在 160 范围内选取本次尚未治疗过的友方",
+                   "优先选择生命值比例最低的未满血目标，范围内无未满血目标时可选择满血目标",
+                   "最多跳跃 2 次、累计治疗 3 名友方",
+                   "每跳跃一次治疗量乘算降低 25%",
+                   "第二段初始的112.5%，第三段84.375%",
+                   "范围内无符合条件友方则提前终止",
+                   "全场所有友方均为满血",
+                   "80% 基础攻击力的法术伤害",
+                   "不触发治疗链及所有治疗相关被动",
+                   "若该目标当前生命值比例低于 50%",
+                   "额外为其恢复 50 点固定生命",
+                   "单轮治疗链内额外治疗总上限 100 点",
+                   "以本次首个被治疗的友方为中心",
+                   "50 范围内距离最近的 1 名敌方单位",
+                   "30% 基础攻击力的法术伤害",
+                   "范围内没有敌人则不触发余波",
+                   "主动-蓄势涟泉",
+                   "消耗120MP",
+                   "每次普攻结算后回复10MP，MP上限120",
+                   "基础攻击力×200% + 自身最大生命值×8%",
+                   "泉盾",
+                   "持续 3 秒：期间受到的所有伤害降低 15%",
+                   "泉盾不可叠加，持续期间重复释放仅刷新效果持续时长",
+                   "所有治疗量、伤害值、MP数值向下取整"):
+        assert phrase in description, "涟泉巫女技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("治疗量=基础攻击力150%",
+                   "最多跳跃2次共3人",
+                   "每跳治疗量×0.75",
+                   "全场友方满血时改为对最近敌人造成基础攻击力80%法术伤害",
+                   "额外恢复50固定生命",
+                   "单轮额外总上限100",
+                   "对50范围内最近1名敌人造成基础攻击力30%法术伤害",
+                   "消耗120MP",
+                   "基础攻击力200%+自身最大生命8%",
+                   "3秒泉盾：受到的所有伤害-15%",
+                   "每次普攻结算后+10MP",
+                   "MP上限120"):
+        assert phrase in rows_text, "涟泉巫女技能展示缺少: %s" % phrase
+
+    def advance(state, seconds, dt=0.05):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                projectile.update(dt, state)
+            state["projectiles"] = [
+                projectile for projectile in state["projectiles"] if projectile.alive
+            ]
+
+    def build(
+        id_base,
+        caster_hp=1100.0,
+        caster_pos=(300.0, 300.0),
+        ally_specs=None,
+        enemy_specs=None,
+        mp=0.0,
+    ):
+        state = game.create_game_state(5, False)
+        caster = Character(job, id_base, caster_pos, owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1100.0
+        caster.hp = float(caster_hp)
+        caster.max_mp = 120.0
+        caster.mp = float(mp)
+        units = [caster]
+        allies = []
+        for index, (ally_hp, ally_max, ally_pos) in enumerate(ally_specs or []):
+            ally = Character(
+                "DesignRole79_outlaw",
+                id_base + 1 + index,
+                ally_pos,
+                owner_id=1,
+            )
+            ally.spawn_fx_timer = 0.0
+            ally.max_hp = float(ally_max)
+            ally.hp = float(ally_hp)
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            units.append(ally)
+            allies.append(ally)
+        enemies = []
+        for index, (enemy_hp, enemy_pos) in enumerate(enemy_specs or []):
+            enemy = Character(
+                "DesignRole79_outlaw",
+                id_base + 30 + index,
+                enemy_pos,
+                owner_id=2,
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.max_hp = 10000.0
+            enemy.hp = float(enemy_hp)
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            units.append(enemy)
+            enemies.append(enemy)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, allies, enemies
+
+    # 目标选择：全场最低血量比例且未满血友方（含自身）；全满回落到敌人
+    state0, caster0, allies0, enemies0 = build(
+        135001,
+        caster_hp=550.0,
+        ally_specs=[
+            (100.0, 1000.0, (350, 300)),
+            (300.0, 1000.0, (450, 300)),
+        ],
+        enemy_specs=[(10000.0, (600, 300))],
+    )
+    assert caster0.get_target(state0) is allies0[0], \
+        "首个目标应为全场生命比例最低且未满血友方"
+    for ally in allies0:
+        ally.hp = ally.max_hp
+    caster0.hp = 550.0
+    assert caster0.get_target(state0) is caster0, \
+        "含自身时，自身为最低血量比例可被选中"
+    caster0.hp = caster0.max_hp
+    assert caster0.get_target(state0) is enemies0[0], \
+        "全场友方满血时应回落至敌人"
+
+    # 主治疗链：3总目标、160跳距、逐跳×0.75取整、低血+50、上限100、余波5
+    state1, caster1, allies1, enemies1 = build(
+        135011,
+        caster_hp=1100.0,
+        ally_specs=[
+            (100.0, 1000.0, (350, 300)),
+            (300.0, 1000.0, (450, 300)),
+            (400.0, 1000.0, (550, 300)),
+            (900.0, 1000.0, (700, 300)),
+        ],
+        enemy_specs=[(10000.0, (390, 330))],
+    )
+    first1 = caster1.get_target(state1)
+    assert first1 is allies1[0]
+    caster1.fire_basic_attack(first1, state1)
+    assert abs(allies1[0].hp - 177.0) < 1e-6, \
+        "首段：27基础 + 50低血补强"
+    assert abs(allies1[1].hp - 370.0) < 1e-6, \
+        "第二段：floor(27×0.75)=20 + 50低血补强"
+    assert abs(allies1[2].hp - 415.0) < 1e-6, \
+        "第三段：floor(20.25×0.75)=15，且低血补强已达100上限"
+    assert abs(allies1[3].hp - 900.0) < 1e-6, "治疗链最多3名"
+    assert abs(caster1.hp - 1100.0) < 1e-6
+    assert abs((10000.0 - enemies1[0].hp) - 5.0) < 1e-6, \
+        "余波应为floor(18×30%)=5法术伤害"
+    assert abs(caster1.mp - 10.0) < 1e-6, \
+        "普攻治疗链结算后只应+10MP，不按治疗量充能"
+
+    # 无未满血目标时可跳向满血目标作为跳板，再跳到下一名未满血友方
+    state2, caster2, allies2, enemies2 = build(
+        135021,
+        caster_hp=1100.0,
+        caster_pos=(100, 300),
+        ally_specs=[
+            (100.0, 1000.0, (350, 300)),
+            (1000.0, 1000.0, (450, 300)),
+            (400.0, 1000.0, (550, 300)),
+        ],
+        enemy_specs=[(10000.0, (900, 300))],
+    )
+    caster2.fire_basic_attack(caster2.get_target(state2), state2)
+    assert abs(allies2[0].hp - 177.0) < 1e-6
+    assert abs(allies2[1].hp - 1000.0) < 1e-6
+    assert abs(allies2[2].hp - 465.0) < 1e-6, \
+        "经满血跳板到达第三目标：15基础 + 50剩余低血补强"
+    assert abs(caster2.mp - 10.0) < 1e-6
+
+    # 范围/跳数不足时提前终止；余波无敌人则不触发
+    state3, caster3, allies3, enemies3 = build(
+        135031,
+        caster_hp=1100.0,
+        caster_pos=(100, 300),
+        ally_specs=[
+            (100.0, 1000.0, (350, 300)),
+            (1000.0, 1000.0, (600, 300)),
+        ],
+        enemy_specs=[(10000.0, (900, 300))],
+    )
+    caster3.fire_basic_attack(caster3.get_target(state3), state3)
+    assert abs(allies3[0].hp - 177.0) < 1e-6
+    assert abs(allies3[1].hp - 1000.0) < 1e-6
+    assert abs(enemies3[0].hp - 10000.0) < 1e-6, \
+        "首个治疗目标50范围内无敌人时不触发余波"
+    assert abs(caster3.mp - 10.0) < 1e-6
+
+    # 自身为唯一未满血目标：可自疗；恰好50%不触发低血补强
+    state4, caster4, allies4, enemies4 = build(
+        135041,
+        caster_hp=550.0,
+        enemy_specs=[(10000.0, (800, 300))],
+    )
+    assert caster4.get_target(state4) is caster4
+    caster4.fire_basic_attack(caster4, state4)
+    assert abs(caster4.hp - 577.0) < 1e-6, "50%整不触发+50，只治疗27"
+    assert abs(caster4.mp - 10.0) < 1e-6
+
+    # 全部友方满血：替代攻击80%基础攻击力=floor14，不触发治疗链
+    state5, caster5, allies5, enemies5 = build(
+        135051,
+        caster_hp=1100.0,
+        ally_specs=[(1000.0, 1000.0, (380, 300))],
+        enemy_specs=[(10000.0, (450, 300))],
+    )
+    assert caster5.get_target(state5) is enemies5[0]
+    caster5.fire_basic_attack(enemies5[0], state5)
+    assert abs(caster5.mp - 10.0) < 1e-6, "替代攻击也应+10MP"
+    assert state5["projectiles"], "替代攻击应为远程法术弹道"
+    advance(state5, 0.8)
+    assert abs((10000.0 - enemies5[0].hp) - 14.0) < 1e-6, \
+        "替代攻击应floor(18×80%)=14"
+    assert abs(allies5[0].hp - 1000.0) < 1e-6
+    assert abs(caster5.hp - 1100.0) < 1e-6
+
+    # 基础攻击力口径：攻击力增益不改变治疗链/替代攻击/主动治疗数值
+    state6, caster6, allies6, enemies6 = build(
+        135061,
+        caster_hp=1100.0,
+        ally_specs=[(100.0, 1000.0, (350, 300))],
+        enemy_specs=[(10000.0, (800, 300))],
+    )
+    caster6.damage_multiplier = 2.0
+    caster6.fire_basic_attack(caster6.get_target(state6), state6)
+    assert abs(allies6[0].hp - 177.0) < 1e-6, \
+        "治疗链使用基础攻击力，不受攻击力倍率影响"
+    assert abs(caster6.mp - 10.0) < 1e-6
+
+    # 主动：消耗120MP；全体治疗124；全体3秒泉盾；不触发低血补强/余波
+    state7, caster7, allies7, enemies7 = build(
+        135071,
+        caster_hp=500.0,
+        mp=120.0,
+        ally_specs=[
+            (100.0, 1000.0, (350, 300)),
+            (500.0, 1000.0, (450, 300)),
+            (1000.0, 1000.0, (550, 300)),
+        ],
+        enemy_specs=[(10000.0, (390, 330))],
+    )
+    caster7.cast_skill(state7)
+    assert abs(caster7.mp) < 1e-6, "消耗120MP后应清空"
+    assert abs(caster7.hp - 624.0) < 1e-6, "自身应回复124"
+    assert abs(allies7[0].hp - 224.0) < 1e-6, "主动不额外触发50低血补强"
+    assert abs(allies7[1].hp - 624.0) < 1e-6
+    assert abs(allies7[2].hp - 1000.0) < 1e-6, "满血友方仍应获得泉盾"
+    for unit in [caster7] + allies7:
+        assert abs(unit.design_ripple_guard_timer - 3.0) < 1e-6
+    assert abs(enemies7[0].hp - 10000.0) < 1e-6, "主动不触发余波"
+    # 泉盾：物理与真实伤害均降低15%；3秒后失效
+    shielded = allies7[0]
+    shielded.hp = 800.0
+    shielded.take_damage(
+        100.0, source=enemies7[0],
+        damage_type="design_physical_probe",
+        game_state=state7,
+    )
+    assert abs((800.0 - shielded.hp) - 85.0) < 1e-6, \
+        "泉盾对物理伤害应-15%"
+    shielded.hp = 800.0
+    shielded.take_damage(
+        100.0, source=enemies7[0],
+        damage_type="true_probe",
+        game_state=state7,
+    )
+    assert abs((800.0 - shielded.hp) - 85.0) < 1e-6, \
+        "泉盾对真实伤害也应-15%"
+    shielded.hp = 800.0
+    shielded.process_effects(3.1, state7)
+    assert abs(shielded.design_ripple_guard_timer) < 1e-6
+    shielded.take_damage(
+        100.0, source=enemies7[0],
+        damage_type="design_physical_probe",
+        game_state=state7,
+    )
+    assert abs((800.0 - shielded.hp) - 100.0) < 1e-6, \
+        "泉盾3秒后应失效"
+
+    # 主动门槛：119MP不能释放
+    state8, caster8, allies8, enemies8 = build(
+        135081,
+        caster_hp=500.0,
+        mp=119.0,
+        ally_specs=[(100.0, 1000.0, (350, 300))],
+    )
+    caster8.cast_skill(state8)
+    assert abs(caster8.mp - 119.0) < 1e-6
+    assert abs(caster8.hp - 500.0) < 1e-6
+    assert abs(allies8[0].hp - 100.0) < 1e-6
+    assert abs(caster8.design_ripple_guard_timer) < 1e-6
+    assert abs(allies8[0].design_ripple_guard_timer) < 1e-6
+    # 泉盾刷新不叠加
+    state9, caster9, allies9, _ = build(
+        135091,
+        caster_hp=500.0,
+        mp=120.0,
+        ally_specs=[(100.0, 1000.0, (350, 300))],
+    )
+    caster9.cast_skill(state9)
+    caster9.process_effects(1.0, state9)
+    assert abs(caster9.design_ripple_guard_timer - 2.0) < 1e-6
+    caster9.mp = 120.0
+    caster9.cast_skill(state9)
+    assert abs(caster9.design_ripple_guard_timer - 3.0) < 1e-6, \
+        "重复释放仅刷新泉盾时长，不叠加"
+    # 自动施放在120MP触发
+    state10, caster10, allies10, _ = build(
+        135101,
+        caster_hp=500.0,
+        mp=120.0,
+        ally_specs=[(100.0, 1000.0, (350, 300))],
+    )
+    caster10.process_effects(0.1, state10)
+    assert abs(caster10.mp) < 1e-6
+    assert abs(caster10.hp - 624.0) < 1e-6
+    assert caster10.design_ripple_guard_timer > 0.0
+    # MP上限120，普攻+10封顶
+    state11, caster11, allies11, enemies11 = build(
+        135111,
+        caster_hp=1100.0,
+        mp=115.0,
+        ally_specs=[(1000.0, 1000.0, (380, 300))],
+        enemy_specs=[(10000.0, (450, 300))],
+    )
+    caster11.fire_basic_attack(enemies11[0], state11)
+    assert abs(caster11.mp - 120.0) < 1e-6, "MP上限应为120"
+    # 满120MP自动施放蓄势涟泉
+    state12, caster12, allies12, _ = build(
+        135121,
+        caster_hp=500.0,
+        mp=120.0,
+        ally_specs=[(100.0, 1000.0, (350, 300))],
+    )
+    caster12.process_effects(0.1, state12)
+    assert abs(caster12.mp) < 1e-6
+    assert abs(caster12.hp - 624.0) < 1e-6
+    assert caster12.design_ripple_guard_timer > 0.0
+    assert abs(allies12[0].hp - 224.0) < 1e-6
+
+    print("[ripple] 涟泉巫女重做 OK（150%治疗链 / +50低血上限100 / 30%余波 / 120MP泉盾）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -14502,5 +14881,6 @@ if __name__ == "__main__":
     check_bloodartist_rework()
     check_crimson_blade_rework()
     check_rainmender_rework()
+    check_ripple_miko_rework()
     check_boss_portraits()
     print("ALL PASS")

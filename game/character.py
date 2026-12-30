@@ -648,7 +648,7 @@ class Character:
         # 134 曦光祭司：余晖回响（3 秒后追疗排期）+ 曦光祝祷减伤（挂给任意角色）
         self.design_rainmender_pending = []
         self.design_dawn_shelter_timer = 0.0
-        # 135 涟泉巫女：蓄势治疗增幅（下次普攻治疗量 200%）+ 蓄势涟泉全体减伤
+    # 135 涟泉巫女：泉盾群体减伤（旧蓄势字段保留兼容）
         self.design_ripple_empowered = False
         self.design_ripple_guard_timer = 0.0
         # 136 血岩巨像：残血暂存池 + 崩岩二连跳滞空/落地
@@ -8135,12 +8135,11 @@ class Character:
 
     def ripple_heal_chain(self, first_target, game_state):
         """135 涟泉巫女【涟泉普照】：普攻治疗链——最多 3 名友方，逐跳治疗量 ×0.75。
-        蓄势（主动）时整条链治疗量提升至 200%；目标生命 <50% 额外 +50（单次上限 +100）。"""
+        基础治疗量 = 基础攻击力×150%，向下取整；每跳按原始量的0.75倍取整。
+        目标生命 <50% 时额外恢复50固定生命，单轮上限100。"""
         if first_target is None or not first_target.alive:
             return 0.0
-        ratio = RIPPLE_SKILL_HEAL_RATIO if self.design_ripple_empowered else RIPPLE_HEAL_RATIO
-        self.design_ripple_empowered = False
-        amount = self.get_current_basic_damage() * ratio
+        raw_amount = float(self.base_attack_damage) * RIPPLE_HEAL_RATIO
         healed_ids = set()
         bonus_total = 0.0
         total_healed = 0.0
@@ -8155,7 +8154,7 @@ class Character:
             treated += 1
             if first_heal_pos is None:
                 first_heal_pos = pygame.Vector2(current.pos)
-            heal_amount = max(0.0, amount)
+            heal_amount = max(0.0, float(math.floor(raw_amount)))
             bonus = 0.0
             if current.hp < current.max_hp * RIPPLE_LOW_HP_THRESHOLD and bonus_total < RIPPLE_LOW_HP_BONUS_CAP:
                 bonus = min(RIPPLE_LOW_HP_BONUS, RIPPLE_LOW_HP_BONUS_CAP - bonus_total)
@@ -8164,13 +8163,11 @@ class Character:
                 healed += current.heal(bonus)
                 bonus_total += bonus
             total_healed += healed
-            if self.config.get("mp_mode") == "healing_scaled":
-                self.gain_mp((heal_amount + bonus) * float(self.config.get("mp_rate", 0.0)), "healing_chain")
             if game_state is not None:
                 game_state["beam_events"].append(BeamEvent(channel_start, current.pos, RIPPLE_HEAL_COLOR))
                 spawn_attack_impact(game_state, current.pos, RIPPLE_HEAL_COLOR, radius=12, thickness=2, burst_count=6)
             channel_start = pygame.Vector2(current.pos)
-            amount *= RIPPLE_CHAIN_DECAY
+            raw_amount *= RIPPLE_CHAIN_DECAY
             candidates = []
             if game_state is not None:
                 candidates = [
@@ -8179,6 +8176,7 @@ class Character:
                     if unit.alive
                     and unit.owner_id == self.owner_id
                     and id(unit) not in healed_ids
+                    and getattr(unit, "design_banished", False) is False
                     and (unit.pos - current.pos).length() <= RIPPLE_CHAIN_RADIUS
                 ]
             current = (
@@ -8201,7 +8199,11 @@ class Character:
             ]
             if splash_targets:
                 victim = min(splash_targets, key=lambda unit: (unit.pos - first_heal_pos).length_squared())
-                splash_damage = self.get_current_basic_damage() * RIPPLE_SPLASH_RATIO
+                splash_damage = float(
+                    math.floor(
+                        self.base_attack_damage * RIPPLE_SPLASH_RATIO
+                    )
+                )
                 victim.take_damage(
                     splash_damage,
                     source=self,
@@ -9984,7 +9986,7 @@ class Character:
         if self.design_dawn_shelter_timer > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - RAINMENDER_SHELTER_RATIO)
         # 135 涟泉巫女【蓄势涟泉】：受疗友方 3 秒内受到伤害 -15%
-        if self.design_ripple_guard_timer > 0 and not is_true_damage:
+        if self.design_ripple_guard_timer > 0:
             damage *= max(0.0, 1.0 - RIPPLE_ULT_REDUCTION)
         # 152 碎墙力士【蛮力】：每层受到伤害 -4%
         if self.is_rampart_breaker() and self.design_rampart_rage > 0 and not is_true_damage:
@@ -10337,7 +10339,8 @@ class Character:
         # 通用取整：赤刃血姬造成的最终伤害向下取整
         if (
             source_character is not None
-            and source_character.job_name == CRIMSON_JOB_NAME
+            and source_character.job_name
+            in {CRIMSON_JOB_NAME, RIPPLE_JOB_NAME}
         ):
             damage = float(math.floor(damage))
         pre_damage_hp = self.hp
@@ -12664,6 +12667,11 @@ class Character:
             self.design_dawn_shelter_timer = max(
                 0.0, self.design_dawn_shelter_timer - dt
             )
+        # 135 泉盾：3秒15%减伤，所有伤害类型均生效
+        if self.design_ripple_guard_timer > 0:
+            self.design_ripple_guard_timer = max(
+                0.0, self.design_ripple_guard_timer - dt
+            )
         # 88 火药桶：死亡倒计时期间保持可移动，仅推进自爆计时
         if self.job_name == POWDER_KEG_JOB_NAME and getattr(self, "design_powder_dying", False):
             self.hp = 0.0
@@ -13935,8 +13943,6 @@ class Character:
         self.update_triad(dt)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
-        if self.design_ripple_guard_timer > 0:
-            self.design_ripple_guard_timer = max(0.0, self.design_ripple_guard_timer - dt)
         self.update_soul_blade(dt, game_state)
         if self.design_overload_timer > 0:
             self.design_overload_timer = max(0.0, self.design_overload_timer - dt)

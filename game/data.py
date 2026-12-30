@@ -4554,6 +4554,12 @@ TOKEN_DAMAGE_ROWS = {
         ("充能规则", "每治疗60点生命回复10MP（按名义治疗量，过量治疗与抵消部分同样计入）；MP上限100"),
         ("曦光祝祷", "消耗80MP；为血量百分比最低的3名友方（含自身）各治疗一次，治疗量=50+自身最大生命的8%，并使其3秒内受到的伤害-10%"),
     ],
+    "ripple_blessing": [
+        ("涟泉普照", "普攻治疗链：首个目标为全场生命比例最低且未满血的友方（含自身），治疗量=基础攻击力150%；之后以上一目标为中心160范围内选择未治疗友方（优先未满血最低比例，无则满血），最多跳跃2次共3人；每跳治疗量×0.75；无目标提前终止。全场友方满血时改为对最近敌人造成基础攻击力80%法术伤害，不触发治疗链与治疗被动"),
+        ("恻隐之泉", "治疗链每治疗一个目标时，若其当前生命比例<50%，额外恢复50固定生命；单轮额外总上限100，按治疗顺序触发；全部治疗结算后，以首个治疗目标为中心对50范围内最近1名敌人造成基础攻击力30%法术伤害；范围内无敌人不触发"),
+        ("蓄势涟泉", "消耗120MP；为全体友方（含自身）治疗基础攻击力200%+自身最大生命8%，并附加3秒泉盾：受到的所有伤害-15%；泉盾不可叠加，重复释放仅刷新时长"),
+        ("充能", "每次普攻结算后+10MP（治疗链或替代攻击均触发）；MP上限120"),
+    ],
     # ---- 第三批 ----
     "dragon_sweep": [
         ("雷木双形", "默认雷形态，仅由龙腾四海切换；雷形态物理近战、攻速+30%、受伤-20%、每3秒电击最近敌人造成4×攻击力真实伤害；木形态法术中远程、射程+50%、每4秒回复2%最大生命；两形态均有标识"),
@@ -6609,7 +6615,7 @@ RAINMENDER_SHELTER_RATIO = 0.10
 RAINMENDER_SHELTER_DURATION = 3.0
 RAINMENDER_COLOR = (238, 212, 108)
 RAINMENDER_HEAL_COLOR = (255, 236, 160)
-# 135 涟泉巫女（弹射治疗辅助）：普攻治疗链 / 残血急救 / 蓄势治疗增幅
+# 135 涟泉巫女（弹射治疗辅助）：普攻治疗链 / 残血急救 / 攻击充能 / 120MP泉盾
 RIPPLE_JOB_NAME = "DesignRole135_ripple_miko"
 RIPPLE_HEAL_RATIO = 1.50
 RIPPLE_SKILL_HEAL_RATIO = 2.00
@@ -6624,6 +6630,9 @@ RIPPLE_SPLASH_RADIUS = 50.0
 RIPPLE_ULT_HP_RATIO = 0.08
 RIPPLE_ULT_REDUCTION = 0.15
 RIPPLE_ULT_REDUCTION_DURATION = 3.0
+RIPPLE_ULT_MP_COST = 120.0
+RIPPLE_MP_PER_ATTACK = 10.0
+RIPPLE_MAX_MP = 120.0
 RIPPLE_COLOR = (92, 172, 236)
 RIPPLE_HEAL_COLOR = (150, 220, 255)
 # 136 血岩巨像（残血暂存坦克）：残血池 / 伤害回流 / 崩岩二连跳
@@ -7315,6 +7324,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole131_bastion": 180.0,
     # 133 赤刃血姬：主动【狂血二连】100MP，普攻命中+6MP
     "DesignRole133_crimson_blade": 100.0,
+    # 135 涟泉巫女：主动【蓄势涟泉】120MP，普攻结算后+10MP
+    "DesignRole135_ripple_miko": 120.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
@@ -7347,6 +7358,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole58_voidwalker": VOIDWALKER_BLACKHOLE_MP_PER_SECOND,
     # 77 影舞者：每次普攻固定获得 10 MP（不受 MP 上限缩放）
     "DesignRole77_shadow_dancer": 10.0,
+    # 135 涟泉巫女：每次普攻结算后固定+10MP（按120MP上限）
+    "DesignRole135_ripple_miko": 10.0,
 }
 
 

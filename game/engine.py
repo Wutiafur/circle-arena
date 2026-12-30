@@ -5336,8 +5336,16 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.gravekeeper_empowered_hits = max(0, int(attacker.gravekeeper_empowered_hits) - 1)
     if role_num == 50:
         damage *= attacker.get_elementalist_basic_damage_multiplier()
-    if role_num == 134 or role_num == 135 or role_num == 147:
-        # 134/135/147 治疗型：没有可治疗的友方时对敌人只造成衰减普攻伤害
+    if role_num == 135:
+        # 135 涟泉巫女：无可治疗友方时，替代攻击为80%基础攻击力法术伤害
+        damage = float(
+            math.floor(
+                attacker.base_attack_damage
+                * RAINMENDER_ENEMY_DAMAGE_RATIO
+            )
+        )
+    elif role_num == 134 or role_num == 147:
+        # 134/147 治疗型：没有可治疗的友方时对敌人只造成衰减普攻伤害
         damage *= RAINMENDER_ENEMY_DAMAGE_RATIO if role_num != 147 else HYMN_ENEMY_DAMAGE_RATIO
     if role_num == 59 and isinstance(target, Character) and attacker.design_ranger_lock_timer > 0 and attacker.design_ranger_lock_target_id == target.id:
         damage *= RANGER_LOCK_DAMAGE_MULTIPLIER
@@ -6648,13 +6656,18 @@ def cast_design_skill(caster, game_state, token=None):
         caster.start_colossus_slam(game_state)
         spawn_attack_impact(game_state, caster.pos, COLOSSUS_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "ripple_blessing":
-        # 135 涟泉巫女【蓄势涟泉】：立即为全体友方（含自身）治疗「(普攻 200% + 自身最大生命 8%)」，并附 3 秒 15% 减伤
+        # 135 涟泉巫女【蓄势涟泉】：消耗120MP，全体友方治疗（基础攻击力200%+自身最大生命8%），并附3秒泉盾
+        if caster.mp + 1e-6 < RIPPLE_ULT_MP_COST:
+            return False
         allies = [unit for unit in game_state.get("characters", []) if unit.alive and unit.owner_id == caster.owner_id]
-        ripple_amount = caster.get_current_basic_damage() * RIPPLE_SKILL_HEAL_RATIO + caster.max_hp * RIPPLE_ULT_HP_RATIO
+        ripple_amount = float(
+            math.floor(
+                caster.base_attack_damage * RIPPLE_SKILL_HEAL_RATIO
+                + caster.max_hp * RIPPLE_ULT_HP_RATIO
+            )
+        )
         for ally in allies:
             healed = ally.heal(ripple_amount)
-            if caster.config.get("mp_mode") == "healing_scaled":
-                caster.gain_mp(ripple_amount * float(caster.config.get("mp_rate", 0.0)), "healing_ult")
             ally.design_ripple_guard_timer = max(ally.design_ripple_guard_timer, RIPPLE_ULT_REDUCTION_DURATION)
             game_state["beam_events"].append(BeamEvent(caster.pos, ally.pos, RIPPLE_HEAL_COLOR))
             spawn_attack_impact(game_state, ally.pos, RIPPLE_HEAL_COLOR, radius=14, thickness=2, burst_count=8)
