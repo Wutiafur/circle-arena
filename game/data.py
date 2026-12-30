@@ -4543,6 +4543,12 @@ TOKEN_DAMAGE_ROWS = {
     "ironvow_taunt": [("嘲讽半径", "{IRONVOW_TAUNT_RADIUS:g}"),
     ("持续", "{IRONVOW_TAUNT_DURATION:g} 秒"),
     ("格挡反击", "{IRONVOW_COUNTER_RATIO:.0%} 攻击力物理伤害")],
+    "aether_drain": [
+        ("伤害", "{AETHER_DRAIN_BASE:g} + 消耗MP×{AETHER_DRAIN_PER_MP:g}"),
+        ("法抗削减", "{AETHER_RESIST_SHRED:.0%} / {AETHER_RESIST_SHRED_DURATION:g} 秒"),
+        ("主动充能", "上限{AETHER_SKILL_CHARGE_MAX:g}，普攻命中+{AETHER_CHARGE_PER_ATTACK:g}"),
+        ("冷却", "{AETHER_DRAIN_COOLDOWN:g} 秒"),
+    ],
     "crimson_frenzy": [
         ("血刃疾袭", "每次普攻动作+1层；每层+2%攻速，上限80层(+160%)；二连击单次动作只+1层；连续5秒未普攻后第6秒起每秒-2层，直至归零或重新普攻"),
         ("噬血本能", "普攻实际伤害的{CRIMSON_LIFESTEAL_RATIO:.0%}回复生命；二连击每段独立；护盾吸收部分不触发吸血"),
@@ -6689,6 +6695,13 @@ AETHER_JOB_NAME = "DesignRole139_aether_savant"
 AETHER_MP_ABSORB_PER_POINT = 8.0
 AETHER_MP_REGEN_LOCK = 0.5
 AETHER_ABSORB_CAP_PER_SECOND = 20.0
+AETHER_ABSORB_MP_CAP_PER_SECOND = 20.0
+AETHER_ABSORB_DAMAGE_CAP_PER_SECOND = 160.0
+AETHER_MP_REGEN_PER_ATTACK = 6.0
+AETHER_SKILL_CHARGE_MAX = 100.0
+AETHER_CHARGE_PER_ATTACK = 12.0
+AETHER_DRAIN_COOLDOWN = 12.0
+AETHER_MP_MAX = 120.0
 AETHER_GAP_DAMAGE_MAX = 0.40
 AETHER_DRAIN_BASE = 60.0
 AETHER_DRAIN_PER_MP = 4.0
@@ -7340,6 +7353,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole135_ripple_miko": 120.0,
     # 136 血岩巨像：主动【崩岩二连跳】180MP，普攻命中+10MP
     "DesignRole136_blood_colossus": 180.0,
+    # 139 虚蓝咒士：MP上限120，主动消耗全部MP
+    "DesignRole139_aether_savant": 120.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
@@ -7376,6 +7391,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole135_ripple_miko": 10.0,
     # 136 血岩巨像：每次普攻命中固定+10MP（按180MP上限）
     "DesignRole136_blood_colossus": 10.0,
+    # 139 虚蓝咒士：每次普攻命中固定+6MP（回蓝封禁期间不回复）
+    "DesignRole139_aether_savant": 6.0,
 }
 
 

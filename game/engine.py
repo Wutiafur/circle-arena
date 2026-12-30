@@ -5332,6 +5332,9 @@ def fire_design_basic_attack(attacker, target, game_state):
         # 136 血岩巨像【岩拳】：额外附带100%基础攻击力的物理伤害，
         # 与基础普攻伤害合并为同一次同步结算，均视为普攻伤害。
         damage += attacker.base_attack_damage * COLOSSUS_ROCK_FIST_RATIO
+    if role_num == 139:
+        # 139 虚蓝咒士：枯竭回响增伤后的普攻法术伤害向下取整
+        damage = float(math.floor(damage))
     if role_num == 52 and getattr(attacker, "gravekeeper_empowered_hits", 0) > 0:
         damage = (
             GRAVEKEEPER_EMPOWERED_BASE_DAMAGE
@@ -6612,14 +6615,28 @@ def cast_design_skill(caster, game_state, token=None):
             spawn_attack_impact(game_state, ally.pos, CONDUIT_HILITE_COLOR, radius=12, thickness=2, burst_count=8)
         spawn_attack_impact(game_state, caster.pos, CONDUIT_COLOR, radius=16, thickness=2, burst_count=10)
     elif token == "aether_drain":
-        # 139 虚蓝咒士【法力倾泻】：消耗全部 MP → (60 + MP×4) 法术伤害，并削减目标法抗 0.15（3 秒）
+        # 139 虚蓝咒士【法力倾泻】：满100充能+冷却完毕+MP≥1 → 消耗全部MP并清零充能，
+        # 对最近敌人造成(60+消耗MP×4)法术伤害，并削减目标法抗0.15（3秒，不叠加）
+        if caster.design_aether_charge + 1e-6 < AETHER_SKILL_CHARGE_MAX:
+            return False
+        if caster.design_aether_drain_cd > 1e-6:
+            return False
+        if caster.mp + 1e-6 < 1.0:
+            return False
         drain_target = select_nearest_enemy(caster, game_state["characters"])
         if drain_target is None:
             return False
-        consumed_mp = max(0.0, caster.mp)
-        gap_bonus = caster.get_aether_gap_bonus()
+        consumed_mp = float(math.floor(max(0.0, caster.mp)))
         caster.mp = 0.0
-        drain_damage = (AETHER_DRAIN_BASE + consumed_mp * AETHER_DRAIN_PER_MP) * (1.0 + gap_bonus)
+        caster.design_aether_charge = 0.0
+        caster.design_aether_drain_cd = AETHER_DRAIN_COOLDOWN
+        gap_bonus = caster.get_aether_gap_bonus()
+        drain_damage = float(
+            math.floor(
+                (AETHER_DRAIN_BASE + consumed_mp * AETHER_DRAIN_PER_MP)
+                * (1.0 + gap_bonus)
+            )
+        )
         drain_target.take_damage(
             drain_damage,
             source=caster,

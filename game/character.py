@@ -847,6 +847,8 @@ class Character:
         self.design_aether_regen_lock = 0.0
         self.design_aether_absorb_second = 0.0
         self.design_aether_absorb_timer = 1.0
+        self.design_aether_charge = 0.0
+        self.design_aether_drain_cd = 0.0
         # 140 蓝脉导体：溢流注入的视觉效果计时
         self.design_conduit_glow = 0.0
         # 141 蓝律巫祝：蓝律层数 / 禁蓝（挂给任意角色）
@@ -5100,31 +5102,53 @@ class Character:
         missing_ratio = 1.0 - clamp(self.mp / max(1.0, self.max_mp), 0.0, 1.0)
         return missing_ratio * AETHER_GAP_DAMAGE_MAX
 
+    def add_aether_charge(self, amount):
+        """139 虚蓝咒士：主动充能整数累积，上限100。"""
+        if self.job_name != AETHER_JOB_NAME:
+            return
+        self.design_aether_charge = min(
+            AETHER_SKILL_CHARGE_MAX,
+            float(self.design_aether_charge) + float(amount),
+        )
+
     def apply_aether_resist_shred(self):
-        """139 虚蓝咒士【法力倾泻】：法抗降低 0.15，持续 3 秒，到期恢复。"""
+        """139 虚蓝咒士【法力倾泻】：法抗降低0.15，持续3秒；不叠加，重复只刷新时长；最低0。"""
         if not self.alive:
             return
-        amount = min(AETHER_RESIST_SHRED, max(0.0, self.spell_resistance))
+        if self.design_aether_shred_timer > 0 and self.design_aether_shred_amount > 0:
+            self.design_aether_shred_timer = AETHER_RESIST_SHRED_DURATION
+            return
+        if self.design_aether_shred_amount > 0 and self.design_aether_shred_timer <= 0:
+            self.spell_resistance += self.design_aether_shred_amount
+            self.design_aether_shred_amount = 0.0
+        current = max(0.0, float(self.spell_resistance))
+        amount = min(AETHER_RESIST_SHRED, current)
         if amount <= 0:
             return
-        self.spell_resistance -= amount
-        self.design_aether_shred_amount += amount
+        self.spell_resistance = current - amount
+        self.design_aether_shred_amount = amount
         self.design_aether_shred_timer = AETHER_RESIST_SHRED_DURATION
 
     def update_aether(self, dt, game_state):
-        """139 虚蓝咒士：护体断蓝计时 + 每秒吸收额度刷新 + 法抗削减到期恢复。"""
+        """139 虚蓝咒士：冷却/断蓝/每秒护体额度刷新；法抗削减计时（兼容目标为Aether）。"""
         self.design_aether_absorb_timer -= dt
         if self.design_aether_absorb_timer <= 0:
             self.design_aether_absorb_timer = 1.0
             self.design_aether_absorb_second = 0.0
         if self.design_aether_regen_lock > 0:
             self.design_aether_regen_lock = max(0.0, self.design_aether_regen_lock - dt)
-        if self.design_aether_shred_timer <= 0:
-            return
-        self.design_aether_shred_timer = max(0.0, self.design_aether_shred_timer - dt)
-        if self.design_aether_shred_timer == 0 and self.design_aether_shred_amount > 0:
-            self.spell_resistance += self.design_aether_shred_amount
-            self.design_aether_shred_amount = 0.0
+        if self.design_aether_drain_cd > 0:
+            self.design_aether_drain_cd = max(0.0, self.design_aether_drain_cd - dt)
+        if self.design_aether_shred_timer > 0:
+            self.design_aether_shred_timer = max(
+                0.0, self.design_aether_shred_timer - dt
+            )
+            if (
+                self.design_aether_shred_timer <= 0
+                and self.design_aether_shred_amount > 0
+            ):
+                self.spell_resistance += self.design_aether_shred_amount
+                self.design_aether_shred_amount = 0.0
 
     def is_spellblade(self):
         return self.job_name == SPELLBLADE_JOB
@@ -8739,6 +8763,9 @@ class Character:
             self.design_crimson_stacks = min(CRIMSON_AS_STACK_MAX, self.design_crimson_stacks + 1)
             self.design_crimson_stack_idle = 0.0
             self.design_crimson_decay_ticks = 0
+        if self.job_name == AETHER_JOB_NAME:
+            # 139 虚蓝咒士：普攻命中后获得12点主动充能（不受回蓝封禁影响）
+            self.add_aether_charge(AETHER_CHARGE_PER_ATTACK)
         if self.config["mp_mode"] == "attack_count":
             self.gain_mp(self.config["mp_rate"], "attack")
         if self.job_name == "Illusionist" and self.illusion_mirror_stacks > 0:
@@ -9078,7 +9105,7 @@ class Character:
         # 赤刃血姬【狂血二连】持续期间：不获得任何 MP 充能
         if self.job_name == CRIMSON_JOB_NAME and self.design_crimson_frenzy_timer > 0:
             return
-        # 虚蓝咒士【法力护体】：护体抵挡伤害后 2 秒内无法回复 MP
+    # 虚蓝咒士【法力护体】：护体抵挡伤害后 0.5 秒内无法回复 MP
         if self.job_name == AETHER_JOB_NAME and self.design_aether_regen_lock > 0:
             return
         # 聚光使【贯穿激光】引导期间：停止自然MP回复（reason=passive）
@@ -10247,15 +10274,26 @@ class Character:
                         game_state=game_state,
                     )
                     spawn_attack_impact(game_state, source_character.pos, IRONVOW_COLOR, radius=10, thickness=2, burst_count=5)
-        # 139 虚蓝咒士【法力护体】：非真实伤害优先由 MP 抵扣（1 点 MP 抵 8 点伤害），
-        # 但每秒最多吸收 20 点（超出的伤害直接扣血），避免无限盾
+        # 139 虚蓝咒士【法力护体】：非真实伤害优先由MP抵扣（1MP=8伤害，整数结算）；
+        # 每自然秒最多消耗20MP（最高抵扣160伤害），超出部分/MP耗尽直接扣血
         if self.job_name == AETHER_JOB_NAME and damage > 0 and not is_true_damage:
-            absorb_capacity = self.mp * AETHER_MP_ABSORB_PER_POINT
-            per_second_room = max(0.0, AETHER_ABSORB_CAP_PER_SECOND - self.design_aether_absorb_second)
-            absorbed = min(damage, absorb_capacity, per_second_room)
-            if absorbed > 0:
-                self.mp = max(0.0, self.mp - absorbed / AETHER_MP_ABSORB_PER_POINT)
-                self.design_aether_absorb_second += absorbed
+            mp_room = max(
+                0.0,
+                AETHER_ABSORB_MP_CAP_PER_SECOND
+                - float(self.design_aether_absorb_second),
+            )
+            mp_available = min(
+                float(math.floor(max(0.0, self.mp))),
+                float(math.floor(mp_room)),
+            )
+            damage_chunks = int(
+                math.floor(damage / AETHER_MP_ABSORB_PER_POINT)
+            )
+            mp_use = int(min(mp_available, float(damage_chunks)))
+            if mp_use > 0:
+                absorbed = float(mp_use) * AETHER_MP_ABSORB_PER_POINT
+                self.mp = max(0.0, self.mp - float(mp_use))
+                self.design_aether_absorb_second += float(mp_use)
                 damage -= absorbed
                 self.design_aether_regen_lock = AETHER_MP_REGEN_LOCK
         # 142 审判悬剑者【达摩克利斯之剑】：标记 / 悬剑期间受伤 +10% / 累计阈值 / 落剑
@@ -10358,7 +10396,7 @@ class Character:
         if (
             source_character is not None
             and source_character.job_name
-            in {CRIMSON_JOB_NAME, RIPPLE_JOB_NAME, COLOSSUS_JOB_NAME}
+            in {CRIMSON_JOB_NAME, RIPPLE_JOB_NAME, COLOSSUS_JOB_NAME, AETHER_JOB_NAME}
         ):
             damage = float(math.floor(damage))
         pre_damage_hp = self.hp
@@ -12713,6 +12751,25 @@ class Character:
             if not getattr(self, "_volley_update_ran", False):
                 self.update_volley(dt, game_state)
             self._volley_update_ran = False
+        # 139 虚蓝咒士：支持通过 process_effects 推进护体额度、封蓝、冷却与法抗削减
+        if self.job_name == AETHER_JOB_NAME:
+            if not getattr(self, "_aether_update_ran", False):
+                self.update_aether(dt, game_state)
+            self._aether_update_ran = False
+        # 139 虚蓝咒士【法力倾泻】：被标记目标（任意职业）法抗削减计时与到期恢复
+        if (
+            self.job_name != AETHER_JOB_NAME
+            and self.design_aether_shred_timer > 0
+        ):
+            self.design_aether_shred_timer = max(
+                0.0, self.design_aether_shred_timer - dt
+            )
+            if (
+                self.design_aether_shred_timer <= 0
+                and self.design_aether_shred_amount > 0
+            ):
+                self.spell_resistance += self.design_aether_shred_amount
+                self.design_aether_shred_amount = 0.0
         # 134 曦光祝祷庇护：所有角色统一在状态更新中递减
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(
@@ -13327,10 +13384,15 @@ class Character:
             if not self.hell_burn_timers:
                 self.hell_burn_source = None
                 self.hell_burn_decay_timer = 0.0
+        resisted_spell = self.base_spell_resistance
         if self.design_poison_erosion > 0:
-            self.spell_resistance = max(0.0, self.base_spell_resistance + self.design_poison_erosion * 0.02)
-        else:
-            self.spell_resistance = self.base_spell_resistance
+            resisted_spell += self.design_poison_erosion * 0.02
+        if (
+            self.design_aether_shred_timer > 0
+            and self.design_aether_shred_amount > 0
+        ):
+            resisted_spell -= self.design_aether_shred_amount
+        self.spell_resistance = max(0.0, resisted_spell)
         if self.bleed_stacks > 0:
             remaining = max(0.0, dt)
             while remaining > 1e-9 and self.bleed_stacks > 0:
@@ -13868,6 +13930,12 @@ class Character:
             auto_cast_ready = (
                 self.mp + 1e-6 >= RAINMENDER_SKILL_MP_COST
             )
+        elif self.job_name == AETHER_JOB_NAME:
+            auto_cast_ready = (
+                self.design_aether_charge + 1e-6 >= AETHER_SKILL_CHARGE_MAX
+                and self.design_aether_drain_cd <= 1e-6
+                and self.mp + 1e-6 >= 1.0
+            )
         else:
             auto_cast_ready = self.mp >= self.max_mp
         if (
@@ -13930,6 +13998,8 @@ class Character:
         if self.job_name == VOLLEY_JOB_NAME:
             self._volley_update_ran = True
         self.update_volley(dt, game_state)
+        if self.job_name == AETHER_JOB_NAME:
+            self._aether_update_ran = True
         self.update_aether(dt, game_state)
         self.update_conduit(dt, game_state)
         self.update_jurist(dt, game_state)

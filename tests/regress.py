@@ -15520,6 +15520,373 @@ def check_volley_rework():
     print("[volley] 千刃游侠重做 OK（每2次+1层 / 28%追加弹 / 8秒掉层 / 8发75%连射）")
 
 
+def check_aether_rework():
+    """虚蓝咒士：法力护体整数抵扣、枯竭回响、主动充能与双资源倾泻。"""
+    from game.character import Character
+
+    job = "DesignRole139_aether_savant"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "虚蓝咒士"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1000.0) < 1e-6
+    assert abs(data["attack_damage"] - 22.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 105.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 120.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 6.0) < 1e-6
+    assert game.AETHER_MP_ABSORB_PER_POINT == 8.0
+    assert abs(game.AETHER_MP_REGEN_LOCK - 0.5) < 1e-6
+    assert abs(game.AETHER_ABSORB_MP_CAP_PER_SECOND - 20.0) < 1e-6
+    assert abs(game.AETHER_ABSORB_DAMAGE_CAP_PER_SECOND - 160.0) < 1e-6
+    assert abs(game.AETHER_GAP_DAMAGE_MAX - 0.40) < 1e-6
+    assert abs(game.AETHER_DRAIN_BASE - 60.0) < 1e-6
+    assert abs(game.AETHER_DRAIN_PER_MP - 4.0) < 1e-6
+    assert abs(game.AETHER_RESIST_SHRED - 0.15) < 1e-6
+    assert abs(game.AETHER_RESIST_SHRED_DURATION - 3.0) < 1e-6
+    assert abs(game.AETHER_SKILL_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.AETHER_CHARGE_PER_ATTACK - 12.0) < 1e-6
+    assert abs(game.AETHER_DRAIN_COOLDOWN - 12.0) < 1e-6
+    assert abs(game.AETHER_MP_REGEN_PER_ATTACK - 6.0) < 1e-6
+    assert abs(game.AETHER_MP_MAX - 120.0) < 1e-6
+    charge_style = data.get("mp_charge_style", "")
+    assert "12 点主动充能" in charge_style
+    assert "6 点 MP" in charge_style
+    assert "主动充能上限 100" in charge_style
+    assert "MP 上限 120" in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "1 点 MP 抵扣 8 点伤害",
+        "每自然秒最多消耗 20 点 MP",
+        "最高 160 点伤害减免",
+        "真实伤害完全穿透",
+        "0.5 秒 MP 回复封禁",
+        "重复触发按最晚时间刷新封禁时长",
+        "MP 每缺失最大 MP 的 1%",
+        "法术伤害 +0.4%",
+        "所有法术伤害",
+        "主动充能 100 且冷却完毕、当前 MP≥1 时释放",
+        "每次普攻命中敌方目标后回复 12 点主动充能",
+        "主动充能上限 100",
+        "消耗自身全部 MP",
+        "60 + 本次消耗 MP × 4",
+        "法术伤害",
+        "法术抗性降低 0.15",
+        "目标法抗最低降至 0",
+        "不可叠加",
+        "重复命中仅刷新持续时间",
+        "主动冷却 12 秒",
+    ):
+        assert phrase in description, "虚蓝咒士技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "伤害 60 + 消耗MP×4",
+        "法抗削减 15% / 3 秒",
+        "主动充能 上限100，普攻命中+12",
+        "冷却 12 秒",
+    ):
+        assert phrase in rows_text, "虚蓝咒士技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=120.0,
+        charge=0.0,
+        cooldown=0.0,
+        target_res=1.0,
+        target_hp=10000.0,
+        with_target=True,
+    ):
+        state = game.create_game_state(2, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1000.0
+        caster.hp = 1000.0
+        caster.max_mp = 120.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        caster.design_aether_charge = float(charge)
+        caster.design_aether_drain_cd = float(cooldown)
+        units = [caster]
+        target = None
+        if with_target:
+            target = Character(
+                "DesignRole79_outlaw",
+                id_base + 10,
+                (500.0, 300.0),
+                owner_id=2,
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(target_hp)
+            target.hp = float(target_hp)
+            target.physical_resistance = target_res
+            target.spell_resistance = target_res
+            target.base_physical_resistance = target_res
+            target.base_spell_resistance = target_res
+            units.append(target)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, target
+
+    # 普攻：+12充能、+6MP；充能第一次满100需要9次普攻
+    state0, caster0, target0 = build(139001, mp=0.0)
+    state0["projectiles"].clear()
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(caster0.design_aether_charge - 12.0) < 1e-6
+    assert abs(caster0.mp - 6.0) < 1e-6
+    assert abs(state0["projectiles"][0].damage - 30.0) < 1e-6, \
+        "满枯竭：22×1.4=30.8→30"
+    for _ in range(8):
+        state0["projectiles"].clear()
+        caster0.fire_basic_attack(target0, state0)
+    assert abs(caster0.design_aether_charge - 100.0) < 1e-6, \
+        "第9次普攻后充能应达到上限100"
+    assert abs(caster0.mp - 54.0) < 1e-6
+    state0["projectiles"].clear()
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(caster0.design_aether_charge - 100.0) < 1e-6, "充能溢出不计"
+    assert abs(caster0.mp - 60.0) < 1e-6
+    # MP上限120
+    state1, caster1, target1 = build(139011, mp=115.0)
+    state1["projectiles"].clear()
+    caster1.fire_basic_attack(target1, state1)
+    assert abs(caster1.mp - 120.0) < 1e-6
+    # 不再随时间自然回蓝
+    state2, caster2, target2 = build(139021, mp=0.0)
+    caster2.process_effects(3.0, state2)
+    assert abs(caster2.mp) < 1e-6
+    # 回蓝封禁：仍获得充能，但MP+6被禁止
+    state3, caster3, target3 = build(139031, mp=50.0)
+    caster3.design_aether_regen_lock = 0.5
+    state3["projectiles"].clear()
+    caster3.fire_basic_attack(target3, state3)
+    assert abs(caster3.design_aether_charge - 12.0) < 1e-6
+    assert abs(caster3.mp - 50.0) < 1e-6
+    caster3.process_effects(0.5, state3)
+    assert abs(caster3.design_aether_regen_lock) < 1e-6
+    state3["projectiles"].clear()
+    caster3.fire_basic_attack(target3, state3)
+    assert abs(caster3.design_aether_charge - 24.0) < 1e-6
+    assert abs(caster3.mp - 56.0) < 1e-6
+
+    # 法力护体：1MP=8伤害，每自然秒最多20MP/160伤害；整数结算
+    state4, caster4, target4 = build(139041, mp=120.0)
+    caster4.take_damage(
+        160.0, source=target4,
+        damage_type="design_spell_probe", game_state=state4,
+    )
+    assert abs(caster4.hp - 1000.0) < 1e-6
+    assert abs(caster4.mp - 100.0) < 1e-6
+    assert abs(caster4.design_aether_absorb_second - 20.0) < 1e-6
+    assert abs(caster4.design_aether_regen_lock - 0.5) < 1e-6
+    # 同秒已达20MP额度：后续200伤害全额扣血
+    caster4.take_damage(
+        200.0, source=target4,
+        damage_type="design_spell_probe", game_state=state4,
+    )
+    assert abs(caster4.hp - 800.0) < 1e-6
+    assert abs(caster4.mp - 100.0) < 1e-6
+    caster4.take_damage(
+        50.0, source=target4,
+        damage_type="true_probe", game_state=state4,
+    )
+    assert abs(caster4.hp - 750.0) < 1e-6
+    assert abs(caster4.mp - 100.0) < 1e-6
+    # 真实伤害完全穿透：不扣MP、不触发封蓝
+    state5, caster5, target5 = build(139051, mp=120.0)
+    caster5.take_damage(
+        100.0, source=target5,
+        damage_type="true_probe", game_state=state5,
+    )
+    assert abs(caster5.hp - 900.0) < 1e-6
+    assert abs(caster5.mp - 120.0) < 1e-6
+    assert abs(caster5.design_aether_absorb_second) < 1e-6
+    assert abs(caster5.design_aether_regen_lock) < 1e-6
+    # 非整8伤害：只按完整8点伤害块消耗整数MP
+    state6, caster6, target6 = build(139061, mp=120.0)
+    caster6.take_damage(
+        100.0, source=target6,
+        damage_type="design_spell_probe", game_state=state6,
+    )
+    assert abs(caster6.hp - 996.0) < 1e-6, "100伤害=12MP抵96，余4扣血"
+    assert abs(caster6.mp - 108.0) < 1e-6
+    assert abs(caster6.design_aether_absorb_second - 12.0) < 1e-6
+    state7, caster7, target7 = build(139071, mp=120.0)
+    caster7.take_damage(
+        7.0, source=target7,
+        damage_type="design_spell_probe", game_state=state7,
+    )
+    assert abs(caster7.hp - 993.0) < 1e-6
+    assert abs(caster7.mp - 120.0) < 1e-6
+    assert abs(caster7.design_aether_absorb_second) < 1e-6
+    assert abs(caster7.design_aether_regen_lock) < 1e-6
+    # MP不足：只抵可用MP对应的伤害
+    state8, caster8, target8 = build(139081, mp=5.0)
+    caster8.take_damage(
+        100.0, source=target8,
+        damage_type="design_spell_probe", game_state=state8,
+    )
+    assert abs(caster8.mp) < 1e-6
+    assert abs(caster8.hp - 940.0) < 1e-6, "5MP抵40，余60扣血"
+    assert abs(caster8.design_aether_absorb_second - 5.0) < 1e-6
+    # 自然秒刷新额度
+    state9, caster9, target9 = build(139091, mp=120.0)
+    caster9.take_damage(
+        160.0, source=target9,
+        damage_type="design_spell_probe", game_state=state9,
+    )
+    assert abs(caster9.mp - 100.0) < 1e-6
+    caster9.process_effects(1.0, state9)
+    assert abs(caster9.design_aether_absorb_second) < 1e-6
+    caster9.take_damage(
+        160.0, source=target9,
+        damage_type="design_spell_probe", game_state=state9,
+    )
+    assert abs(caster9.hp - 1000.0) < 1e-6
+    assert abs(caster9.mp - 80.0) < 1e-6
+    # 封禁时长按最晚触发刷新
+    state10, caster10, target10 = build(139101, mp=120.0)
+    caster10.take_damage(
+        80.0, source=target10,
+        damage_type="design_spell_probe", game_state=state10,
+    )
+    caster10.process_effects(0.3, state10)
+    assert abs(caster10.design_aether_regen_lock - 0.2) < 1e-6
+    caster10.take_damage(
+        80.0, source=target10,
+        damage_type="design_spell_probe", game_state=state10,
+    )
+    assert abs(caster10.hp - 1000.0) < 1e-6
+    assert abs(caster10.mp - 100.0) < 1e-6
+    assert abs(caster10.design_aether_regen_lock - 0.5) < 1e-6
+
+    # 枯竭回响：实时按MP缺失比例提升，并向下取整
+    for mp_value, expected_gap in ((120.0, 0.0), (60.0, 0.2), (0.0, 0.4)):
+        state_gap, caster_gap, target_gap = build(
+            139110 + int(mp_value), mp=mp_value
+        )
+        assert abs(caster_gap.get_aether_gap_bonus() - expected_gap) < 1e-6
+        state_gap["projectiles"].clear()
+        caster_gap.fire_basic_attack(target_gap, state_gap)
+        expected_damage = {120.0: 22.0, 60.0: 26.0, 0.0: 30.0}[mp_value]
+        assert abs(state_gap["projectiles"][0].damage - expected_damage) < 1e-6
+
+    # 主动门槛：充能100、冷却0、MP≥1；同时消耗全部MP并清零充能
+    state11, caster11, target11 = build(
+        139111, mp=100.0, charge=99.0, cooldown=0.0
+    )
+    caster11.cast_skill(state11)
+    assert abs(caster11.design_aether_charge - 99.0) < 1e-6
+    assert abs(caster11.mp - 100.0) < 1e-6
+    assert abs(target11.hp - 10000.0) < 1e-6
+    state12, caster12, target12 = build(
+        139121, mp=0.0, charge=100.0, cooldown=0.0
+    )
+    caster12.cast_skill(state12)
+    assert abs(caster12.design_aether_charge - 100.0) < 1e-6
+    assert abs(caster12.mp) < 1e-6
+    assert abs(target12.hp - 10000.0) < 1e-6
+    state13, caster13, target13 = build(
+        139131, mp=100.0, charge=100.0, cooldown=5.0
+    )
+    caster13.cast_skill(state13)
+    assert abs(caster13.design_aether_drain_cd - 5.0) < 1e-6
+    assert abs(caster13.mp - 100.0) < 1e-6
+    assert abs(target13.hp - 10000.0) < 1e-6
+    state14, caster14, target14 = build(
+        139141, mp=100.0, charge=100.0, cooldown=0.0
+    )
+    caster14.cast_skill(state14)
+    assert abs(caster14.design_aether_charge) < 1e-6
+    assert abs(caster14.mp) < 1e-6
+    assert abs(caster14.design_aether_drain_cd - 12.0) < 1e-6
+    assert abs((10000.0 - target14.hp) - 644.0) < 1e-6, \
+        "60+100×4=460；空蓝回响+40%→644"
+    assert abs(target14.spell_resistance - 0.85) < 1e-6
+    assert abs(target14.design_aether_shred_amount - 0.15) < 1e-6
+    assert abs(target14.design_aether_shred_timer - 3.0) < 1e-6
+    # 主动伤害向下取整：MP=1 → floor(64×1.4)=89
+    state15, caster15, target15 = build(
+        139151, mp=1.0, charge=100.0, cooldown=0.0
+    )
+    caster15.cast_skill(state15)
+    assert abs((10000.0 - target15.hp) - 89.0) < 1e-6
+    # 无目标不释放
+    state16, caster16, _ = build(
+        139161, mp=100.0, charge=100.0, cooldown=0.0, with_target=False
+    )
+    caster16.cast_skill(state16)
+    assert abs(caster16.design_aether_charge - 100.0) < 1e-6
+    assert abs(caster16.mp - 100.0) < 1e-6
+    # 满充能且MP>0时自动施放
+    state17, caster17, target17 = build(
+        139171, mp=10.0, charge=100.0, cooldown=0.0
+    )
+    caster17.process_effects(0.1, state17)
+    assert abs(caster17.design_aether_charge) < 1e-6
+    assert abs(caster17.mp) < 1e-6
+    assert abs(caster17.design_aether_drain_cd - 12.0) < 1e-6
+    assert abs((10000.0 - target17.hp) - 140.0) < 1e-6, \
+        "60+10×4=100；空蓝+40%→140"
+    assert abs(target17.spell_resistance - 0.85) < 1e-6
+    # 冷却可通过状态推进恢复
+    caster17.process_effects(12.0, state17)
+    assert abs(caster17.design_aether_drain_cd) < 1e-6
+
+    # 法抗削减：不可叠加，重复命中只刷新到3秒
+    state18, caster18, target18 = build(
+        139181, mp=100.0, charge=100.0, cooldown=0.0
+    )
+    caster18.cast_skill(state18)
+    assert abs((10000.0 - target18.hp) - 644.0) < 1e-6
+    target18.process_effects(0.5, state18)
+    assert abs(target18.design_aether_shred_timer - 2.5) < 1e-6
+    assert abs(target18.spell_resistance - 0.85) < 1e-6
+    caster18.design_aether_charge = 100.0
+    caster18.design_aether_drain_cd = 0.0
+    caster18.mp = 100.0
+    caster18.cast_skill(state18)
+    assert abs((10000.0 - target18.hp) - 1191.0) < 1e-6, \
+        "第二次按0.85法抗：floor(644×0.85)=547"
+    assert abs(target18.spell_resistance - 0.85) < 1e-6, "不可叠加到0.70"
+    assert abs(target18.design_aether_shred_amount - 0.15) < 1e-6
+    assert abs(target18.design_aether_shred_timer - 3.0) < 1e-6
+    target18.process_effects(2.9, state18)
+    assert abs(target18.design_aether_shred_timer - 0.1) < 1e-6
+    target18.process_effects(0.2, state18)
+    assert target18.design_aether_shred_timer == 0.0
+    assert target18.design_aether_shred_amount == 0.0
+    assert abs(target18.spell_resistance - 1.0) < 1e-6
+    # 法抗最低降至0：基础0.1只降0.1
+    state19, caster19, target19 = build(
+        139191, mp=100.0, charge=100.0, cooldown=0.0, target_res=0.1
+    )
+    caster19.cast_skill(state19)
+    assert abs((10000.0 - target19.hp) - 64.0) < 1e-6, \
+        "644×0.1=64.4→64"
+    assert abs(target19.spell_resistance) < 1e-6
+    assert abs(target19.design_aether_shred_amount - 0.1) < 1e-6
+    caster19.design_aether_charge = 100.0
+    caster19.design_aether_drain_cd = 0.0
+    caster19.mp = 100.0
+    caster19.cast_skill(state19)
+    assert abs((10000.0 - target19.hp) - 64.0) < 1e-6, "0法抗下二次命中0伤害"
+    assert abs(target19.design_aether_shred_timer - 3.0) < 1e-6
+    target19.process_effects(3.1, state19)
+    assert abs(target19.spell_resistance - 0.1) < 1e-6
+    assert abs(target19.design_aether_shred_amount) < 1e-6
+
+    print("[aether] 虚蓝咒士重做 OK（护体1MP=8 / 20MP每秒 / 12充能6MP / 空蓝+40% / 2资源倾泻）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -15653,5 +16020,6 @@ if __name__ == "__main__":
     check_colossus_rework()
     check_ironvow_rework()
     check_volley_rework()
+    check_aether_rework()
     check_boss_portraits()
     print("ALL PASS")
