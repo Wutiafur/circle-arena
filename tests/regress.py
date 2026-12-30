@@ -14054,6 +14054,325 @@ def check_crimson_blade_rework():
     print("[crimson] 赤刃血姬重做 OK（血刃80层衰减 / 40%吸血 / 狂血二连+80% / 75%物理闪避 / 6MP）")
 
 
+def check_rainmender_rework():
+    """曦光祭司：仁心普照、余晖回响与80MP曦光祝祷。"""
+    from game.character import Character
+
+    job = "DesignRole134_dawn_acolyte"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "曦光祭司"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 750.0) < 1e-6
+    assert abs(data["attack_damage"] - 20.0) < 1e-6
+    assert abs(data["attack_interval"] - 4.0) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "healing_scaled"
+    assert abs(config.get("mp_rate", 0.0) - 0.1667) < 1e-4
+    assert abs(game.RAINMENDER_ENEMY_DAMAGE_RATIO - 0.80) < 1e-6
+    assert abs(game.RAINMENDER_BASIC_HEAL_RATIO - 2.00) < 1e-6
+    assert abs(game.RAINMENDER_DELAY - 3.0) < 1e-6
+    assert abs(game.RAINMENDER_DELAY_RATIO - 0.80) < 1e-6
+    assert game.RAINMENDER_SKILL_TARGETS == 3
+    assert abs(game.RAINMENDER_SKILL_BASE - 50.0) < 1e-6
+    assert abs(game.RAINMENDER_SKILL_HP_RATIO - 0.08) < 1e-6
+    assert abs(game.RAINMENDER_SKILL_MP_COST - 80.0) < 1e-6
+    assert abs(game.RAINMENDER_SHELTER_RATIO - 0.10) < 1e-6
+    assert abs(game.RAINMENDER_SHELTER_DURATION - 3.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("普攻目标优先变为「血量百分比最低且未满血」的友方（含自身）",
+                   "治疗「200%攻击力」的生命",
+                   "若场上没有可治疗的友方，则改为对敌人造成 80%攻击力",
+                   "每次治疗友方后，3 秒后再次对该友方治疗「该次治疗量 80%」的生命",
+                   "每笔治疗独立排期、可叠加",
+                   "主动-曦光祝祷",
+                   "80MP",
+                   "为血量百分比最低的 3 名友方（含自身）各治疗一次",
+                   "50 + 自身最大生命的 8%",
+                   "3 秒内受到的伤害 -10%"):
+        assert phrase in description, "曦光祭司技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("治疗量=200%攻击力",
+                   "对敌人造成80%攻击力",
+                   "每次实际治疗友方后3秒对该友方追加该次实际治疗量80%的治疗",
+                   "每笔治疗独立排期、可叠加",
+                   "消耗80MP",
+                   "治疗量=50+自身最大生命的8%",
+                   "3秒内受到的伤害-10%"):
+        assert phrase in rows_text, "曦光祭司技能展示缺少: %s" % phrase
+
+    def advance(state, seconds, dt=0.05):
+        for _ in range(int(round(seconds / dt))):
+            for projectile in list(state["projectiles"]):
+                projectile.update(dt, state)
+            state["projectiles"] = [
+                projectile for projectile in state["projectiles"] if projectile.alive
+            ]
+
+    def party(
+        id_base,
+        mp=0.0,
+        caster_hp=750.0,
+        ally_hps=None,
+        with_enemy=True,
+    ):
+        state = game.create_game_state(4, False)
+        caster = Character(job, id_base, (300, 300), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 750.0
+        caster.hp = float(caster_hp)
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        units = [caster]
+        for index, (ally_hp, ally_max) in enumerate(ally_hps or []):
+            ally = Character(
+                "DesignRole79_outlaw",
+                id_base + 1 + index,
+                (330 + index * 30, 300),
+                owner_id=1,
+            )
+            ally.spawn_fx_timer = 0.0
+            ally.max_hp = float(ally_max)
+            ally.hp = float(ally_hp)
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            units.append(ally)
+        enemy = None
+        if with_enemy:
+            enemy = Character(
+                "DesignRole79_outlaw",
+                id_base + 20,
+                (480, 300),
+                owner_id=2,
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.max_hp = 10000.0
+            enemy.hp = 10000.0
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            units.append(enemy)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, units[1:-1] if with_enemy else units[1:], enemy
+
+    # 普攻目标：最低血量比例且未满血的友方（含自身）
+    state0, caster0, allies0, enemy0 = party(
+        134001,
+        caster_hp=300.0,
+        ally_hps=[(100.0, 1000.0), (500.0, 1000.0), (1000.0, 1000.0)],
+    )
+    assert caster0.get_target(state0) is allies0[0], \
+        "普攻目标应优先最低血量比例的未满血友方"
+    for ally in allies0:
+        ally.hp = ally.max_hp
+    assert caster0.get_target(state0) is caster0, \
+        "含自身时，自身为唯一未满血友方应被选中"
+    caster0.hp = caster0.max_hp
+    assert caster0.get_target(state0) is enemy0, \
+        "没有可治疗友方时应改为攻击敌人"
+
+    # 仁心普照：治疗200%攻击力（20×2=40）、充能与余晖排期
+    state1, caster1, allies1, enemy1 = party(
+        134011,
+        caster_hp=750.0,
+        ally_hps=[(100.0, 1000.0), (1000.0, 1000.0)],
+    )
+    target1 = allies1[0]
+    assert caster1.get_target(state1) is target1
+    caster1.fire_basic_attack(target1, state1)
+    assert abs(target1.hp - 140.0) < 1e-6, "普攻治疗应为40"
+    assert abs(enemy1.hp - 10000.0) < 1e-6, "治疗普攻不应伤害敌人"
+    expected_mp = 40.0 * float(caster1.config.get("mp_rate", 0.0))
+    assert abs(caster1.mp - expected_mp) < 1e-4, \
+        "治疗应按名义治疗量40充能"
+    assert len(caster1.design_rainmender_pending) == 1
+    pending_target, pending_amount, pending_timer = caster1.design_rainmender_pending[0]
+    assert pending_target is target1
+    assert abs(pending_amount - 32.0) < 1e-6, "余晖应排期80%"
+    assert abs(pending_timer - 3.0) < 1e-6
+    # 3秒前不触发，3秒后对该友方追加80%治疗；追疗不再排新追疗
+    caster1.update_rainmender(2.9, state1)
+    assert abs(target1.hp - 140.0) < 1e-6
+    assert abs(caster1.design_rainmender_pending[0][2] - 0.1) < 1e-6
+    mp_before_echo = caster1.mp
+    caster1.update_rainmender(0.2, state1)
+    assert abs(target1.hp - 172.0) < 1e-6, "余晖回响应追加32"
+    assert caster1.design_rainmender_pending == []
+    assert caster1.mp > mp_before_echo, "余晖回响实际治疗应计入充能"
+    # process_effects 也可推进余晖回响
+    state1b, caster1b, allies1b, _ = party(
+        134012,
+        caster_hp=750.0,
+        ally_hps=[(100.0, 1000.0)],
+    )
+    caster1b.fire_basic_attack(allies1b[0], state1b)
+    caster1b.process_effects(3.0, state1b)
+    assert abs(allies1b[0].hp - 172.0) < 1e-6
+    assert caster1b.design_rainmender_pending == []
+
+    # 自疗：自身为最低比例且未满血友方
+    state2, caster2, allies2, _ = party(
+        134021,
+        caster_hp=300.0,
+        ally_hps=[(1000.0, 1000.0)],
+    )
+    assert caster2.get_target(state2) is caster2
+    caster2.fire_basic_attack(caster2, state2)
+    assert abs(caster2.hp - 340.0) < 1e-6
+    assert abs(caster2.design_rainmender_pending[0][1] - 32.0) < 1e-6
+
+    # 无可治疗友方：对敌人80%攻击力
+    state3, caster3, allies3, enemy3 = party(
+        134031,
+        caster_hp=750.0,
+        ally_hps=[(1000.0, 1000.0)],
+    )
+    assert caster3.get_target(state3) is enemy3
+    caster3.fire_basic_attack(enemy3, state3)
+    advance(state3, 0.8)
+    assert abs((10000.0 - enemy3.hp) - 16.0) < 1e-6, \
+        "无可治疗友方时应只造成80%攻击力=16"
+    assert caster3.design_rainmender_pending == []
+    assert abs(caster3.mp) < 1e-6
+
+    # 余晖回响按实际治疗量排期；过量治疗不计入追疗量
+    state4, caster4, allies4, _ = party(
+        134041,
+        caster_hp=750.0,
+        ally_hps=[(990.0, 1000.0)],
+    )
+    caster4.fire_basic_attack(allies4[0], state4)
+    assert abs(allies4[0].hp - 1000.0) < 1e-6
+    assert abs(caster4.design_rainmender_pending[0][1] - 8.0) < 1e-6, \
+        "实际治疗10→追疗8"
+    caster4.update_rainmender(3.0, state4)
+    assert caster4.design_rainmender_pending == []
+    # 每笔治疗独立排期、可叠加
+    state5, caster5, allies5, _ = party(
+        134051,
+        caster_hp=750.0,
+        ally_hps=[(500.0, 1000.0)],
+    )
+    caster5.rainmender_apply_heal(allies5[0], 30.0, state5, nominal=30.0)
+    caster5.rainmender_apply_heal(allies5[0], 30.0, state5, nominal=30.0)
+    assert len(caster5.design_rainmender_pending) == 2
+    assert all(abs(item[1] - 24.0) < 1e-6 for item in caster5.design_rainmender_pending)
+    caster5.update_rainmender(3.0, state5)
+    assert abs(allies5[0].hp - 548.0) < 1e-6, "两笔余晖应各24并叠加"
+    assert caster5.design_rainmender_pending == []
+
+    # 主动：80MP；治疗最低百分比3名（含自身）；50+8%自身最大生命
+    state6, caster6, allies6, enemy6 = party(
+        134061,
+        mp=80.0,
+        caster_hp=300.0,
+        ally_hps=[
+            (100.0, 1000.0),
+            (200.0, 1000.0),
+            (500.0, 1000.0),
+            (1000.0, 1000.0),
+        ],
+    )
+    ally6a, ally6b, ally6c, ally6d = allies6
+    caster6.cast_skill(state6)
+    assert abs(caster6.mp) < 1e-6, "消耗80MP后应清空（起始80）"
+    assert abs(caster6.hp - 410.0) < 1e-6, "自身为第3低应被治疗110"
+    assert abs(ally6a.hp - 210.0) < 1e-6
+    assert abs(ally6b.hp - 310.0) < 1e-6
+    assert abs(ally6c.hp - 500.0) < 1e-6, "第4低不应被主动治疗"
+    assert abs(ally6d.hp - 1000.0) < 1e-6
+    for unit in (caster6, ally6a, ally6b):
+        assert abs(unit.design_dawn_shelter_timer - 3.0) < 1e-6
+    for unit in (ally6c, ally6d):
+        assert abs(unit.design_dawn_shelter_timer) < 1e-6
+    assert len(caster6.design_rainmender_pending) == 3
+    assert all(abs(item[1] - 88.0) < 1e-6 for item in caster6.design_rainmender_pending)
+    # 祝祷治疗也会排余晖，3秒后回响并充能；回响不再排新回响
+    caster6.update_rainmender(3.0, state6)
+    assert abs(caster6.hp - 498.0) < 1e-6
+    assert abs(ally6a.hp - 298.0) < 1e-6
+    assert abs(ally6b.hp - 398.0) < 1e-6
+    assert caster6.design_rainmender_pending == []
+    expected_echo_mp = 3 * 88.0 * float(caster6.config.get("mp_rate", 0.0))
+    assert abs(caster6.mp - expected_echo_mp) < 1e-3
+    # 起始100MP时固定消耗80，剩余20
+    state7, caster7, allies7, _ = party(
+        134071,
+        mp=100.0,
+        caster_hp=300.0,
+        ally_hps=[(100.0, 1000.0), (200.0, 1000.0)],
+    )
+    caster7.cast_skill(state7)
+    assert abs(caster7.mp - 20.0) < 1e-6, "80MP技能从100MP应剩20"
+    # 79MP不能释放
+    state8, caster8, allies8, _ = party(
+        134081,
+        mp=79.0,
+        caster_hp=300.0,
+        ally_hps=[(100.0, 1000.0), (200.0, 1000.0)],
+    )
+    caster8.cast_skill(state8)
+    assert abs(caster8.mp - 79.0) < 1e-6
+    assert abs(caster8.hp - 300.0) < 1e-6
+    assert abs(allies8[0].hp - 100.0) < 1e-6
+    assert abs(caster8.design_dawn_shelter_timer) < 1e-6
+    assert caster8.design_rainmender_pending == []
+    assert caster8.design_cast_retry_cooldown > 0.0
+    # 自动施放门槛降为80MP
+    state9, caster9, allies9, _ = party(
+        134091,
+        mp=80.0,
+        caster_hp=300.0,
+        ally_hps=[(100.0, 1000.0)],
+    )
+    caster9.process_effects(0.1, state9)
+    assert abs(caster9.mp) < 1e-6
+    assert abs(caster9.hp - 410.0) < 1e-6
+    assert caster9.design_dawn_shelter_timer > 0.0
+
+    # 祝祷庇护：非真实伤害-10%；3秒后失效
+    state10, caster10, allies10, enemy10 = party(
+        134101,
+        mp=80.0,
+        caster_hp=750.0,
+        ally_hps=[
+            (100.0, 1000.0),
+            (200.0, 1000.0),
+            (500.0, 1000.0),
+            (1000.0, 1000.0),
+        ],
+    )
+    caster10.cast_skill(state10)
+    shielded = allies10[0]
+    assert abs(shielded.design_dawn_shelter_timer - 3.0) < 1e-6
+    hp_before = shielded.hp
+    shielded.take_damage(
+        100.0, source=enemy10,
+        damage_type="design_physical_probe",
+        game_state=state10,
+    )
+    assert abs((hp_before - shielded.hp) - 90.0) < 1e-6, \
+        "祝祷庇护应使伤害-10%"
+    shielded.process_effects(3.1, state10)
+    assert abs(shielded.design_dawn_shelter_timer) < 1e-6
+    hp_before = shielded.hp
+    shielded.take_damage(
+        100.0, source=enemy10,
+        damage_type="design_physical_probe",
+        game_state=state10,
+    )
+    assert abs((hp_before - shielded.hp) - 100.0) < 1e-6, \
+        "3秒后庇护应失效"
+
+    print("[rainmender] 曦光祭司重做 OK（200%自疗 / 80%余晖 / 80MP三目标祝祷 / 3秒-10%）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -14182,5 +14501,6 @@ if __name__ == "__main__":
     check_bastion_rework()
     check_bloodartist_rework()
     check_crimson_blade_rework()
+    check_rainmender_rework()
     check_boss_portraits()
     print("ALL PASS")

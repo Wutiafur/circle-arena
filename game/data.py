@@ -4548,6 +4548,12 @@ TOKEN_DAMAGE_ROWS = {
         ("充能规则", "每次普攻命中敌方+6MP；MP上限100，满充能释放并消耗全部MP"),
         ("狂血二连", "进入狂血{CRIMSON_FRENZY_DURATION:g}秒：普攻二连击（两段独立物理伤害，均享受普攻加成）；攻击力+{CRIMSON_FRENZY_ATTACK_BONUS:.0%}；{CRIMSON_FRENZY_DODGE_CHANCE:.0%}物理闪避（仅物理，法术/真伤正常）；期间无法获得主动充能；不可叠加，重复释放只刷新时长"),
     ],
+    "dawn_blessing": [
+        ("仁心普照", "普攻优先治疗血量百分比最低且未满血的友方（含自身），治疗量=200%攻击力；若没有可治疗友方，则改为对敌人造成80%攻击力"),
+        ("余晖回响", "每次实际治疗友方后3秒对该友方追加该次实际治疗量80%的治疗；每笔治疗独立排期、可叠加；追疗本身不再触发新追疗"),
+        ("充能规则", "每治疗60点生命回复10MP（按名义治疗量，过量治疗与抵消部分同样计入）；MP上限100"),
+        ("曦光祝祷", "消耗80MP；为血量百分比最低的3名友方（含自身）各治疗一次，治疗量=50+自身最大生命的8%，并使其3秒内受到的伤害-10%"),
+    ],
     # ---- 第三批 ----
     "dragon_sweep": [
         ("雷木双形", "默认雷形态，仅由龙腾四海切换；雷形态物理近战、攻速+30%、受伤-20%、每3秒电击最近敌人造成4×攻击力真实伤害；木形态法术中远程、射程+50%、每4秒回复2%最大生命；两形态均有标识"),
@@ -6598,6 +6604,7 @@ RAINMENDER_DELAY_RATIO = 0.80
 RAINMENDER_SKILL_TARGETS = 3
 RAINMENDER_SKILL_BASE = 50.0
 RAINMENDER_SKILL_HP_RATIO = 0.08
+RAINMENDER_SKILL_MP_COST = 80.0
 RAINMENDER_SHELTER_RATIO = 0.10
 RAINMENDER_SHELTER_DURATION = 3.0
 RAINMENDER_COLOR = (238, 212, 108)

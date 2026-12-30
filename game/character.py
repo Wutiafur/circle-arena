@@ -8213,7 +8213,7 @@ class Character:
         return total_healed
 
     def rainmender_apply_heal(self, target, healed, game_state=None, nominal=None):
-        """134 曦光祭司：一次治疗结算后 → 累计充能 + 排期 3 秒后追加该次 50%。
+        """134 曦光祭司：一次治疗结算后 → 累计充能 + 排期 3 秒后追加该次 80%。
         - 充能按「名义治疗量」计（nominal）：被玄血抵消、过量治疗的部分同样计入；
         - 追疗按「实际治疗量」计（healed），玄血吃光时不产生空追疗；
         - 每笔治疗独立排期（可叠加），追疗本身不再触发新排期。"""
@@ -8228,7 +8228,7 @@ class Character:
             self.design_rainmender_pending.append([target, healed * RAINMENDER_DELAY_RATIO, RAINMENDER_DELAY])
 
     def update_rainmender(self, dt, game_state):
-        """134 曦光祭司【余晖回响】：3 秒到点对同一友方追加治疗（该次治疗量的 50%）。"""
+        """134 曦光祭司【余晖回响】：3 秒到点对同一友方追加治疗（该次治疗量的 80%）。"""
         if self.job_name != RAINMENDER_JOB_NAME:
             return
         if not self.design_rainmender_pending:
@@ -11959,8 +11959,22 @@ class Character:
                 return
             if self.stun_timer > 0 and self.design_meta.get("skill_token") not in {"phase_shift", "sunfire_kagura"}:
                 return
+            rainmender_mp_before = None
+            if self.job_name == RAINMENDER_JOB_NAME:
+                rainmender_mp_before = max(0.0, float(self.mp))
             if cast_design_skill(self, game_state):
-                if self.job_name == CHARGE_MASTER_JOB_NAME:
+                if self.job_name == RAINMENDER_JOB_NAME:
+                    # 曦光祝祷固定消耗80MP，不按“清空全部MP”处理
+                    spent_mp = min(
+                        RAINMENDER_SKILL_MP_COST,
+                        rainmender_mp_before or 0.0,
+                    )
+                    self.mp = max(
+                        0.0,
+                        (rainmender_mp_before or 0.0)
+                        - RAINMENDER_SKILL_MP_COST,
+                    )
+                elif self.job_name == CHARGE_MASTER_JOB_NAME:
                     # 能量强夺以【能量充能】为专属资源，不消耗MP
                     spent_mp = 0.0
                 else:
@@ -12640,6 +12654,16 @@ class Character:
             if not getattr(self, "_crimson_update_ran", False):
                 self.update_crimson_frenzy(dt, game_state)
             self._crimson_update_ran = False
+        # 134 曦光祭司：支持通过 process_effects 单独推进余晖回响与祝祷庇护
+        if self.job_name == RAINMENDER_JOB_NAME:
+            if not getattr(self, "_rainmender_update_ran", False):
+                self.update_rainmender(dt, game_state)
+            self._rainmender_update_ran = False
+        # 134 曦光祝祷庇护：所有角色统一在状态更新中递减
+        if self.design_dawn_shelter_timer > 0:
+            self.design_dawn_shelter_timer = max(
+                0.0, self.design_dawn_shelter_timer - dt
+            )
         # 88 火药桶：死亡倒计时期间保持可移动，仅推进自爆计时
         if self.job_name == POWDER_KEG_JOB_NAME and getattr(self, "design_powder_dying", False):
             self.hp = 0.0
@@ -13781,6 +13805,10 @@ class Character:
         )
         if self.job_name == CHARGE_MASTER_JOB_NAME:
             auto_cast_ready = charge_energy_ready
+        elif self.job_name == RAINMENDER_JOB_NAME:
+            auto_cast_ready = (
+                self.mp + 1e-6 >= RAINMENDER_SKILL_MP_COST
+            )
         else:
             auto_cast_ready = self.mp >= self.max_mp
         if (
@@ -13829,6 +13857,8 @@ class Character:
         if self.job_name == CRIMSON_JOB_NAME:
             self._crimson_update_ran = True
         self.update_crimson_frenzy(dt, game_state)
+        if self.job_name == RAINMENDER_JOB_NAME:
+            self._rainmender_update_ran = True
         self.update_rainmender(dt, game_state)
         self.update_colossus(dt, game_state)
         self.update_ironvow(dt, game_state)
@@ -13905,8 +13935,6 @@ class Character:
         self.update_triad(dt)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
-        if self.design_dawn_shelter_timer > 0:
-            self.design_dawn_shelter_timer = max(0.0, self.design_dawn_shelter_timer - dt)
         if self.design_ripple_guard_timer > 0:
             self.design_ripple_guard_timer = max(0.0, self.design_ripple_guard_timer - dt)
         self.update_soul_blade(dt, game_state)

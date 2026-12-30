@@ -6661,6 +6661,8 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, RIPPLE_COLOR, radius=26, thickness=3, burst_count=16)
     elif token == "dawn_blessing":
         # 134 曦光祭司【曦光祝祷】：治疗血量百分比最低的 3 名友方（含自身），并给 3 秒 -10% 受伤
+        if caster.mp + 1e-6 < RAINMENDER_SKILL_MP_COST:
+            return False
         allies = [unit for unit in game_state.get("characters", []) if unit.alive and unit.owner_id == caster.owner_id]
         allies.sort(key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - caster.pos).length_squared()))
         dawn_amount = RAINMENDER_SKILL_BASE + RAINMENDER_SKILL_HP_RATIO * caster.max_hp
