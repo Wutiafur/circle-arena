@@ -296,7 +296,7 @@ ROLE_CONFIG_OVERRIDES = {
    135: {"skill_token": "ripple_blessing", "basic_damage_kind": "spell", "attack_range": 300.0, "mp_mode": "attack_count", "mp_rate": 10.0},
    136: {"skill_token": "colossus_slam", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 10.0},
     137: {"skill_token": "ironvow_taunt", "basic_damage_kind": "physical"},
-    138: {"skill_token": "volley_barrage", "basic_damage_kind": "physical"},
+   138: {"skill_token": "volley_barrage", "basic_damage_kind": "physical", "attack_interval": 0.75, "move_speed": 110.0},
     139: {"skill_token": "aether_drain", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 8.0},
     140: {"skill_token": "conduit_infuse", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 14.0},
     141: {"skill_token": "jurist_ban", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 8.0},

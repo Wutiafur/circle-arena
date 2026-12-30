@@ -836,7 +836,7 @@ class Character:
         # 【结冰】：移速与攻速降低，对 BOSS 效果减半
         self.design_freeze_debuff_timer = 0.0
         self.design_freeze_debuff_slow = 0.0
-        # 138 千刃游侠：5 击累计追加弹丸层数（无上限）+ 连射压制
+    # 138 千刃游侠：每2次普攻累计追加弹丸层数（无上限）+ 连射压制
         self.design_volley_attacks = 0
         self.design_volley_stacks = 0
         self.design_volley_idle = 0.0
@@ -7984,12 +7984,12 @@ class Character:
                 spawn_attack_impact(game_state, self.pos, RONIN_MIND_EYE_COLOR, radius=20, thickness=3, burst_count=12)
 
     def update_volley(self, dt, game_state):
-        """138 千刃游侠：连射压制计时（2 秒 8 发，散布 ±6°，连射期间保留被动追加弹）+ 5 击闪光。"""
+        """138 千刃游侠：连射压制计时（2 秒 8 发，散布 ±6°，连射期间保留被动追加弹）+ 2击闪光。"""
         if self.job_name != VOLLEY_JOB_NAME:
             return
         if self.design_volley_flash > 0:
             self.design_volley_flash = max(0.0, self.design_volley_flash - dt)
-        # 8 秒未普攻：掉 1 层（等价于已完成普攻数 -3，进度余数保持不变）
+        # 8 秒未普攻：掉 1 层（等价于已完成普攻数 -2，进度余数保持不变）
         if self.design_volley_attacks > 0:
             self.design_volley_idle += dt
             while self.design_volley_idle >= VOLLEY_DECAY_IDLE and self.design_volley_attacks >= VOLLEY_EXTRA_EVERY:
@@ -12708,6 +12708,11 @@ class Character:
             if not getattr(self, "_ironvow_update_ran", False):
                 self.update_ironvow(dt, game_state)
             self._ironvow_update_ran = False
+        # 138 千刃游侠：支持通过 process_effects 单独推进连射计时与离战衰减
+        if self.job_name == VOLLEY_JOB_NAME:
+            if not getattr(self, "_volley_update_ran", False):
+                self.update_volley(dt, game_state)
+            self._volley_update_ran = False
         # 134 曦光祝祷庇护：所有角色统一在状态更新中递减
         if self.design_dawn_shelter_timer > 0:
             self.design_dawn_shelter_timer = max(
@@ -13922,6 +13927,8 @@ class Character:
         if self.job_name == IRONVOW_JOB_NAME:
             self._ironvow_update_ran = True
         self.update_ironvow(dt, game_state)
+        if self.job_name == VOLLEY_JOB_NAME:
+            self._volley_update_ran = True
         self.update_volley(dt, game_state)
         self.update_aether(dt, game_state)
         self.update_conduit(dt, game_state)
@@ -14968,7 +14975,7 @@ class Character:
             pygame.draw.circle(surface, AETHER_HILITE_COLOR, center, round(self.radius + 13), 1)
         if self.design_aether_shred_timer > 0:
             pygame.draw.circle(surface, (110, 60, 160), center, round(self.radius + 10), 1)
-        # 138 千刃游侠：头顶 5 格进度点（第 N%5 格亮）+ 追加弹丸层数刻条（无上限，最多画 10 格）
+    # 138 千刃游侠：头顶 2 格进度点（第 N%2 格亮）+ 追加弹丸层数刻条（无上限，最多画 10 格）
         if self.job_name == VOLLEY_JOB_NAME:
             dot_y = center[1] - self.radius - 13
             progress = self.design_volley_attacks % VOLLEY_EXTRA_EVERY

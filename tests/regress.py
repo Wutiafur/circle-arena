@@ -15326,6 +15326,200 @@ def check_ironvow_rework():
     print("[ironvow] 铁律守望重做 OK（1秒3击窗口 / 80%格挡 / 满80MP嘲讽 / 140%反击）")
 
 
+def check_volley_rework():
+    """千刃游侠：2次普攻叠层、层数追加弹、离战衰减与8发连射。"""
+    import math
+
+    from game.character import Character
+
+    job = "DesignRole138_volley_ranger"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "千刃游侠"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远物"
+    assert abs(data["max_hp"] - 1150.0) < 1e-6
+    assert abs(data["attack_damage"] - 18.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.75) < 1e-6
+    assert abs(data["move_speed"] - 110.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 90.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 9.0) < 1e-6
+    assert config.get("skill_token") == "volley_barrage"
+    assert game.VOLLEY_EXTRA_EVERY == 2
+    assert abs(game.VOLLEY_EXTRA_RATIO - 0.28) < 1e-6
+    assert abs(game.VOLLEY_DECAY_IDLE - 8.0) < 1e-6
+    assert game.VOLLEY_BARRAGE_SHOTS == 8
+    assert abs(game.VOLLEY_BARRAGE_RATIO - 0.75) < 1e-6
+    assert abs(game.VOLLEY_BARRAGE_DURATION - 2.0) < 1e-6
+    assert abs(game.VOLLEY_BARRAGE_SPREAD - 6.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "每完成 2 次普攻",
+        "永久获得 +1 发追加弹丸",
+        "额外射出当前追加弹丸层数",
+        "已完成普攻次数 ÷ 2",
+        "每发伤害为当前普攻伤害的 28%",
+        "同方向、不触发命中特效",
+        "8 秒内未进行普攻",
+        "每 8 秒失去 1 层",
+        "头顶 2 格进度点",
+        "层数刻条显示当前追加弹丸数",
+        "锁定最近的敌人",
+        "2 秒内连续射出 8 发弹丸",
+        "75% 普攻的物理伤害",
+        "散布 ±6°",
+        "不再进行普通攻击",
+        "保留【千刃回响】的追加弹丸",
+        "每次连射同时射出当前层数的追加弹",
+    ):
+        assert phrase in description, "千刃游侠技能描述缺少: %s" % phrase
+    assert "已完成普攻次数 ÷ 3" not in description
+
+    def build(id_base, mp=0.0):
+        state = game.create_game_state(3, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1150.0
+        caster.hp = 1150.0
+        caster.max_mp = 90.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        target = Character(
+            "DesignRole79_outlaw",
+            id_base + 10,
+            (500.0, 300.0),
+            owner_id=2,
+        )
+        target.spawn_fx_timer = 0.0
+        target.max_hp = 10000.0
+        target.hp = 10000.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = 1.0
+        state["characters"] = [caster, target]
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, target
+
+    state0, caster0, target0 = build(138001)
+    expected_counts = [1, 1, 2, 2, 3, 3, 4, 4]
+    expected_stacks = [0, 1, 1, 2, 2, 3, 3, 4]
+    for attack_index in range(1, 9):
+        state0["projectiles"].clear()
+        caster0.fire_basic_attack(target0, state0)
+        projectiles = list(state0["projectiles"])
+        assert len(projectiles) == expected_counts[attack_index - 1], \
+            "第%d次普攻应生成%d发，实际%d" % (
+                attack_index,
+                expected_counts[attack_index - 1],
+                len(projectiles),
+            )
+        assert caster0.design_volley_attacks == attack_index
+        assert caster0.design_volley_stacks == expected_stacks[attack_index - 1]
+        assert abs(caster0.attack_cooldown - 0.75) < 1e-6
+        assert abs(caster0.mp - min(90.0, 9.0 * attack_index)) < 1e-6
+        # 主弹18，追加弹为18×28%=5.04
+        assert abs(projectiles[0].damage - 18.0) < 1e-6
+        for extra in projectiles[1:]:
+            assert abs(extra.damage - 5.04) < 1e-6
+            assert extra.color == game.VOLLEY_HILITE_COLOR
+        if len(projectiles) > 1:
+            main_dir = projectiles[0].vel.normalize()
+            for extra in projectiles[1:]:
+                assert (extra.vel.normalize() - main_dir).length() < 1e-6, \
+                    "追加弹应与主弹同方向"
+            assert projectiles[0].color == game.VOLLEY_COLOR
+
+    # 攻击力增益：追加弹按当前普攻伤害的28%
+    state1, caster1, target1 = build(138011)
+    caster1.damage_multiplier = 2.0
+    for _ in range(3):
+        state1["projectiles"].clear()
+        caster1.fire_basic_attack(target1, state1)
+    projectiles1 = list(state1["projectiles"])
+    assert len(projectiles1) == 2
+    assert abs(projectiles1[0].damage - 36.0) < 1e-6
+    assert abs(projectiles1[1].damage - 10.08) < 1e-6
+
+    # 8秒未普攻：每8秒掉1层；进度余数保留
+    state2, caster2, target2 = build(138021)
+    for _ in range(7):
+        state2["projectiles"].clear()
+        caster2.fire_basic_attack(target2, state2)
+    assert caster2.design_volley_attacks == 7
+    assert caster2.design_volley_stacks == 3
+    caster2.update_volley(8.0, state2)
+    assert caster2.design_volley_attacks == 5
+    assert caster2.design_volley_stacks == 2
+    assert caster2.design_volley_idle == 0.0
+    caster2.update_volley(8.0, state2)
+    assert caster2.design_volley_attacks == 3
+    assert caster2.design_volley_stacks == 1
+    caster2.update_volley(8.0, state2)
+    assert caster2.design_volley_attacks == 1
+    assert caster2.design_volley_stacks == 0
+    caster2.update_volley(8.0, state2)
+    assert caster2.design_volley_attacks == 1, "不足2次普攻时不再掉层"
+    assert caster2.design_volley_stacks == 0
+    # 重新普攻会重置离战计时
+    state3, caster3, target3 = build(138031)
+    for _ in range(3):
+        state3["projectiles"].clear()
+        caster3.fire_basic_attack(target3, state3)
+    caster3.update_volley(4.0, state3)
+    assert abs(caster3.design_volley_idle - 4.0) < 1e-6
+    assert caster3.design_volley_stacks == 1
+    state3["projectiles"].clear()
+    caster3.fire_basic_attack(target3, state3)
+    assert caster3.design_volley_idle == 0.0
+    assert caster3.design_volley_attacks == 4
+    assert caster3.design_volley_stacks == 2
+    assert len(state3["projectiles"]) == 2
+
+    # 主动：2秒8发；每发75%主弹+当前2层追加弹；连射期间禁止普通攻击
+    state4, caster4, target4 = build(138041, mp=90.0)
+    for _ in range(4):
+        state4["projectiles"].clear()
+        caster4.fire_basic_attack(target4, state4)
+    assert caster4.design_volley_stacks == 2
+    caster4.mp = 90.0
+    state4["projectiles"].clear()
+    caster4.cast_skill(state4)
+    assert abs(caster4.mp) < 1e-6
+    assert abs(caster4.design_volley_barrage_timer - 2.0) < 1e-6
+    assert caster4.design_volley_barrage_shots == 8
+    # 连射期间普攻被取代
+    caster4.fire_basic_attack(target4, state4)
+    assert len(state4["projectiles"]) == 0
+    assert caster4.design_volley_attacks == 4
+    state4["projectiles"].clear()
+    for _ in range(260):
+        caster4.update_volley(0.01, state4)
+        if caster4.design_volley_barrage_timer <= 0:
+            break
+    projectiles4 = list(state4["projectiles"])
+    assert caster4.design_volley_barrage_timer <= 0.0
+    assert caster4.design_volley_barrage_shots == 0
+    assert caster4.design_volley_attacks == 4, "连射不推进普攻次数"
+    assert caster4.design_volley_stacks == 2
+    assert len(projectiles4) == 24, "8发×(1主弹+2追加弹)"
+    main_shots = [p for p in projectiles4 if abs(p.damage - 13.5) < 1e-6]
+    extra_shots = [p for p in projectiles4 if abs(p.damage - 5.04) < 1e-6]
+    assert len(main_shots) == 8
+    assert len(extra_shots) == 16
+    for projectile in main_shots:
+        angle = abs(math.atan2(projectile.vel.y, projectile.vel.x))
+        assert angle <= math.radians(6.0) + 1e-6, "主弹散布应在±6°内"
+    for projectile in extra_shots:
+        angle = math.atan2(projectile.vel.y, projectile.vel.x)
+        assert abs(angle) < 1e-6, "追加弹应与锁定方向一致"
+
+    print("[volley] 千刃游侠重做 OK（每2次+1层 / 28%追加弹 / 8秒掉层 / 8发75%连射）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -15458,5 +15652,6 @@ if __name__ == "__main__":
     check_ripple_miko_rework()
     check_colossus_rework()
     check_ironvow_rework()
+    check_volley_rework()
     check_boss_portraits()
     print("ALL PASS")

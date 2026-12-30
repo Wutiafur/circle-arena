@@ -6394,7 +6394,7 @@ def fire_design_basic_attack(attacker, target, game_state):
                 )
         attacker.design_sentinel_lock = False
     if role_num == 138:
-        # 138 千刃游侠【千刃回响】：每完成 5 次普攻，永久 +1 发追加弹丸（无上限叠加）
+        # 138 千刃游侠【千刃回响】：每完成 2 次普攻，永久 +1 发追加弹丸（无上限叠加）
         completed = attacker.design_volley_attacks
         attacker.design_volley_attacks = completed + 1
         attacker.design_volley_idle = 0.0
@@ -6632,7 +6632,7 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, drain_target.pos, AETHER_HILITE_COLOR, radius=22, thickness=3, burst_count=16)
         spawn_attack_impact(game_state, caster.pos, AETHER_COLOR, radius=16, thickness=2, burst_count=10)
     elif token == "volley_barrage":
-        # 138 千刃游侠【连射压制】：锁定最近敌人，2 秒内连射 6 发（每发 60% 普攻，散布 ±6°）
+        # 138 千刃游侠【连射压制】：锁定最近敌人，2 秒内连射 8 发（每发 75% 普攻，散布 ±6°）
         caster.design_volley_barrage_timer = VOLLEY_BARRAGE_DURATION
         caster.design_volley_barrage_shots = VOLLEY_BARRAGE_SHOTS
         caster.design_volley_barrage_cooldown = 0.0
