@@ -1602,6 +1602,7 @@ def _run_campaign_battle(screen, clock, title_font, subtitle_font, body_font, bu
                 sim_dt = dt * speed_mult / steps
                 for _ in range(steps):
                     gs["elapsed_time"] += sim_dt
+                    gs["frame_count"] = gs.get("frame_count", 0) + 1
                     for character in gs["characters"]:
                         character.update(sim_dt, gs)
                     for index, character in enumerate(gs["characters"]):
@@ -1817,6 +1818,7 @@ def _run_duel(screen, clock, title_font, subtitle_font, body_font, button_font, 
                 sim_dt = dt * duel_speed / steps
                 for _ in range(steps):
                     gs["elapsed_time"] += sim_dt
+                    gs["frame_count"] = gs.get("frame_count", 0) + 1
                     for character in gs["characters"]:
                         character.update(sim_dt, gs)
                     for index, character in enumerate(gs["characters"]):
@@ -2340,6 +2342,7 @@ def battle_loop(screen, clock, title_font, small_font, button_font, player_count
             sim_dt = dt * speed_multiplier / steps
             for _ in range(steps):
                 game_state["elapsed_time"] += sim_dt
+                game_state["frame_count"] = game_state.get("frame_count", 0) + 1
                 apply_faction_bonuses(game_state)
                 apply_interrupt_ticks(game_state, sim_dt)
                 update_weapon_orbs(game_state, sim_dt)

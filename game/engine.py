@@ -125,6 +125,13 @@ def trigger_interrupt_break(target, game_state=None, ratio=1.0):
     """
     if target is None or not getattr(target, "alive", False) or not hasattr(target, "design_interrupt_bar"):
         return 0.0
+    if game_state is not None and any(
+        c.alive
+        and getattr(c, "job_name", None) == HAMMERMAN_JOB_NAME
+        and c.owner_id != getattr(target, "owner_id", None)
+        for c in game_state.get("characters", [])
+    ):
+        ratio *= 1.0 + SANCTUARY_INTERRUPT_BOOST
     potency = float(getattr(target, "design_interrupt_potency", 0.0))
     target.design_interrupt_bar += potency * ratio
     # 崩塌反震：引爆命中时若同队有存活修筑师 → 真伤
@@ -8923,6 +8930,8 @@ def cast_design_skill(caster, game_state, token=None):
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is None:
             return False
+        if caster.mp + 1e-6 < caster.max_mp:
+            return False
         nail_gain_first = HAMMER_NAIL_GAIN_PER_HIT
         for hit_index in range(HAMMER_SMITE_HITS):
             if target is None or not target.alive:
@@ -8931,21 +8940,57 @@ def cast_design_skill(caster, game_state, token=None):
             strike_damage = HAMMER_SMITE_BASE + HAMMER_SMITE_PER_NAIL * nail_stacks
             dealt = target.take_damage(strike_damage, source=caster, damage_type="design_physical_hammerman_smite", game_state=game_state)
             if hasattr(target, "hammer_nail_stacks"):
-                target.hammer_nail_stacks = min(NAIL_MAX_STACKS, target.hammer_nail_stacks + nail_gain_first)
+                if hasattr(target, "apply_hammer_nail"):
+                    target.apply_hammer_nail(caster, nail_gain_first)
+                else:
+                    target.hammer_nail_stacks = min(
+                        NAIL_MAX_STACKS,
+                        target.hammer_nail_stacks + nail_gain_first,
+                    )
             if hasattr(caster, "gain_save"):
                 caster.gain_save(HAMMER_SAVE_GAIN)
             spawn_attack_impact(game_state, target.pos, HAMMER_COLOR, radius=12, thickness=3, burst_count=8)
             if hit_index == 0:
                 # 首段命中：施加遮断强度/层数并引爆
-                target.gain_interrupt_potency(HAMMER_INTERRUPT_POTENCY, HAMMER_INTERRUPT_COUNT)
+                if hasattr(target, "apply_hammer_interrupt_potency"):
+                    target.apply_hammer_interrupt_potency(
+                        HAMMER_INTERRUPT_POTENCY,
+                        HAMMER_INTERRUPT_COUNT,
+                        HAMMER_INTERRUPT_BONUS_DURATION,
+                    )
+                else:
+                    target.gain_interrupt_potency(HAMMER_INTERRUPT_POTENCY, HAMMER_INTERRUPT_COUNT)
+                after_nail_stacks = int(getattr(target, "hammer_nail_stacks", 0))
                 trigger_interrupt_break(target, game_state)
                 if hasattr(target, "design_interrupt_count"):
                     target.design_interrupt_count = max(0.0, target.design_interrupt_count - 1)
                 # 钉子 ≥3：再次引爆（层数再 -1）
-                if nail_stacks >= HAMMER_SMITE_NAIL_THRESHOLD:
+                if after_nail_stacks >= HAMMER_SMITE_NAIL_THRESHOLD:
                     trigger_interrupt_break(target, game_state)
                     if hasattr(target, "design_interrupt_count"):
                         target.design_interrupt_count = max(0.0, target.design_interrupt_count - 1)
+        # 主目标命中后，对周围小范围其他敌人各施加1层钉子
+        if target is not None:
+            splash_center = pygame.Vector2(target.pos)
+            for other in game_state.get("characters", []):
+                if (
+                    other is target
+                    or not getattr(other, "alive", False)
+                    or other.owner_id == caster.owner_id
+                    or not hasattr(other, "hammer_nail_stacks")
+                ):
+                    continue
+                if (
+                    (other.pos - splash_center).length()
+                    <= NAIL_SPLASH_RADIUS + getattr(other, "radius", 0.0)
+                ):
+                    if hasattr(other, "apply_hammer_nail"):
+                        other.apply_hammer_nail(caster, 1)
+                    else:
+                        other.hammer_nail_stacks = min(
+                            NAIL_MAX_STACKS,
+                            other.hammer_nail_stacks + 1,
+                        )
         return True
     elif token == "builder_construct":
         # 修筑师【坍方顶砸】：消耗10层自身遮断可+50%威力并额外+3层；

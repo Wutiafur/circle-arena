@@ -592,17 +592,28 @@ class Character:
         self.design_interrupt_count = 0.0
         self.design_interrupt_bar = 0.0
         self.design_interrupt_tick = 0.0
+        self.hammer_interrupt_potency_bonus = 0.0
+        self.hammer_interrupt_potency_bonus_timer = 0.0
         self.design_interrupt_break_timer = 0.0
         self.design_interrupt_break_phys_saved = 0.0
         self.design_interrupt_break_spell_saved = 0.0
         # 129 钉锤工：钉子 / 保存 / 漆黑之神的加护 / 保存神域
         self.hammer_nail_stacks = 0
         self.hammer_nail_timer = 0.0
+        self.hammer_nail_out_of_range_timer = 0.0
+        self.hammer_nail_source = None
+        self._hammer_nail_frame = -1
         self.hammer_save = 0.0
-        self.hammer_protection = 0.0
+        self.hammer_protection = (
+            DARK_PROTECTION_INITIAL
+            if self.job_name == HAMMERMAN_JOB_NAME
+            else 0.0
+        )
         self.hammer_protection_timer = 0.0
         self.hammer_save_timer = 0.0
-        self.hammer_sanctuary = False
+        self.hammer_sanctuary = (
+            self.job_name == HAMMERMAN_JOB_NAME
+        )
         self.hammer_sanctuary_ally_shield_timer = 0.0
         # 130 修筑师：自身遮断条衰减计时
         self.builder_bar_decay_timer = 0.0
@@ -1228,8 +1239,89 @@ class Character:
         self.design_interrupt_potency = max(0.0, getattr(self, "design_interrupt_potency", 0.0) + potency)
         self.design_interrupt_count += max(0.0, count)
 
+    def apply_hammer_interrupt_potency(
+        self,
+        potency=HAMMER_INTERRUPT_POTENCY,
+        count=HAMMER_INTERRUPT_COUNT,
+        duration=HAMMER_INTERRUPT_BONUS_DURATION,
+    ):
+        """钉锤工首段：+4遮断强度（6秒、不可叠加）与+3层遮断。"""
+        if not self.alive:
+            return
+        if getattr(self, "hammer_interrupt_potency_bonus_timer", 0.0) <= 0.0:
+            self.hammer_interrupt_potency_bonus = potency
+            self.design_interrupt_active = True
+            self.design_interrupt_potency = max(
+                0.0,
+                getattr(self, "design_interrupt_potency", 0.0),
+            ) + potency
+        self.hammer_interrupt_potency_bonus_timer = duration
+        self.design_interrupt_count += max(0.0, count)
+
+    def apply_hammer_nail(self, source=None, amount=1):
+        """钉锤工【钉子】：最多4层、每层10秒，叠加刷新持续时间。"""
+        if not self.alive or amount <= 0:
+            return
+        if self.hammer_nail_stacks <= 0:
+            self.hammer_nail_out_of_range_timer = 0.0
+        self.hammer_nail_stacks = min(
+            NAIL_MAX_STACKS,
+            self.hammer_nail_stacks + int(amount),
+        )
+        self.hammer_nail_timer = NAIL_DURATION
+        self.hammer_nail_source = source
+
+    def clear_hammer_nails(self):
+        self.hammer_nail_stacks = 0
+        self.hammer_nail_timer = 0.0
+        self.hammer_nail_out_of_range_timer = 0.0
+        self.hammer_nail_source = None
+
+    def update_hammer_nail_debuffs(
+        self,
+        dt,
+        game_state=None,
+        source=None,
+        skip_duration=False,
+    ):
+        if self.hammer_nail_stacks <= 0:
+            return
+        if not getattr(self, "alive", False):
+            self.clear_hammer_nails()
+            return
+        frame = (
+            game_state.get("frame_count")
+            if game_state is not None
+            else None
+        )
+        if frame is not None:
+            if getattr(self, "_hammer_nail_frame", -1) == frame:
+                return
+            self._hammer_nail_frame = frame
+        src = getattr(self, "hammer_nail_source", None)
+        if src is None:
+            src = source
+        if not skip_duration:
+            if src is None and self.hammer_nail_timer <= 0:
+                self.hammer_nail_timer = NAIL_DURATION
+            self.hammer_nail_timer = max(
+                0.0, self.hammer_nail_timer - dt
+            )
+        if src is not None and getattr(src, "alive", False):
+            distance = (self.pos - src.pos).length()
+            if distance <= src.get_current_attack_range():
+                self.hammer_nail_out_of_range_timer = 0.0
+            else:
+                self.hammer_nail_out_of_range_timer += dt
+        if (
+            self.hammer_nail_timer <= 0.0
+            or self.hammer_nail_out_of_range_timer
+            > NAIL_OUT_OF_RANGE_CLEAR
+        ):
+            self.clear_hammer_nails()
+
     def gain_save(self, amount):
-        """钉锤工【保存】：叠加保存层数；超过上限（25）的溢出部分 ×5 转化为【漆黑之神的加护】。"""
+        """钉锤工【保存】：上限20；溢出的每层×5转化为【漆黑之神的加护】。"""
         if not self.alive or amount <= 0:
             return 0.0
         before_cap = min(SAVE_CAP, self.hammer_save)
@@ -1634,7 +1726,7 @@ class Character:
         if self.killstreak_buff_level > 0:
             damage *= 1.0 + KILLSTREAK_GAIN_DAMAGE.get(self.killstreak_buff_level, 0.0)
         if getattr(self, "hammer_faction_damage_bonus", 0.0) > 0:
-            damage += self.hammer_faction_damage_bonus
+            damage *= 1.0 + self.hammer_faction_damage_bonus
         if self.design_sparrow_fury_timer > 0:
             damage *= 1.0 + SPARROW_FURY_DAMAGE_BONUS
         damage *= 1.0 + self.faction_bonus.get("damage", 0.0)
@@ -3504,39 +3596,66 @@ class Character:
             return
         if game_state is None:
             return
-        # 登场：首次激活保存神域 + 初始漆黑加护（25 层 → 立即结算 5% 护盾）
+        # 登场：首次激活保存神域 + 初始漆黑加护（首次护盾结算在10秒后）
         if not self.hammer_sanctuary:
             self.hammer_sanctuary = True
             self.hammer_protection = min(DARK_PROTECTION_CAP, self.hammer_protection + DARK_PROTECTION_INITIAL)
-            if self.hammer_protection > 0:
-                shield_ratio = self.hammer_protection * DARK_PROTECTION_SHIELD_RATIO
-                gained = shield_ratio * self.max_hp
-                self.add_true_shield(max(1.0, gained))
-                self.hammer_protection = 0.0
-                self.hammer_protection_timer = 0.0
-        # 每 5 秒给最近敌人 1 层钉子（最多 4 层）
+        # 每 5 秒给最近敌人 1 层钉子（最多 4 层、持续 10 秒）
         self.hammer_nail_timer += dt
-        if self.hammer_nail_timer >= NAIL_APPLY_INTERVAL:
+        nails_applied_this_tick = set()
+        while self.hammer_nail_timer >= NAIL_APPLY_INTERVAL:
             self.hammer_nail_timer -= NAIL_APPLY_INTERVAL
             target = select_nearest_enemy(self, game_state["characters"])
             if target is not None and target.alive and hasattr(target, "hammer_nail_stacks"):
-                if target.hammer_nail_stacks < NAIL_MAX_STACKS:
-                    target.hammer_nail_stacks += 1
+                if hasattr(target, "apply_hammer_nail"):
+                    target.apply_hammer_nail(self, 1)
+                    nails_applied_this_tick.add(id(target))
+                else:
+                    target.hammer_nail_stacks = min(
+                        NAIL_MAX_STACKS,
+                        target.hammer_nail_stacks + 1,
+                    )
+        # 钉子持续时间与脱离攻击范围超过8秒的清零
+        for enemy in game_state.get("characters", []):
+            if (
+                enemy.owner_id == self.owner_id
+                or getattr(enemy, "hammer_nail_stacks", 0) <= 0
+            ):
+                continue
+            source = getattr(enemy, "hammer_nail_source", None)
+            if source is not None and source is not self:
+                continue
+            if hasattr(enemy, "update_hammer_nail_debuffs"):
+                enemy.update_hammer_nail_debuffs(
+                    dt,
+                    game_state,
+                    source=self,
+                    skip_duration=id(enemy)
+                    in nails_applied_this_tick,
+                )
+            else:
+                enemy.hammer_nail_timer = max(
+                    0.0, enemy.hammer_nail_timer - dt
+                )
+                if enemy.hammer_nail_timer <= 0:
+                    enemy.hammer_nail_stacks = 0
         # 每 10 秒：消耗全部漆黑加护 → 护盾（每层 = max_hp × 1/5%）
         self.hammer_protection_timer += dt
-        if self.hammer_protection_timer >= DARK_PROTECTION_CONSUME_INTERVAL and self.hammer_protection > 0:
-            self.hammer_protection_timer = 0.0
-            consumed = self.hammer_protection
-            self.hammer_protection = 0.0
-            shield_ratio = consumed * DARK_PROTECTION_SHIELD_RATIO
-            self.add_true_shield(max(1.0, shield_ratio * self.max_hp))
+        while self.hammer_protection_timer >= DARK_PROTECTION_CONSUME_INTERVAL:
+            self.hammer_protection_timer -= DARK_PROTECTION_CONSUME_INTERVAL
+            if self.hammer_protection > 0:
+                consumed = self.hammer_protection
+                self.hammer_protection = 0.0
+                shield_ratio = consumed * DARK_PROTECTION_SHIELD_RATIO
+                self.add_true_shield(max(1.0, shield_ratio * self.max_hp))
         # 每 20 秒：消耗全部保存 → 加护 ×3
         self.hammer_save_timer += dt
-        if self.hammer_save_timer >= SAVE_TO_PROTECTION_INTERVAL and self.hammer_save > 0:
-            self.hammer_save_timer = 0.0
-            saved = self.hammer_save
-            self.hammer_save = 0.0
-            self.hammer_protection = min(DARK_PROTECTION_CAP, self.hammer_protection + saved * SAVE_TO_PROTECTION_MULT)
+        while self.hammer_save_timer >= SAVE_TO_PROTECTION_INTERVAL:
+            self.hammer_save_timer -= SAVE_TO_PROTECTION_INTERVAL
+            if self.hammer_save > 0:
+                saved = self.hammer_save
+                self.hammer_save = 0.0
+                self.hammer_protection = min(DARK_PROTECTION_CAP, self.hammer_protection + saved * SAVE_TO_PROTECTION_MULT)
 
     def update_builder(self, dt, game_state):
         """修筑师被动2【震荡自身】：每 5 秒减少自身 50% 遮断条。"""
@@ -8046,20 +8165,26 @@ class Character:
 
     def apply_sanctuary_ally_shield(self, game_state):
         """保存神域·友方施法庇护：同队钉锤工在场且保存>0 时，本次使用技能获得
-        max_hp ×（钉锤工保存×2）% 护盾（每 10 秒最多 1 次、上限 10% 最大生命）。"""
+        max_hp ×（钉锤工保存×1）% 护盾；全体友方共享10秒冷却，上限15%最大生命。"""
         if game_state is None or self.clone_mode is not None:
             return
         hammer = None
         for ally in game_state.get("characters", []):
-            if ally.alive and ally.owner_id == self.owner_id and getattr(ally, "hammer_sanctuary", False):
+            if (
+                ally.alive
+                and ally.owner_id == self.owner_id
+                and getattr(ally, "job_name", None) == HAMMERMAN_JOB_NAME
+            ):
                 hammer = ally
                 break
         if hammer is None or getattr(hammer, "hammer_save", 0.0) <= 0:
             return
-        if getattr(self, "hammer_sanctuary_ally_shield_timer", 0.0) > 0:
+        if getattr(hammer, "hammer_sanctuary_ally_shield_timer", 0.0) > 0:
             return
         ratio = min(SANCTUARY_ALLY_SHIELD_CAP, hammer.hammer_save * SANCTUARY_ALLY_SHIELD_RATIO)
-        self.hammer_sanctuary_ally_shield_timer = SANCTUARY_ALLY_SHIELD_CD
+        hammer.hammer_sanctuary_ally_shield_timer = SANCTUARY_ALLY_SHIELD_CD
+        if self is not hammer:
+            self.hammer_sanctuary_ally_shield_timer = SANCTUARY_ALLY_SHIELD_CD
         if hasattr(self, "add_true_shield"):
             self.add_true_shield(max(1.0, ratio * self.max_hp))
 
@@ -12272,6 +12397,25 @@ class Character:
                 self.design_ray_resist_total = 0.0
         if self.hammer_sanctuary_ally_shield_timer > 0:
             self.hammer_sanctuary_ally_shield_timer = max(0.0, self.hammer_sanctuary_ally_shield_timer - dt)
+        if self.hammer_interrupt_potency_bonus_timer > 0:
+            self.hammer_interrupt_potency_bonus_timer = max(
+                0.0,
+                self.hammer_interrupt_potency_bonus_timer - dt,
+            )
+            if self.hammer_interrupt_potency_bonus_timer == 0.0:
+                bonus = self.hammer_interrupt_potency_bonus
+                self.hammer_interrupt_potency_bonus = 0.0
+                if bonus > 0:
+                    self.design_interrupt_potency = max(
+                        0.0, self.design_interrupt_potency - bonus
+                    )
+                if (
+                    self.design_interrupt_count <= 0
+                    and self.design_interrupt_potency <= 0
+                ):
+                    self.design_interrupt_active = False
+        if self.hammer_nail_stacks > 0:
+            self.update_hammer_nail_debuffs(dt, game_state)
         if self.is_sea_sage():
             # 先结算已有护盾/减伤，再拾取水灵鱼，避免同一帧的新护盾被大时间步立即耗尽
             if self.sea_tide_shield_timer > 0:

@@ -4570,6 +4570,14 @@ TOKEN_DAMAGE_ROWS = {
         ("激光转向", "自动追踪最近敌人，最大转向速度15°/秒"),
         ("引导状态", "5秒内无法移动、无法普通攻击、无法再次释放主动；MP停止自然回复；不因受到伤害被打断，仅自身阵亡提前终止"),
     ],
+    "hammerman_smite": [
+        ("充能规则", "120MP充满释放并消耗全部MP"),
+        ("裁决钉击", "对最近敌人3次（40+5×当前钉子层数）物理伤害；每次命中+1钉子、自身+8保存"),
+        ("钉钉子", "每5秒自动给最近敌人1层钉子；单目标最多4层、每层10秒、叠加刷新；脱离攻击范围超过8秒立即清零"),
+        ("漆黑之神的加护", "首次登场立即25层加护（上限100）；保存上限20，溢出每层×5加护；每20秒保存全转加护×3；每10秒加护全转护盾（每5层=1%最大生命），首次护盾在第10秒"),
+        ("遮断爆发", "首段命中后目标+4遮断强度（6秒，不可叠加）与+3层遮断，触发第1次遮断引爆消耗1层；此时钉子≥3再引爆消耗1层；主目标周围半径80内其他敌人各+1钉子"),
+        ("保存神域", "自身在场时：友方释放技能获自身最大生命×(锤工保存×1%)护盾，团队共享10秒冷却、上限15%；全体友方双抗+20%；遮断友方普攻伤害+保存×1%（最多+10%）；敌方移速-20%、受到遮断引爆时前移量+10%"),
+    ],
     "arrow_rain": [
         ("大箭伤害", "{RANGER_BIG_ARROW_BASE:g} + {RANGER_BIG_ARROW_ATTACK_RATIO:.0%} × 攻击力"),
         ("锁定", "后跳 {RANGER_DASH_DISTANCE:g} 距离；连接最近敌人 4 秒；期间对其普攻伤害 +50%"),
@@ -6437,7 +6445,10 @@ INTERRUPT_BAR_COLOR = (255, 208, 120)
 HAMMERMAN_JOB_NAME = "DesignRole129_hammerman"
 NAIL_MAX_STACKS = 4
 NAIL_APPLY_INTERVAL = 5.0
-SAVE_CAP = 25
+NAIL_DURATION = 10.0
+NAIL_OUT_OF_RANGE_CLEAR = 8.0
+NAIL_SPLASH_RADIUS = 80.0
+SAVE_CAP = 20
 SAVE_OVERFLOW_TO_PROTECTION_MULT = 5
 DARK_PROTECTION_CAP = 100
 DARK_PROTECTION_INITIAL = 25
@@ -6445,11 +6456,12 @@ DARK_PROTECTION_CONSUME_INTERVAL = 10.0
 DARK_PROTECTION_SHIELD_RATIO = 0.002  # 每层加护 -> max_hp 的 1/5%（25 层 = 5% 护盾，与设计文档一致）
 SAVE_TO_PROTECTION_INTERVAL = 20.0
 SAVE_TO_PROTECTION_MULT = 3
-SANCTUARY_ALLY_SHIELD_RATIO = 0.02      # 友方用技能：max_hp × (保存×2)%
-SANCTUARY_ALLY_SHIELD_CAP = 0.10        # 最多 max_hp 10%
+SANCTUARY_ALLY_SHIELD_RATIO = 0.01      # 友方用技能：max_hp × (保存×1)%
+SANCTUARY_ALLY_SHIELD_CAP = 0.15        # 最多 max_hp 15%
 SANCTUARY_ALLY_SHIELD_CD = 10.0
 SANCTUARY_FACTION_DAMAGE_DIV = 3.0      # 遮断友方普攻 + 保存/3 向下取整
-SANCTUARY_FACTION_DAMAGE_CAP = 2.0
+SANCTUARY_FACTION_DAMAGE_RATIO = 0.01   # 遮断友方普攻 + 保存×1%
+SANCTUARY_FACTION_DAMAGE_CAP = 0.10     # 最多 +10%
 SANCTUARY_FACTION_REDUCTION = 0.20      # 双抗提升 20%
 SANCTUARY_ENEMY_SLOW = 0.20
 SANCTUARY_INTERRUPT_BOOST = 0.10        # 敌方受遮断引爆前移量 +10%
@@ -6458,6 +6470,7 @@ HAMMER_SMITE_BASE = 40.0
 HAMMER_SMITE_PER_NAIL = 5.0
 HAMMER_INTERRUPT_POTENCY = 4.0
 HAMMER_INTERRUPT_COUNT = 3.0
+HAMMER_INTERRUPT_BONUS_DURATION = 6.0
 HAMMER_SAVE_GAIN = 8.0
 HAMMER_NAIL_GAIN_PER_HIT = 1
 HAMMER_SMITE_NAIL_THRESHOLD = 3
@@ -7227,6 +7240,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole106_abyssal_watcher": 140.0,
     "DesignRole112_bannerbearer": 110.0,
     "DesignRole116_sparrowhost": 300.0,
+    # 129 钉锤工：主动【裁决钉击】120MP
+    "DesignRole129_hammerman": 120.0,
     # 150 电弧织者：以偷蓝为核心，自身池子不宜过大，否则会被同类克制得过弱
     "DesignRole150_arcweaver": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽

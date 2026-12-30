@@ -12283,6 +12283,476 @@ def check_lightweaver_rework():
     print("[lightweaver] 聚光使重做 OK（MP满5秒引导 / 40法伤与5层削抗 / 转向15°/s / 普攻禁止与阵亡终止）")
 
 
+def check_hammerman_rework():
+    """钉锤工：钉子/保存/漆黑加护/保存神域/裁决钉击与遮断强度。"""
+    from game.character import Character
+
+    job = "DesignRole129_hammerman"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "钉锤工"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1200.0) < 1e-6
+    assert abs(data["attack_damage"] - 18.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 44.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 120.0) < 1e-6
+    assert abs(game.NAIL_MAX_STACKS - 4) < 1e-6
+    assert abs(game.NAIL_APPLY_INTERVAL - 5.0) < 1e-6
+    assert abs(game.NAIL_DURATION - 10.0) < 1e-6
+    assert abs(game.NAIL_OUT_OF_RANGE_CLEAR - 8.0) < 1e-6
+    assert abs(game.NAIL_SPLASH_RADIUS - 80.0) < 1e-6
+    assert abs(game.SAVE_CAP - 20) < 1e-6
+    assert abs(game.SAVE_OVERFLOW_TO_PROTECTION_MULT - 5) < 1e-6
+    assert abs(game.DARK_PROTECTION_CAP - 100) < 1e-6
+    assert abs(game.DARK_PROTECTION_INITIAL - 25) < 1e-6
+    assert abs(game.DARK_PROTECTION_CONSUME_INTERVAL - 10.0) < 1e-6
+    assert abs(game.DARK_PROTECTION_SHIELD_RATIO - 0.002) < 1e-6
+    assert abs(game.SAVE_TO_PROTECTION_INTERVAL - 20.0) < 1e-6
+    assert abs(game.SAVE_TO_PROTECTION_MULT - 3) < 1e-6
+    assert abs(game.SANCTUARY_ALLY_SHIELD_RATIO - 0.01) < 1e-6
+    assert abs(game.SANCTUARY_ALLY_SHIELD_CAP - 0.15) < 1e-6
+    assert abs(game.SANCTUARY_ALLY_SHIELD_CD - 10.0) < 1e-6
+    assert abs(game.SANCTUARY_FACTION_DAMAGE_RATIO - 0.01) < 1e-6
+    assert abs(game.SANCTUARY_FACTION_DAMAGE_CAP - 0.10) < 1e-6
+    assert abs(game.SANCTUARY_FACTION_REDUCTION - 0.20) < 1e-6
+    assert abs(game.SANCTUARY_ENEMY_SLOW - 0.20) < 1e-6
+    assert abs(game.SANCTUARY_INTERRUPT_BOOST - 0.10) < 1e-6
+    assert abs(game.HAMMER_SMITE_HITS - 3) < 1e-6
+    assert abs(game.HAMMER_SMITE_BASE - 40.0) < 1e-6
+    assert abs(game.HAMMER_SMITE_PER_NAIL - 5.0) < 1e-6
+    assert abs(game.HAMMER_INTERRUPT_POTENCY - 4.0) < 1e-6
+    assert abs(game.HAMMER_INTERRUPT_COUNT - 3.0) < 1e-6
+    assert abs(game.HAMMER_INTERRUPT_BONUS_DURATION - 6.0) < 1e-6
+    assert abs(game.HAMMER_SAVE_GAIN - 8.0) < 1e-6
+    assert abs(game.HAMMER_SMITE_NAIL_THRESHOLD - 3) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in ("每 5 秒自动为自身最近的 1 名敌人施加 1 层【钉子】",
+                   "单目标最多 4 层，每层持续 10 秒",
+                   "目标脱离自身攻击范围超过 8 秒后，钉子层数立即清零",
+                   "首次登场时立即获得 25 层【漆黑之神的加护】（上限 100）",
+                   "【保存】上限 20",
+                   "每 20 秒消耗全部【保存】，每层转化为 3 层加护",
+                   "每 10 秒消耗全部加护，每 5 层转化为自身最大生命值 1% 的护盾",
+                   "首次护盾在登场后第 10 秒结算",
+                   "全体友方共享 10 秒冷却",
+                   "护盾量最高不超过目标最大生命值 15%",
+                   "全体友方双抗提升 20%",
+                   "遮断阵营友方额外获得普攻伤害加成（保存层数 ×1%，最多 +10%）",
+                   "全体敌人移速 -20%",
+                   "前移量额外提升 10%",
+                   "120MP 充满释放，释放后消耗全部 MP",
+                   "持续 6 秒，不可叠加",
+                   "若此时目标【钉子】层数 ≥3",
+                   "周围半径 80 内其他敌人"):
+        assert phrase in description, "钉锤工技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in ("充能规则 120MP充满释放并消耗全部MP",
+                   "对最近敌人3次（40+5×当前钉子层数）物理伤害",
+                   "每次命中+1钉子、自身+8保存",
+                   "每5秒自动给最近敌人1层钉子",
+                   "单目标最多4层、每层10秒、叠加刷新",
+                   "脱离攻击范围超过8秒立即清零",
+                   "首次登场立即25层加护（上限100）",
+                   "保存上限20，溢出每层×5加护",
+                   "每20秒保存全转加护×3",
+                   "每10秒加护全转护盾（每5层=1%最大生命），首次护盾在第10秒",
+                   "首段命中后目标+4遮断强度（6秒，不可叠加）与+3层遮断",
+                   "此时钉子≥3再引爆消耗1层",
+                   "主目标周围半径80内其他敌人各+1钉子",
+                   "友方释放技能获自身最大生命×(锤工保存×1%)护盾，团队共享10秒冷却、上限15%",
+                   "全体友方双抗+20%",
+                   "遮断友方普攻伤害+保存×1%（最多+10%）",
+                   "敌方移速-20%、受到遮断引爆时前移量+10%"):
+        assert phrase in rows_text, "钉锤工技能伤害展示缺少: %s" % phrase
+
+    def duel(
+        id_base,
+        mp=120.0,
+        target_nails=0,
+        target_timer=0.0,
+        with_near=False,
+        with_far=False,
+    ):
+        state = game.create_game_state(2, False)
+        hammer = Character(job, id_base, (300, 300), owner_id=1)
+        hammer.spawn_fx_timer = 0.0
+        hammer.physical_resistance = 1.0
+        hammer.spell_resistance = 1.0
+        hammer.max_hp = 1200.0
+        hammer.hp = 1200.0
+        hammer.max_mp = 120.0
+        hammer.mp = float(mp)
+        target = Character(
+            "DesignRole79_outlaw", id_base + 1, (330, 300), owner_id=2
+        )
+        target.spawn_fx_timer = 0.0
+        target.physical_resistance = 1.0
+        target.spell_resistance = 1.0
+        target.max_hp = 5000.0
+        target.hp = 5000.0
+        target.hammer_nail_stacks = int(target_nails)
+        target.hammer_nail_timer = float(target_timer)
+        chars = [hammer, target]
+        near = None
+        far = None
+        if with_near:
+            near = Character(
+                "DesignRole79_outlaw", id_base + 2, (390, 300), owner_id=2
+            )
+            near.spawn_fx_timer = 0.0
+            near.physical_resistance = 1.0
+            near.spell_resistance = 1.0
+            near.max_hp = 5000.0
+            near.hp = 5000.0
+            chars.append(near)
+        if with_far:
+            far = Character(
+                "DesignRole79_outlaw", id_base + 3, (600, 300), owner_id=2
+            )
+            far.spawn_fx_timer = 0.0
+            far.physical_resistance = 1.0
+            far.spell_resistance = 1.0
+            far.max_hp = 5000.0
+            far.hp = 5000.0
+            chars.append(far)
+        state["characters"] = chars
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, hammer, target, near, far
+
+    # 首次登场：25加护，10秒后才首次转盾
+    state0 = game.create_game_state(2, False)
+    hammer0 = Character(job, 129001, (300, 300), owner_id=1)
+    hammer0.spawn_fx_timer = 0.0
+    hammer0.max_hp = 1200.0
+    hammer0.hp = 1200.0
+    state0["characters"] = [hammer0]
+    state0["weapon_orbs"] = []
+    state0["elapsed_time"] = 10.0
+    assert abs(hammer0.hammer_protection - 25.0) < 1e-6
+    assert hammer0.hammer_sanctuary
+    assert hammer0.true_shield == 0.0
+    hammer0.update_hammerman(0.1, state0)
+    assert abs(hammer0.hammer_protection - 25.0) < 1e-6
+    assert hammer0.true_shield == 0.0, "登场立即结算了加护护盾"
+    hammer0.update_hammerman(9.9, state0)
+    assert abs(hammer0.hammer_protection) < 1e-6
+    assert abs(hammer0.true_shield - 60.0) < 1e-6, \
+        "25层加护首次护盾应为1200×5%=60"
+    # 保存溢出20上限实时转加护×5；加护上限100
+    state1 = game.create_game_state(2, False)
+    hammer1 = Character(job, 129011, (300, 300), owner_id=1)
+    hammer1.spawn_fx_timer = 0.0
+    hammer1.max_hp = 1200.0
+    hammer1.hp = 1200.0
+    state1["characters"] = [hammer1]
+    state1["weapon_orbs"] = []
+    state1["elapsed_time"] = 10.0
+    hammer1.gain_save(25.0)
+    assert abs(hammer1.hammer_save - 20.0) < 1e-6, "保存上限不是20"
+    assert abs(hammer1.hammer_protection - 50.0) < 1e-6, \
+        "5层溢出保存应×5转为25加护（25+25=50）"
+    hammer1.hammer_save = 20.0
+    hammer1.gain_save(100.0)
+    assert abs(hammer1.hammer_protection - 100.0) < 1e-6
+    # 每20秒保存→加护×3
+    state2 = game.create_game_state(2, False)
+    hammer2 = Character(job, 129021, (300, 300), owner_id=1)
+    hammer2.spawn_fx_timer = 0.0
+    hammer2.max_hp = 1200.0
+    hammer2.hp = 1200.0
+    hammer2.hammer_protection = 0.0
+    hammer2.hammer_save = 16.0
+    state2["characters"] = [hammer2]
+    state2["weapon_orbs"] = []
+    state2["elapsed_time"] = 10.0
+    hammer2.update_hammerman(20.0, state2)
+    assert abs(hammer2.hammer_save) < 1e-6
+    assert abs(hammer2.hammer_protection - 48.0) < 1e-6, \
+        "16层保存应按×3转为48层加护"
+    # 每10秒加护→护盾（每5层1%最大生命）
+    state3 = game.create_game_state(2, False)
+    hammer3 = Character(job, 129031, (300, 300), owner_id=1)
+    hammer3.spawn_fx_timer = 0.0
+    hammer3.max_hp = 1200.0
+    hammer3.hp = 1200.0
+    hammer3.hammer_protection = 10.0
+    state3["characters"] = [hammer3]
+    state3["weapon_orbs"] = []
+    state3["elapsed_time"] = 10.0
+    hammer3.update_hammerman(10.0, state3)
+    assert abs(hammer3.hammer_protection) < 1e-6
+    assert abs(hammer3.true_shield - 24.0) < 1e-6, \
+        "10层加护应转为1200×2%=24护盾"
+
+    # 钉子：每5秒+1、最多4层、每层10秒、叠加刷新
+    state4, hammer4, target4, near4, _ = duel(
+        129041, target_nails=0, with_near=True,
+    )
+    hammer4.update_hammerman(0.1, state4)
+    assert target4.hammer_nail_stacks == 0
+    hammer4.update_hammerman(4.9, state4)
+    assert target4.hammer_nail_stacks == 1
+    assert abs(target4.hammer_nail_timer - 10.0) < 1e-6
+    hammer4.update_hammerman(5.0, state4)
+    assert target4.hammer_nail_stacks == 2
+    assert abs(target4.hammer_nail_timer - 10.0) < 1e-6
+    hammer4.update_hammerman(1.0, state4)
+    assert abs(target4.hammer_nail_timer - 9.0) < 1e-6, \
+        "钉子每层10秒持续时间没有递减"
+    hammer4.update_hammerman(15.0, state4)
+    assert target4.hammer_nail_stacks == 4, "钉子没有封顶4层"
+    assert abs(target4.hammer_nail_timer - 10.0) < 1e-6, \
+        "钉子叠加没有刷新持续时间"
+    # 非最近目标不获新钉子，持续时间到期清零
+    near4.apply_hammer_nail(hammer4, 2)
+    assert near4.hammer_nail_stacks == 2
+    hammer4.update_hammerman(10.1, state4)
+    assert near4.hammer_nail_stacks == 0, "钉子10秒到期没有清零"
+    # 脱离攻击范围超过8秒立即清零（目标侧更新）
+    state5, hammer5, target5, _, _ = duel(129051)
+    target5.apply_hammer_nail(hammer5, 2)
+    target5.pos = pygame.Vector2(800, 300)
+    target5.process_effects(8.1, state5)
+    assert target5.hammer_nail_stacks == 0, \
+        "目标离开攻击范围超过8秒钉子没有清零"
+    # 脱离范围清零（钉锤工侧更新）
+    state6, hammer6, target6, _, _ = duel(129061)
+    target6.apply_hammer_nail(hammer6, 2)
+    target6.pos = pygame.Vector2(800, 300)
+    hammer6.update_hammerman(8.1, state6)
+    assert target6.hammer_nail_stacks == 0
+    # 直接叠加封顶
+    target6.apply_hammer_nail(hammer6, 10)
+    assert target6.hammer_nail_stacks == 4
+    assert abs(target6.hammer_nail_timer - 10.0) < 1e-6
+
+    # 主动需120MP；三连伤害按命中前钉子层数计算
+    state7, hammer7, target7, near7, far7 = duel(
+        129071, mp=100.0, with_near=True, with_far=True,
+    )
+    hammer7.cast_skill(state7)
+    assert target7.hp == 5000.0, "MP不满120仍释放裁决钉击"
+    assert abs(hammer7.mp - 100.0) < 1e-6
+    state8, hammer8, target8, near8, far8 = duel(
+        129081, mp=120.0, with_near=True, with_far=True,
+    )
+    hammer8.cast_skill(state8)
+    assert abs(hammer8.mp) < 1e-6
+    assert abs((5000.0 - target8.hp) - 135.0) < 1e-6, \
+        "0钉子三连伤害应为40+45+50=135"
+    assert target8.hammer_nail_stacks == 3
+    assert abs(target8.hammer_nail_timer - 10.0) < 1e-6
+    assert near8.hammer_nail_stacks == 1, "主目标周围敌人没有各+1钉子"
+    assert far8.hammer_nail_stacks == 0
+    assert abs(hammer8.hammer_save - 20.0) < 1e-6
+    assert abs(hammer8.hammer_protection - 45.0) < 1e-6, \
+        "3次命中+24保存应溢出4层→20加护（初始25→45）"
+    assert abs(hammer8.true_shield - 180.0) < 1e-6, \
+        "自身释放技能应获得保存20×1%封顶15%=180护盾"
+    assert abs(hammer8.hammer_sanctuary_ally_shield_timer - 10.0) < 1e-6
+    assert abs(target8.design_interrupt_potency - 4.0) < 1e-6
+    assert abs(target8.hammer_interrupt_potency_bonus_timer - 6.0) < 1e-6
+    assert abs(target8.design_interrupt_count - 2.0) < 1e-6, \
+        "0钉子首段只触发1次引爆（3-1=2层）"
+    assert abs(target8.design_interrupt_bar - 4.4) < 1e-6, \
+        "遮断引爆应受保存神域+10%：4×1.1=4.4"
+    # 起始2层钉子：首段后3层→额外第2次引爆；两段共-2遮断层数
+    state9, hammer9, target9, _, _ = duel(
+        129091, target_nails=2, target_timer=10.0,
+    )
+    hammer9.cast_skill(state9)
+    assert abs((5000.0 - target9.hp) - 165.0) < 1e-6, \
+        "2钉子三连应为50+55+60=165"
+    assert target9.hammer_nail_stacks == 4
+    assert abs(target9.design_interrupt_count - 1.0) < 1e-6, \
+        "首段后达到3钉子应额外引爆并再消耗1层"
+    assert abs(target9.design_interrupt_bar - 8.8) < 1e-6
+    # 起始1层：首段后2层，不触发第二次引爆
+    state10, hammer10, target10, _, _ = duel(
+        129101, target_nails=1, target_timer=10.0,
+    )
+    hammer10.cast_skill(state10)
+    assert abs((5000.0 - target10.hp) - 150.0) < 1e-6
+    assert abs(target10.design_interrupt_count - 2.0) < 1e-6
+    assert abs(target10.design_interrupt_bar - 4.4) < 1e-6
+    # 遮断强度+4持续6秒且不可叠加；重复释放不增加强度并刷新持续时间
+    state11, hammer11, target11, _, _ = duel(129111)
+    hammer11.cast_skill(state11)
+    assert abs(target11.design_interrupt_potency - 4.0) < 1e-6
+    assert abs(target11.hammer_interrupt_potency_bonus_timer - 6.0) < 1e-6
+    hammer11.mp = 120.0
+    hammer11.cast_skill(state11)
+    assert abs(target11.design_interrupt_potency - 4.0) < 1e-6, \
+        "6秒遮断强度重复释放后叠加了"
+    assert abs(target11.hammer_interrupt_potency_bonus_timer - 6.0) < 1e-6
+    target11.process_effects(6.1, state11)
+    assert abs(target11.design_interrupt_potency) < 1e-6, \
+        "遮断强度6秒后没有消失"
+    assert abs(target11.hammer_interrupt_potency_bonus_timer) < 1e-6
+
+    # 团队护盾：保存×1%、上限15%、全体友方共享10秒冷却
+    state12 = game.create_game_state(2, False)
+    hammer12 = Character(job, 129121, (300, 300), owner_id=1)
+    hammer12.spawn_fx_timer = 0.0
+    hammer12.max_hp = 1200.0
+    hammer12.hp = 1200.0
+    hammer12.hammer_save = 10.0
+    ally_a = Character("DesignRole79_outlaw", 129122, (600, 300), owner_id=1)
+    ally_a.spawn_fx_timer = 0.0
+    ally_a.max_hp = 1000.0
+    ally_a.hp = 1000.0
+    ally_b = Character("DesignRole79_outlaw", 129123, (640, 300), owner_id=1)
+    ally_b.spawn_fx_timer = 0.0
+    ally_b.max_hp = 800.0
+    ally_b.hp = 800.0
+    state12["characters"] = [hammer12, ally_a, ally_b]
+    state12["weapon_orbs"] = []
+    state12["elapsed_time"] = 10.0
+    ally_a.apply_sanctuary_ally_shield(state12)
+    assert abs(ally_a.true_shield - 100.0) < 1e-6
+    assert abs(hammer12.hammer_sanctuary_ally_shield_timer - 10.0) < 1e-6
+    ally_b.apply_sanctuary_ally_shield(state12)
+    assert ally_b.true_shield == 0.0, "全体友方没有共享护盾冷却"
+    hammer12.process_effects(10.1, state12)
+    ally_b.apply_sanctuary_ally_shield(state12)
+    assert abs(ally_b.true_shield - 80.0) < 1e-6
+    # 15%目标最大生命上限
+    state13 = game.create_game_state(2, False)
+    hammer13 = Character(job, 129131, (300, 300), owner_id=1)
+    hammer13.spawn_fx_timer = 0.0
+    hammer13.max_hp = 1200.0
+    hammer13.hp = 1200.0
+    hammer13.hammer_save = 20.0
+    ally_c = Character("DesignRole79_outlaw", 129132, (600, 300), owner_id=1)
+    ally_c.spawn_fx_timer = 0.0
+    ally_c.max_hp = 1000.0
+    ally_c.hp = 1000.0
+    state13["characters"] = [hammer13, ally_c]
+    state13["weapon_orbs"] = []
+    state13["elapsed_time"] = 10.0
+    ally_c.apply_sanctuary_ally_shield(state13)
+    assert abs(ally_c.true_shield - 150.0) < 1e-6, \
+        "保存20团队护盾应被15%上限截为150"
+    # 保存为0不产生护盾也不占冷却
+    hammer13.hammer_save = 0.0
+    hammer13.hammer_sanctuary_ally_shield_timer = 0.0
+    ally_d = Character("DesignRole79_outlaw", 129133, (660, 300), owner_id=1)
+    ally_d.spawn_fx_timer = 0.0
+    ally_d.max_hp = 1000.0
+    ally_d.hp = 1000.0
+    state13["characters"].append(ally_d)
+    ally_d.apply_sanctuary_ally_shield(state13)
+    assert ally_d.true_shield == 0.0
+    assert hammer13.hammer_sanctuary_ally_shield_timer == 0.0
+
+    # 保存神域：双抗+20%对全体友方，遮断友方普攻+保存×1%（最多10%）
+    state14 = game.create_game_state(2, False)
+    hammer14 = Character(job, 129141, (300, 300), owner_id=1)
+    hammer14.spawn_fx_timer = 0.0
+    hammer14.max_hp = 1200.0
+    hammer14.hp = 1200.0
+    hammer14.mp = 0.0
+    hammer14.faction_tag = "遮断"
+    ally_builder = Character(
+        "DesignRole130_builder", 129142, (600, 300), owner_id=1
+    )
+    ally_builder.spawn_fx_timer = 0.0
+    ally_builder.physical_resistance = 1.0
+    ally_builder.spell_resistance = 1.0
+    ally_builder.max_hp = 1150.0
+    ally_builder.hp = 1150.0
+    ally_builder.faction_tag = "遮断"
+    ally_plain = Character(
+        "DesignRole79_outlaw", 129143, (640, 300), owner_id=1
+    )
+    ally_plain.spawn_fx_timer = 0.0
+    ally_plain.physical_resistance = 1.0
+    ally_plain.spell_resistance = 1.0
+    ally_plain.max_hp = 1000.0
+    ally_plain.hp = 1000.0
+    ally_plain.faction_tag = None
+    enemy14 = Character("DesignRole79_outlaw", 129144, (800, 300), owner_id=2)
+    enemy14.spawn_fx_timer = 0.0
+    enemy14.physical_resistance = 1.0
+    enemy14.spell_resistance = 1.0
+    enemy14.max_hp = 5000.0
+    enemy14.hp = 5000.0
+    state14["characters"] = [hammer14, ally_builder, ally_plain, enemy14]
+    state14["weapon_orbs"] = []
+    state14["elapsed_time"] = 10.0
+    base_builder = ally_builder.get_current_basic_damage()
+    base_plain = ally_plain.get_current_basic_damage()
+    base_hammer = hammer14.get_current_basic_damage()
+    hammer14.hammer_save = 10.0
+    game.world.apply_faction_bonuses(state14)
+    assert abs(hammer14.hammer_faction_reduction - 0.20) < 1e-6
+    assert abs(ally_builder.hammer_faction_reduction - 0.20) < 1e-6
+    assert abs(ally_plain.hammer_faction_reduction - 0.20) < 1e-6
+    assert abs(enemy14.hammer_faction_reduction) < 1e-6
+    assert abs(hammer14.hammer_faction_damage_bonus - 0.10) < 1e-6
+    assert abs(ally_builder.hammer_faction_damage_bonus - 0.10) < 1e-6
+    assert ally_plain.hammer_faction_damage_bonus == 0.0
+    assert enemy14.hammer_faction_damage_bonus == 0.0
+    assert abs(ally_builder.get_current_basic_damage() - base_builder * 1.10) < 1e-6
+    assert abs(hammer14.get_current_basic_damage() - base_hammer * 1.10) < 1e-6
+    assert abs(ally_plain.get_current_basic_damage() - base_plain) < 1e-6
+    ally_builder.take_damage(
+        100.0, source=enemy14, damage_type="design_physical_probe",
+        game_state=state14,
+    )
+    ally_plain.take_damage(
+        100.0, source=enemy14, damage_type="design_spell_probe",
+        game_state=state14,
+    )
+    assert abs((1150.0 - ally_builder.hp) - 80.0) < 1e-6, \
+        "全体友方双抗+20%没有生效"
+    assert abs((1000.0 - ally_plain.hp) - 80.0) < 1e-6
+    # 保存0：双抗仍在，普攻加成归零
+    hammer14.hammer_save = 0.0
+    game.world.apply_faction_bonuses(state14)
+    assert abs(ally_builder.hammer_faction_reduction - 0.20) < 1e-6
+    assert hammer14.hammer_faction_damage_bonus == 0.0
+    assert abs(ally_builder.get_current_basic_damage() - base_builder) < 1e-6
+    # 阵亡后光环失效
+    hammer14.alive = False
+    game.world.apply_faction_bonuses(state14)
+    assert ally_builder.hammer_faction_reduction == 0.0
+    assert ally_plain.hammer_faction_reduction == 0.0
+    assert ally_builder.hammer_faction_damage_bonus == 0.0
+
+    # 敌方减速-20%与受到遮断引爆+10%
+    state15, hammer15, enemy15, _, _ = duel(129151)
+    hammer15.hammer_save = 0.0
+    game.world.apply_interrupt_ticks(state15, 0.01)
+    assert abs(enemy15.slow_factor - 0.20) < 1e-6, \
+        "保存神域没有使全体敌人移速-20%"
+    enemy15.design_interrupt_potency = 4.0
+    enemy15.design_interrupt_count = 1.0
+    enemy15.design_interrupt_bar = 0.0
+    game.trigger_interrupt_break(enemy15, state15)
+    assert abs(enemy15.design_interrupt_bar - 4.4) < 1e-6, \
+        "敌人受到遮断引爆前移量没有+10%"
+    hammer15.alive = False
+    enemy15.design_interrupt_bar = 0.0
+    enemy15.design_interrupt_potency = 4.0
+    enemy15.design_interrupt_count = 1.0
+    game.trigger_interrupt_break(enemy15, state15)
+    assert abs(enemy15.design_interrupt_bar - 4.0) < 1e-6, \
+        "钉锤工阵亡后遮断引爆+10%仍生效"
+    enemy15.slow_factor = 0.0
+    enemy15.slow_timer = 0.0
+    game.world.apply_interrupt_ticks(state15, 0.01)
+    assert enemy15.slow_factor == 0.0, "钉锤工阵亡后敌方减速仍生效"
+    # 主动的90? 备注：过载类加成不影响本角色；此处校验光环后的钉锤工普攻+10%
+    print("[hammerman] 钉锤工重做 OK（钉子10秒/4层/离场8秒 / 保存20→加护5倍 / 10秒首盾与15%团队盾 / 遮断+4强度6秒 / 光环）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -12406,5 +12876,6 @@ if __name__ == "__main__":
     check_envy_prelate_rework()
     check_chargemaster_rework()
     check_lightweaver_rework()
+    check_hammerman_rework()
     check_boss_portraits()
     print("ALL PASS")
