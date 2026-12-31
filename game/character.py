@@ -707,6 +707,10 @@ class Character:
         # 149 共鸣咏者：溢出治疗护盾池（10 秒后消散）
         self.design_resonance_overheal_pool = 0.0
         self.design_resonance_overheal_timer = 0.0
+        self.design_resonance_shield_pool = 0.0
+        self.design_resonance_shield_timer = 0.0
+        self.design_resonance_drain_timer = 0.0
+        self.design_resonance_lonely_flash = 0.0
         self.design_resonance_heal_flash = 0.0
         # 150 电弧织者：窃电计时 / 电能环 / 电流
         self.design_arc_steal_timer = ARC_STEAL_INTERVAL
@@ -6453,7 +6457,7 @@ class Character:
 
     def resonance_radius_bonus(self):
         """【同频】：自身存在护盾期间，共鸣半径各 +10。"""
-        if self.true_shield > 0 or self.design_resonance_overheal_pool > 0:
+        if self.design_resonance_shield_pool > 0:
             return RESONANCE_SHIELD_RADIUS_BONUS
         return 0.0
 
@@ -6466,64 +6470,139 @@ class Character:
         distance = (target.pos - self.pos).length()
         radius_bonus = self.resonance_radius_bonus()
         if target.owner_id == self.owner_id:
-            if distance > RESONANCE_ALLY_RADIUS + radius_bonus + getattr(target, "radius", 0.0):
+            if distance > RESONANCE_ALLY_RADIUS + radius_bonus:
                 return 0.0
             share = RESONANCE_ALLY_SHARE
+            beam_color = RESONANCE_COLOR
         else:
-            if distance > RESONANCE_ENEMY_RADIUS + radius_bonus + getattr(target, "radius", 0.0):
+            if distance > RESONANCE_ENEMY_RADIUS + radius_bonus:
                 return 0.0
             share = RESONANCE_ENEMY_SHARE
-        return self.resonance_gain(healed * share, game_state)
+            beam_color = (238, 168, 90)
+        if game_state is not None:
+            # 友方淡金光带 / 敌方暖橙光丝，从治疗目标飘向共鸣咏者
+            game_state["beam_events"].append(BeamEvent(target.pos, self.pos, beam_color))
+        gain = float(math.floor(healed * share + 1e-9))
+        return self.resonance_gain(gain, game_state)
+
+    def resonance_add_shield(self, amount, game_state=None):
+        """给任意角色添加共鸣护盾（计入真实护盾池与10秒消散计时）。"""
+        amount = float(math.floor(max(0.0, float(amount)) + 1e-9))
+        if amount <= 0 or not self.alive:
+            return 0.0
+        self.add_true_shield(amount)
+        self.design_resonance_shield_pool += amount
+        self.design_resonance_shield_timer = RESONANCE_SHIELD_LIFETIME
+        if self.is_resonance_chanter():
+            self.design_resonance_overheal_pool = self.design_resonance_shield_pool
+            self.design_resonance_overheal_timer = RESONANCE_SHIELD_LIFETIME
+        self.design_resonance_heal_flash = max(
+            self.design_resonance_heal_flash, 0.28
+        )
+        if game_state is not None:
+            spawn_attack_impact(game_state, self.pos, RESONANCE_COLOR, radius=18, thickness=2, burst_count=10)
+            spawn_attack_impact(game_state, self.pos, (255, 232, 166), radius=10, thickness=2, burst_count=6)
+        return amount
 
     def resonance_gain(self, amount, game_state=None):
-        """共鸣获得的治疗：先回血，溢出转护盾；同时按次充能。"""
+        """慈光共鸣获得的治疗：先回血，溢出转共鸣护盾；不充能、不连锁。"""
+        amount = float(math.floor(max(0.0, float(amount)) + 1e-9))
         if amount <= 0 or not self.alive:
             return 0.0
         healed = self.heal(amount)
-        overflow = amount - healed
+        overflow = max(0.0, amount - healed)
         if overflow > 0:
-            cap = self.max_hp * RESONANCE_OVERHEAL_SHIELD_CAP
-            room = max(0.0, cap - self.design_resonance_overheal_pool)
-            granted = min(overflow, room)
+            cap = float(
+                math.floor(
+                    self.max_hp * RESONANCE_OVERHEAL_SHIELD_CAP + 1e-9
+                )
+            )
+            room = max(0.0, cap - self.design_resonance_shield_pool)
+            granted = min(float(math.floor(overflow + 1e-9)), room)
             if granted > 0:
-                self.design_resonance_overheal_pool += granted
-                self.design_resonance_overheal_timer = RESONANCE_OVERHEAL_SHIELD_LIFETIME
-                self.add_true_shield(granted)
+                self.resonance_add_shield(granted, game_state)
+            elif self.design_resonance_shield_pool > 0:
+                # 已到基础上限：重复获得仍刷新10秒消散计时
+                self.design_resonance_shield_timer = RESONANCE_SHIELD_LIFETIME
+                self.design_resonance_overheal_timer = RESONANCE_SHIELD_LIFETIME
         self.design_resonance_heal_flash = 0.35
-        self.gain_mp_scaled(RESONANCE_HEAL_MP_GAIN, "resonance_heal")
         if game_state is not None and healed + overflow > 1.0:
             spawn_attack_impact(game_state, self.pos, RESONANCE_COLOR, radius=14, thickness=2, burst_count=6)
         return healed
 
     def resonance_lonely_mp(self, game_state=None):
-        """【共鸣兜底】：周围没有任何可共鸣目标时，普攻额外补少量 MP（按自身上限等比）。"""
+        """【共鸣兜底】：周围40半径内没有任何友方/敌方目标时，普攻命中额外+6充能。"""
         if not self.is_resonance_chanter() or game_state is None:
             return 0.0
-        bonus_radius = self.resonance_radius_bonus()
         for unit in game_state.get("characters", []):
             if not unit.alive or unit is self:
                 continue
             distance = (unit.pos - self.pos).length()
-            if unit.owner_id == self.owner_id:
-                if distance <= RESONANCE_ALLY_RADIUS + bonus_radius + getattr(unit, "radius", 0.0):
-                    return 0.0
-            else:
-                if distance <= RESONANCE_ENEMY_RADIUS + bonus_radius + getattr(unit, "radius", 0.0):
-                    return 0.0
-        gain = RESONANCE_LONELY_MP_GAIN * self.max_mp / MAX_MP
+            if distance <= RESONANCE_LONELY_RADIUS:
+                return 0.0
+        gain = float(RESONANCE_LONELY_MP_GAIN)
         self.gain_mp(gain, "resonance_lonely")
+        self.design_resonance_lonely_flash = 0.35
         return gain
+
+    def resonance_consume_shield_heal(self, absorbed):
+        """共鸣护盾被伤害消耗：每消耗1点回复0.4生命（向下取整，不触发慈光共鸣）。"""
+        global _HEAL_NOTIFY_DEPTH
+        if not self.is_resonance_chanter() or absorbed <= 0:
+            return 0.0
+        consumed = min(
+            self.design_resonance_shield_pool,
+            max(0.0, float(absorbed)),
+        )
+        if consumed <= 0:
+            return 0.0
+        self.design_resonance_shield_pool = max(
+            0.0, self.design_resonance_shield_pool - consumed
+        )
+        self.design_resonance_overheal_pool = self.design_resonance_shield_pool
+        if self.design_resonance_shield_pool <= 1e-9:
+            self.design_resonance_shield_pool = 0.0
+            self.design_resonance_overheal_pool = 0.0
+            self.design_resonance_shield_timer = 0.0
+            self.design_resonance_overheal_timer = 0.0
+        heal_amount = float(
+            math.floor(
+                consumed * RESONANCE_SHIELD_HEAL_PER_POINT + 1e-9
+            )
+        )
+        if heal_amount > 0:
+            _HEAL_NOTIFY_DEPTH += 1
+            try:
+                self.heal(heal_amount)
+            finally:
+                _HEAL_NOTIFY_DEPTH -= 1
+            self.design_resonance_heal_flash = max(
+                self.design_resonance_heal_flash, 0.25
+            )
+        return heal_amount
 
     def update_resonance(self, dt, game_state=None):
         if self.design_resonance_heal_flash > 0:
             self.design_resonance_heal_flash = max(0.0, self.design_resonance_heal_flash - dt)
-        if self.design_resonance_overheal_pool <= 0:
+        if self.design_resonance_lonely_flash > 0:
+            self.design_resonance_lonely_flash = max(
+                0.0, self.design_resonance_lonely_flash - dt
+            )
+        if self.design_resonance_drain_timer > 0:
+            self.design_resonance_drain_timer = max(
+                0.0, self.design_resonance_drain_timer - dt
+            )
+        if self.design_resonance_shield_pool <= 0:
+            self.design_resonance_shield_timer = 0.0
             return
-        self.design_resonance_overheal_timer = max(0.0, self.design_resonance_overheal_timer - dt)
-        if self.design_resonance_overheal_timer == 0:
-            expired = min(self.design_resonance_overheal_pool, self.true_shield)
+        self.design_resonance_shield_timer = max(0.0, self.design_resonance_shield_timer - dt)
+        if self.design_resonance_shield_timer <= 1e-9:
+            expired = min(self.design_resonance_shield_pool, self.true_shield)
             self.true_shield = max(0.0, self.true_shield - expired)
+            self.design_resonance_shield_pool = 0.0
+            self.design_resonance_shield_timer = 0.0
             self.design_resonance_overheal_pool = 0.0
+            self.design_resonance_overheal_timer = 0.0
 
     def is_arcweaver(self):
         return self.job_name == ARCAVER_JOB_NAME
@@ -9344,6 +9423,7 @@ class Character:
         if (
             self.config["mp_mode"] == "attack_count"
             and self.job_name != STAR_JOB_NAME
+            and self.job_name != RESONANCE_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -10665,7 +10745,7 @@ class Character:
                 self.design_lich_deep_shield_hp -= absorbed
                 damage -= absorbed
                 if absorbed > 0 and self.is_resonance_chanter():
-                    self.heal(absorbed * RESONANCE_SHIELD_HEAL_PER_POINT)
+                    self.resonance_consume_shield_heal(absorbed)
                 if self.design_lich_deep_shield_hp <= 1e-9:
                     self.design_lich_deep_shield_hp = 0.0
                     self.design_lich_deep_frozen = False
@@ -10687,9 +10767,9 @@ class Character:
                 absorbed = min(self.true_shield, damage)
                 self.true_shield -= absorbed
                 damage -= absorbed
-                # 149 共鸣咏者【同频】：每消耗 1 点护盾回复 0.4 生命
-                if absorbed > 0 and self.is_resonance_chanter():
-                    self.heal(absorbed * RESONANCE_SHIELD_HEAL_PER_POINT)
+            # 149 共鸣咏者【同频】：每消耗 1 点共鸣护盾回复 0.4 生命（仅共鸣护盾）
+            if absorbed > 0 and self.is_resonance_chanter():
+                self.resonance_consume_shield_heal(absorbed)
                 if damage <= 0:
                     return 0.0
         if self.bloodwraith_shield_hp > 0 and not ignore_shields:
@@ -13574,6 +13654,10 @@ class Character:
         if not getattr(self, "_twin_update_ran", False):
             self.update_twin(dt, game_state)
         self._twin_update_ran = False
+        # 149 共鸣咏者：支持通过 process_effects 推进共鸣护盾消散/视觉计时
+        if not getattr(self, "_resonance_update_ran", False):
+            self.update_resonance(dt, game_state)
+        self._resonance_update_ran = False
         # 139 虚蓝咒士：支持通过 process_effects 推进护体额度、封蓝、冷却与法抗削减
         if self.job_name == AETHER_JOB_NAME:
             if not getattr(self, "_aether_update_ran", False):
@@ -14865,6 +14949,7 @@ class Character:
         self.update_astral_status(dt, game_state)
         self.update_qi_status(dt, game_state)
         self.update_shadow_status(dt, game_state)
+        self._resonance_update_ran = True
         self.update_resonance(dt, game_state)
         self.update_arc_current(dt, game_state)
         self.update_arcweaver(dt, game_state)
@@ -15825,6 +15910,69 @@ class Character:
                 pygame.draw.circle(surface, HYMN_HILITE_COLOR, (round(orb_x), round(orb_y)), orb_radius + 2, 1)
             if pool_flash > 0:
                 pygame.draw.circle(surface, (226, 86, 68), center, round(self.radius + 18 + pool_flash * 20), 2)
+        # 149 共鸣咏者：金色共鸣护盾、同频范围环、共命汲取法阵与独处光点
+        if self.design_resonance_shield_pool > 0:
+            resonance_cap = max(1.0, self.max_hp * RESONANCE_OVERHEAL_SHIELD_CAP)
+            resonance_ratio = clamp(
+                self.design_resonance_shield_pool / resonance_cap, 0.0, 1.5
+            )
+            resonance_pulse = 0.5 + 0.5 * math.sin(
+                self.design_resonance_shield_timer * 4.0
+            )
+            shield_radius = round(self.radius + 8 + resonance_ratio * 5 + resonance_pulse * 2)
+            shield_color = (255, 206, 92) if self.design_resonance_shield_pool >= resonance_cap - 1e-6 else (232, 190, 108)
+            pygame.draw.circle(surface, shield_color, center, shield_radius, 3)
+            pygame.draw.circle(surface, (255, 238, 190), center, shield_radius + 3, 1)
+            # 环形共鸣波纹
+            for ripple_index in range(4):
+                ripple_angle = math.tau * ripple_index / 4.0 + self.design_resonance_heal_flash * 3.0
+                ripple_point = (
+                    round(center[0] + math.cos(ripple_angle) * (shield_radius - 2)),
+                    round(center[1] + math.sin(ripple_angle) * (shield_radius - 2)),
+                )
+                pygame.draw.circle(surface, (255, 242, 200), ripple_point, 2)
+            if resonance_ratio >= 1.0:
+                pygame.draw.circle(surface, (255, 214, 110), center, shield_radius + 7, 2)
+        if self.job_name == RESONANCE_JOB_NAME:
+            has_resonance_shield = self.design_resonance_shield_pool > 0
+            ally_radius = int(
+                RESONANCE_ALLY_RADIUS
+                + (RESONANCE_SHIELD_RADIUS_BONUS if has_resonance_shield else 0.0)
+            )
+            enemy_radius = int(
+                RESONANCE_ENEMY_RADIUS
+                + (RESONANCE_SHIELD_RADIUS_BONUS if has_resonance_shield else 0.0)
+            )
+            pygame.draw.circle(surface, (206, 240, 214), center, ally_radius, 1)
+            pygame.draw.circle(surface, (206, 232, 222), center, enemy_radius, 1)
+            if self.design_resonance_heal_flash > 0:
+                pygame.draw.circle(surface, (255, 244, 208), center, round(self.radius + 14 + self.design_resonance_heal_flash * 18), 2)
+            if self.design_resonance_lonely_flash > 0:
+                lonely_y = center[1] - self.radius - 20
+                pygame.draw.circle(surface, (255, 238, 170), (center[0], round(lonely_y)), 4)
+                pygame.draw.circle(surface, (255, 250, 220), (center[0], round(lonely_y)), 7, 1)
+            if self.design_resonance_drain_timer > 0:
+                drain_pulse = self.design_resonance_drain_timer / 0.85
+                array_radius = RESONANCE_DRAIN_RADIUS
+                pygame.draw.circle(surface, (214, 168, 86), center, round(array_radius), 3)
+                pygame.draw.circle(surface, (156, 108, 196), center, round(array_radius - 5), 2)
+                pygame.draw.circle(surface, (255, 230, 166), center, round(array_radius + 5 + (1.0 - drain_pulse) * 10), 1)
+                for rune_index in range(8):
+                    rune_angle = math.tau * rune_index / 8.0 + self.design_resonance_drain_timer * 2.0
+                    rune_point = (
+                        round(center[0] + math.cos(rune_angle) * (array_radius - 2)),
+                        round(center[1] + math.sin(rune_angle) * (array_radius - 2)),
+                    )
+                    pygame.draw.circle(surface, (255, 240, 196), rune_point, 3)
+                    pygame.draw.circle(surface, (154, 104, 196), rune_point, 5, 1)
+                # 敌方赤红、友方淡金的汇聚光粒
+                for particle_index in range(6):
+                    particle_angle = math.tau * particle_index / 6.0 + drain_pulse * 3.0
+                    particle_distance = array_radius * (0.35 + 0.55 * drain_pulse)
+                    particle_x = center[0] + math.cos(particle_angle) * particle_distance
+                    particle_y = center[1] + math.sin(particle_angle) * particle_distance
+                    particle_color = (226, 96, 82) if particle_index % 2 == 0 else (255, 230, 160)
+                    pygame.draw.circle(surface, particle_color, (round(particle_x), round(particle_y)), 2)
         # 148 双相刺影：双相共振双色弧 / 切换残影 / 头顶刃痕
         if self.job_name == TWINSHADE_JOB_NAME:
             twin_phase = (pygame.time.get_ticks() / 1000.0) * 3.0

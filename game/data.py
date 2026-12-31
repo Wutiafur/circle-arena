@@ -4563,6 +4563,15 @@ TOKEN_DAMAGE_ROWS = {
         ("刃痕联动", "仅刃相/共振的物理伤害吃刃痕+4%/层；轮舞不叠新刃痕"),
         ("主动充能", "每次普攻命中+10，上限100，满充能释放清零"),
     ],
+    "resonance_drain": [
+        ("慈光共鸣", "40内友方治疗得50%；20内敌方治疗得30%；实际量向下取整；不连锁"),
+        ("共鸣护盾", "溢出治疗转盾；基础上限最大生命30%；10秒/刷新/叠加"),
+        ("同频", "护盾>0：友方半径40→50、敌方20→30；每消耗1盾回0.4生命"),
+        ("共鸣兜底", "周围40内无人时，普攻命中额外+6充能（固定）"),
+        ("共命汲取", "30半径；敌抽5%最大生命真伤+减速30%/1.5秒；友抽5%（不致死，保底30%）"),
+        ("护盾分配", "总抽取量×150%→自身盾（上限60%）；×50%均分被抽友方；持续10秒"),
+        ("主动充能", "普攻命中+8；空场额外+6；上限100，满充能释放清零"),
+    ],
     "accel_verdict": [
         ("悬剑阈值", "1200% 基础攻击力"),
         ("落剑伤害", "2500% 基础攻击力真实伤害（无视防御/减伤/护盾）"),
@@ -7404,6 +7413,10 @@ RESONANCE_DRAIN_SHIELD_CAP = 0.60
 RESONANCE_DRAIN_REFUND_RATIO = 0.50
 RESONANCE_DRAIN_SLOW = 0.30
 RESONANCE_DRAIN_SLOW_DURATION = 1.5
+RESONANCE_CHARGE_MAX = 100.0
+RESONANCE_CHARGE_PER_ATTACK = 8.0
+RESONANCE_SHIELD_LIFETIME = 10.0
+RESONANCE_LONELY_RADIUS = 40.0
 RESONANCE_COLOR = (127, 232, 200)
 RESONANCE_COLOR_DEEP = (64, 168, 140)
 # 150 电弧织者（窃电 + 电能环 + 电流）
@@ -7506,8 +7519,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole147_hymnweaver": 100.0,
     # 148 双相刺影：主动充能/MP上限100
     "DesignRole148_twinshade": 100.0,
-    # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
-    "DesignRole149_resonance_chanter": 110.0,
+    # 149 共鸣咏者：主动充能/MP上限100
+    "DesignRole149_resonance_chanter": 100.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
     "DesignRole159_needle_runner": 20.0,
     # 163 三相咒士：普攻命中 +10 点，上限 100（10 次命中充满）
@@ -7560,6 +7573,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole147_hymnweaver": 8.0,
     # 148 双相刺影：每次普攻命中敌方固定+10主动充能
     "DesignRole148_twinshade": 10.0,
+    # 149 共鸣咏者：每次普攻命中敌方固定+8主动充能（空场额外+6）
+    "DesignRole149_resonance_chanter": 8.0,
 }
 
 

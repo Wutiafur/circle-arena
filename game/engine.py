@@ -5049,9 +5049,6 @@ def apply_design_hit_effects(attacker, target, game_state, is_melee):
     if not isinstance(target, Character):
         return
     role_num = attacker.design_meta.get("role_num")
-    if role_num == 149:
-        # 149 共鸣咏者【共鸣兜底】：身边没有任何可共鸣目标时，普攻额外补一点 MP，避免被动完全空转
-        attacker.resonance_lonely_mp(game_state)
     if role_num == 152:
         # 152 碎墙力士：普攻命中施加【失衡】并叠加【蛮力】
         call_target_method(target, "apply_slow", RAMPART_IMBALANCE_SLOW, RAMPART_IMBALANCE_DURATION)
@@ -5767,18 +5764,16 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.on_attack_committed()
         return
     if role_num == 149:
-        # 149 共鸣咏者：法术远程普攻；每次命中额外获得 3% 上限的 MP，并在无可共鸣目标时触发兜底
+        # 149 共鸣咏者：法术远程普攻；命中后+8基础充能，空场时额外+6
         direction = target.pos - attacker.pos
         if direction.length_squared() <= 1e-6:
             direction = random_unit_vector()
         direction = direction.normalize()
 
         def _resonance_on_hit(projectile, hit_target, dealt, hit_game_state):
-            if dealt <= 0:
-                return
-            attacker.gain_mp(attacker.max_mp * RESONANCE_ATTACK_MP_RATIO, "resonance_attack")
-            if isinstance(hit_target, Character):
-                attacker.resonance_lonely_mp(hit_game_state)
+            # 充能在普攻命中后结算：先+8，再判定周围40内是否无人（额外+6）
+            attacker.gain_mp(RESONANCE_CHARGE_PER_ATTACK, "resonance_attack")
+            attacker.resonance_lonely_mp(hit_game_state)
 
         spawn_design_projectile(
             attacker,
@@ -8493,20 +8488,33 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "resonance_drain":
         # 149 共鸣咏者【共命汲取】：半径 30 内抽敌 5% 最大生命（真伤+减速）、抽友 5%（不致死）；
         # 抽取总量 ×150% 转真盾（上限 60% 最大生命），并把抽取量的 50% 均分返还给被抽取的友方
+        if caster.mp + 1e-6 < RESONANCE_CHARGE_MAX:
+            return False
+        caster.mp = 0.0
         center = pygame.Vector2(caster.pos)
         drained_total = 0.0
         drained_allies = []
+        caster.design_resonance_drain_timer = 0.85
         for unit in get_targetables(game_state):
             if not unit.alive or unit is caster:
                 continue
-            if (unit.pos - center).length() > RESONANCE_DRAIN_RADIUS + getattr(unit, "radius", 0.0):
+            if (unit.pos - center).length() > RESONANCE_DRAIN_RADIUS:
                 continue
             if unit.owner_id == caster.owner_id:
                 if not isinstance(unit, Character):
                     continue
-                ally_amount = unit.max_hp * RESONANCE_DRAIN_RATIO
+                ally_amount = float(
+                    math.floor(unit.max_hp * RESONANCE_DRAIN_RATIO + 1e-9)
+                )
                 floor_hp = unit.max_hp * RESONANCE_DRAIN_ALLY_FLOOR
-                ally_amount = min(ally_amount, max(0.0, unit.hp - floor_hp))
+                if unit.hp <= floor_hp + 1e-9:
+                    continue
+                ally_amount = float(
+                    math.floor(
+                        min(ally_amount, max(0.0, unit.hp - floor_hp))
+                        + 1e-9
+                    )
+                )
                 if ally_amount <= 0:
                     continue
                 unit.hp = max(floor_hp, unit.hp - ally_amount)
@@ -8514,13 +8522,19 @@ def cast_design_skill(caster, game_state, token=None):
                 drained_allies.append(unit)
                 game_state["beam_events"].append(BeamEvent(unit.pos, center, RESONANCE_COLOR))
             else:
-                enemy_amount = unit.max_hp * RESONANCE_DRAIN_RATIO
+                enemy_amount = float(
+                    math.floor(unit.max_hp * RESONANCE_DRAIN_RATIO + 1e-9)
+                )
+                if enemy_amount <= 0:
+                    continue
                 unit.take_damage(
                     enemy_amount,
                     source=caster,
                     damage_type="true_resonance_drain",
                     game_state=game_state,
                     ignore_shields=True,
+                    ignore_damage_reductions=True,
+                    force_floor=True,
                 )
                 if hasattr(unit, "apply_slow"):
                     unit.apply_slow(RESONANCE_DRAIN_SLOW, RESONANCE_DRAIN_SLOW_DURATION)
@@ -8528,17 +8542,50 @@ def cast_design_skill(caster, game_state, token=None):
                 game_state["beam_events"].append(BeamEvent(unit.pos, center, RESONANCE_COLOR_DEEP))
                 spawn_attack_impact(game_state, unit.pos, RESONANCE_COLOR, radius=10, thickness=2, burst_count=6)
         if drained_total > 0:
-            shield_gain = drained_total * RESONANCE_DRAIN_SHIELD_MULT
-            shield_cap = caster.max_hp * RESONANCE_DRAIN_SHIELD_CAP
-            shield_gain = max(0.0, min(shield_gain, shield_cap - caster.true_shield))
+            shield_total = float(
+                math.floor(
+                    drained_total * RESONANCE_DRAIN_SHIELD_MULT + 1e-9
+                )
+            )
+            shield_cap = float(
+                math.floor(
+                    caster.max_hp * RESONANCE_DRAIN_SHIELD_CAP + 1e-9
+                )
+            )
+            shield_gain = max(
+                0.0,
+                min(
+                    shield_total,
+                    shield_cap - caster.design_resonance_shield_pool,
+                ),
+            )
             if shield_gain > 0:
-                caster.add_true_shield(shield_gain)
+                caster.resonance_add_shield(shield_gain, game_state)
+            elif caster.design_resonance_shield_pool > 0:
+                # 已到共鸣护盾上限或已有共鸣盾：刷新10秒持续时间
+                caster.design_resonance_shield_timer = RESONANCE_SHIELD_LIFETIME
+                caster.design_resonance_overheal_timer = RESONANCE_SHIELD_LIFETIME
             if drained_allies:
-                refund = drained_total * RESONANCE_DRAIN_REFUND_RATIO / len(drained_allies)
+                refund_total = float(
+                    math.floor(
+                        drained_total * RESONANCE_DRAIN_REFUND_RATIO + 1e-9
+                    )
+                )
+                refund = float(
+                    math.floor(
+                        refund_total / len(drained_allies) + 1e-9
+                    )
+                )
                 for ally in drained_allies:
-                    if ally.alive:
-                        ally.add_true_shield(refund)
+                    if ally.alive and refund > 0:
+                        ally.resonance_add_shield(refund, game_state)
+        if caster.design_resonance_shield_pool > 0:
+            # 重复释放时刷新自身共鸣护盾的10秒消散计时
+            caster.design_resonance_shield_timer = RESONANCE_SHIELD_LIFETIME
+            caster.design_resonance_overheal_timer = RESONANCE_SHIELD_LIFETIME
         spawn_attack_impact(game_state, center, RESONANCE_COLOR, radius=RESONANCE_DRAIN_RADIUS, thickness=3, burst_count=22)
+        spawn_attack_impact(game_state, center, RESONANCE_COLOR_DEEP, radius=RESONANCE_DRAIN_RADIUS + 10, thickness=2, burst_count=16)
+        spawn_attack_impact(game_state, center, (255, 228, 150), radius=14, thickness=3, burst_count=10)
     elif token == "arc_blade":
         # 71 魔剑士【三相剑气】：穿透剑气，伤害 = 20 + 符文层数×6，属性跟随当前斩击属性
         # 宽度 50（命中半径 25）、射程 360

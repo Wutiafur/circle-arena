@@ -19297,6 +19297,471 @@ def check_twinshade_rework():
     print("[twinshade] 双相刺影重做 OK（影相真伤上限 / 刃相5层 / 共振双相 / 轮舞3段 / 切换刷新）")
 
 
+def check_resonance_rework():
+    """共鸣咏者：慈光共鸣、同频、共鸣兜底与共命汲取。"""
+    from game.character import Character
+
+    job = "DesignRole149_resonance_chanter"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "共鸣咏者"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1400.0) < 1e-6
+    assert abs(data["attack_damage"] - 12.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.15) < 1e-6
+    assert abs(data["move_speed"] - 105.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 8.0) < 1e-6
+    assert abs(game.RESONANCE_ALLY_RADIUS - 40.0) < 1e-6
+    assert abs(game.RESONANCE_ALLY_SHARE - 0.50) < 1e-6
+    assert abs(game.RESONANCE_ENEMY_RADIUS - 20.0) < 1e-6
+    assert abs(game.RESONANCE_ENEMY_SHARE - 0.30) < 1e-6
+    assert abs(game.RESONANCE_SHIELD_RADIUS_BONUS - 10.0) < 1e-6
+    assert abs(game.RESONANCE_SHIELD_HEAL_PER_POINT - 0.4) < 1e-6
+    assert abs(game.RESONANCE_OVERHEAL_SHIELD_CAP - 0.30) < 1e-6
+    assert abs(game.RESONANCE_OVERHEAL_SHIELD_LIFETIME - 10.0) < 1e-6
+    assert abs(game.RESONANCE_LONELY_MP_GAIN - 6.0) < 1e-6
+    assert abs(game.RESONANCE_LONELY_RADIUS - 40.0) < 1e-6
+    assert abs(game.RESONANCE_DRAIN_RADIUS - 30.0) < 1e-6
+    assert abs(game.RESONANCE_DRAIN_RATIO - 0.05) < 1e-6
+    assert abs(game.RESONANCE_DRAIN_ALLY_FLOOR - 0.30) < 1e-6
+    assert abs(game.RESONANCE_DRAIN_SHIELD_MULT - 1.5) < 1e-6
+    assert abs(game.RESONANCE_DRAIN_SHIELD_CAP - 0.60) < 1e-6
+    assert abs(game.RESONANCE_DRAIN_REFUND_RATIO - 0.50) < 1e-6
+    assert abs(game.RESONANCE_DRAIN_SLOW - 0.30) < 1e-6
+    assert abs(game.RESONANCE_DRAIN_SLOW_DURATION - 1.5) < 1e-6
+    assert abs(game.RESONANCE_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.RESONANCE_CHARGE_PER_ATTACK - 8.0) < 1e-6
+    assert abs(game.RESONANCE_SHIELD_LIFETIME - 10.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻命中敌方目标回复 8 点主动充能",
+        "周围40半径内没有任何友方或敌方单位时，普攻命中额外回复6点",
+        "上限100",
+    ):
+        assert phrase in charge_style, "共鸣咏者充能文案缺少: %s" % phrase
+    assert "造成伤害" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "半径40内友方每次获得治疗时，自身获得本次实际生效治疗量的50%",
+        "半径20内敌人每次获得治疗时，自身获得实际生效治疗量的30%",
+        "以实际治疗量结算并向下取整",
+        "由本被动产生的治疗/护盾不再触发本被动",
+        "基础护盾上限为自身最大生命的30%（基础1400→420）",
+        "重复获得刷新计时且护盾值可叠加",
+        "自身共鸣护盾值>0期间，慈光共鸣友方半径40→50、敌方半径20→30",
+        "自身共鸣护盾每被消耗1点，立即回复0.4点生命",
+        "不触发慈光共鸣",
+        "周围40半径内没有任何友方与敌方单位时，普攻命中额外获得6点主动充能",
+        "每次普攻命中回复8充能，空场命中额外+6；上限100，满充能释放并清零",
+        "半径30展开共鸣法阵",
+        "抽取5%最大生命值真实伤害（向下取整，无视防御、所有减伤与护盾）",
+        "减速30%持续1.5秒",
+        "最低保留30%最大生命；当前≤30%时不抽取",
+        "总量×150%的共鸣护盾（向下取整，上限自身最大生命60%，基础1400→840）",
+        "总量×50%均分给所有被抽取友方作为各自共鸣护盾",
+        "法阵不可叠加，重复释放仅刷新法阵/护盾持续时间并再次结算",
+    ):
+        assert phrase in description, "共鸣咏者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "慈光共鸣 40内友方治疗得50%；20内敌方治疗得30%；实际量向下取整；不连锁",
+        "共鸣护盾 溢出治疗转盾；基础上限最大生命30%；10秒/刷新/叠加",
+        "同频 护盾>0：友方半径40→50、敌方20→30；每消耗1盾回0.4生命",
+        "共鸣兜底 周围40内无人时，普攻命中额外+6充能（固定）",
+        "共命汲取 30半径；敌抽5%最大生命真伤+减速30%/1.5秒；友抽5%（不致死，保底30%）",
+        "护盾分配 总抽取量×150%→自身盾（上限60%）；×50%均分被抽友方；持续10秒",
+        "主动充能 普攻命中+8；空场额外+6；上限100，满充能释放清零",
+    ):
+        assert phrase in rows_text, "共鸣咏者技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, allies=None, enemies=None):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1400.0
+        caster.hp = 1400.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        ally_units = []
+        enemy_units = []
+        for index, (hp, max_hp, pos) in enumerate(allies or []):
+            ally = Character(
+                "DesignRole79_outlaw", id_base + 20 + index, pos, owner_id=1
+            )
+            ally.spawn_fx_timer = 0.0
+            ally.max_hp = float(max_hp)
+            ally.hp = float(hp)
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.base_physical_resistance = 1.0
+            ally.base_spell_resistance = 1.0
+            units.append(ally)
+            ally_units.append(ally)
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (350.0, 300.0))]
+        ):
+            enemy = Character(
+                "DesignRole79_outlaw", id_base + 40 + index, pos, owner_id=2
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.max_hp = float(max_hp)
+            enemy.hp = float(hp)
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.base_physical_resistance = 1.0
+            enemy.base_spell_resistance = 1.0
+            units.append(enemy)
+            enemy_units.append(enemy)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        game.runtime._LIVE_GAME_STATE = state
+        return state, caster, ally_units, enemy_units
+
+    def fire_until_hit(state, caster, target, limit=60):
+        before = target.hp
+        caster.fire_basic_attack(target, state)
+        for _ in range(limit):
+            state["elapsed_time"] += 0.05
+            game.update_world_lists(state, 0.05)
+            if target.hp < before - 1e-6:
+                break
+        return before - target.hp
+
+    # 友方治疗：实际治疗量100的50%=50；满血转护盾；不充能、不连锁
+    state0, caster0, allies0, enemies0 = build(
+        149001,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(5000.0, 5000.0, (500.0, 300.0))],
+    )
+    ally0 = allies0[0]
+    ally0.heal(100.0)
+    assert abs(ally0.hp - 1100.0) < 1e-6
+    assert abs(caster0.hp - 1400.0) < 1e-6
+    assert abs(caster0.design_resonance_shield_pool - 50.0) < 1e-6
+    assert abs(caster0.true_shield - 50.0) < 1e-6
+    assert abs(caster0.design_resonance_shield_timer - 10.0) < 1e-6
+    assert caster0.design_resonance_heal_flash > 0
+    assert state0["beam_events"], "友方治疗金色光带"
+    assert abs(caster0.design_resonance_shield_pool - 50.0) < 1e-6, "共鸣治疗不连锁"
+    assert abs(caster0.mp) < 1e-6, "被治疗不再额外充能"
+    # 自身治疗不触发自己的慈光共鸣
+    state1, caster1, _allies1, _enemies1 = build(149011, enemies=[])
+    caster1.hp = 1000.0
+    caster1.heal(100.0)
+    assert abs(caster1.hp - 1100.0) < 1e-6
+    assert abs(caster1.design_resonance_shield_pool) < 1e-6
+
+    # 未满血：先回血；溢出部分转盾
+    state2, caster2, allies2, _enemies2 = build(
+        149021,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[],
+    )
+    caster2.hp = 1000.0
+    allies2[0].heal(100.0)
+    assert abs(caster2.hp - 1050.0) < 1e-6
+    assert abs(caster2.design_resonance_shield_pool) < 1e-6
+    state3, caster3, allies3, _enemies3 = build(
+        149031,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[],
+    )
+    caster3.hp = 1380.0
+    allies3[0].heal(100.0)
+    assert abs(caster3.hp - 1400.0) < 1e-6
+    assert abs(caster3.design_resonance_shield_pool - 30.0) < 1e-6, "50-20=30溢出转盾"
+    # 实际治疗量向下取整：99×50%=49.5→49
+    state4, caster4, allies4, _enemies4 = build(
+        149041,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[],
+    )
+    allies4[0].heal(99.0)
+    assert abs(caster4.design_resonance_shield_pool - 49.0) < 1e-6
+
+    # 基础护盾上限30%：500→420；到上限后重复获得刷新计时
+    state5, caster5, allies5, _enemies5 = build(
+        149051,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[],
+    )
+    allies5[0].heal(1000.0)
+    assert abs(caster5.design_resonance_shield_pool - 420.0) < 1e-6
+    assert abs(caster5.true_shield - 420.0) < 1e-6
+    assert abs(caster5.design_resonance_overheal_pool - 420.0) < 1e-6
+    caster5.update_resonance(6.0, state5)
+    assert abs(caster5.design_resonance_shield_pool - 420.0) < 1e-6
+    allies5[0].hp = 1000.0
+    allies5[0].heal(100.0)
+    assert abs(caster5.design_resonance_shield_pool - 420.0) < 1e-6
+    assert abs(caster5.design_resonance_shield_timer - 10.0) < 1e-6, "满盾重复获得刷新"
+    caster5.update_resonance(10.1, state5)
+    assert abs(caster5.design_resonance_shield_pool) < 1e-6
+    assert abs(caster5.true_shield) < 1e-6
+    assert abs(caster5.design_resonance_overheal_pool) < 1e-6
+
+    # 敌方治疗：20内30%；实际治疗量99→29；无盾不扩展、有盾20→30
+    state6, caster6, _allies6, enemies6 = build(
+        149061,
+        allies=[],
+        enemies=[(4000.0, 5000.0, (315.0, 300.0))],
+    )
+    enemies6[0].heal(100.0)
+    assert abs(caster6.design_resonance_shield_pool - 30.0) < 1e-6
+    assert abs(caster6.design_resonance_shield_timer - 10.0) < 1e-6
+    state7, caster7, _allies7, enemies7 = build(
+        149071,
+        allies=[],
+        enemies=[(4000.0, 5000.0, (325.0, 300.0))],
+    )
+    enemies7[0].heal(100.0)
+    assert abs(caster7.design_resonance_shield_pool) < 1e-6, "无盾时25超出20"
+    caster7.resonance_add_shield(10.0, state7)
+    enemies7[0].heal(100.0)
+    assert abs(caster7.design_resonance_shield_pool - 40.0) < 1e-6, "有盾时25在30内"
+    state8, caster8, _allies8, enemies8 = build(
+        149081,
+        allies=[],
+        enemies=[(4000.0, 5000.0, (315.0, 300.0))],
+    )
+    enemies8[0].heal(99.0)
+    assert abs(caster8.design_resonance_shield_pool - 29.0) < 1e-6
+    # 友方半径40→50
+    state9, caster9, allies9, _enemies9 = build(
+        149091,
+        allies=[(1000.0, 2000.0, (345.0, 300.0))],
+        enemies=[],
+    )
+    allies9[0].heal(100.0)
+    assert abs(caster9.design_resonance_shield_pool) < 1e-6, "45在40外且无盾"
+    caster9.resonance_add_shield(10.0, state9)
+    allies9[0].heal(100.0)
+    assert abs(caster9.design_resonance_shield_pool - 60.0) < 1e-6, "有盾后45在50内"
+
+    # 同频：护盾每消耗1点回复0.4生命（向下取整），仅共鸣护盾触发
+    state10, caster10, _allies10, enemies10 = build(149101)
+    caster10.resonance_add_shield(200.0, state10)
+    caster10.hp = 1000.0
+    caster10.take_damage(100.0, source=enemies10[0], damage_type="design_physical_probe", game_state=state10)
+    assert abs(caster10.hp - 1040.0) < 1e-6, "盾吸收100→回复40"
+    assert abs(caster10.design_resonance_shield_pool - 100.0) < 1e-6
+    assert abs(caster10.true_shield - 100.0) < 1e-6
+    assert abs(caster10.design_resonance_heal_flash - 0.25) < 1e-6 or caster10.design_resonance_heal_flash > 0
+    # 其他来源的真盾不触发共鸣护盾回血
+    state11, caster11, _allies11, enemies11 = build(149111)
+    caster11.true_shield = 100.0
+    caster11.hp = 1000.0
+    caster11.take_damage(100.0, source=enemies11[0], damage_type="design_physical_probe", game_state=state11)
+    assert abs(caster11.hp - 1000.0) < 1e-6
+    assert abs(caster11.design_resonance_shield_pool) < 1e-6
+    # 小数护盾消耗：1点→floor(0.4)=0
+    state12, caster12, _allies12, enemies12 = build(149121)
+    caster12.resonance_add_shield(1.0, state12)
+    caster12.hp = 1000.0
+    caster12.take_damage(1.0, source=enemies12[0], damage_type="design_physical_probe", game_state=state12)
+    assert abs(caster12.hp - 1000.0) < 1e-6
+    assert abs(caster12.design_resonance_shield_pool) < 1e-6
+
+    # 普攻命中+8；周围40内无人再+6；远处目标100（攻击范围内）
+    state13, caster13, _allies13, enemies13 = build(
+        149131,
+        allies=[],
+        enemies=[(5000.0, 5000.0, (100.0, 300.0))],
+    )
+    target13 = enemies13[0]
+    caster13.fire_basic_attack(target13, state13)
+    assert abs(caster13.mp) < 1e-6, "命中前不充能"
+    for _ in range(60):
+        state13["elapsed_time"] += 0.05
+        game.update_world_lists(state13, 0.05)
+        if target13.hp < 5000.0 - 1e-6:
+            break
+    assert abs(target13.hp - 4988.0) < 1e-6
+    assert abs(caster13.mp - 14.0) < 1e-6, "8基础+6空场"
+    assert caster13.design_resonance_lonely_flash > 0
+    # 目标330（40内）：只+8
+    state14, caster14, _allies14, enemies14 = build(
+        149141,
+        allies=[],
+        enemies=[(5000.0, 5000.0, (330.0, 300.0))],
+    )
+    fire_until_hit(state14, caster14, enemies14[0])
+    assert abs(caster14.mp - 8.0) < 1e-6
+    # 友方在40内也阻止空场兜底
+    state15, caster15, _allies15, enemies15 = build(
+        149151,
+        allies=[(2000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(5000.0, 5000.0, (100.0, 300.0))],
+    )
+    fire_until_hit(state15, caster15, enemies15[0])
+    assert abs(caster15.mp - 8.0) < 1e-6
+    # 充能封顶100
+    state16, caster16, _allies16, enemies16 = build(
+        149161,
+        mp=95.0,
+        allies=[],
+        enemies=[(5000.0, 5000.0, (330.0, 300.0))],
+    )
+    fire_until_hit(state16, caster16, enemies16[0])
+    assert abs(caster16.mp - 100.0) < 1e-6
+    # 99不能释放；满充能自动释放
+    state17, caster17, _allies17, enemies17 = build(
+        149171,
+        mp=99.0,
+        allies=[],
+        enemies=[(5000.0, 5000.0, (315.0, 300.0))],
+    )
+    caster17.cast_skill(state17)
+    assert abs(caster17.mp - 99.0) < 1e-6
+    assert abs(caster17.design_resonance_shield_pool) < 1e-6
+    state18, caster18, _allies18, enemies18 = build(
+        149181,
+        mp=100.0,
+        allies=[],
+        enemies=[(5000.0, 5000.0, (315.0, 300.0))],
+    )
+    caster18.process_effects(0.05, state18)
+    assert abs(caster18.mp) < 1e-6
+    assert abs(caster18.design_resonance_shield_pool - 375.0) < 1e-6
+
+    # 主动：半径30内敌250+友100=350；自身盾525；友方分175；减速1.5；半径外不受影响
+    state19, caster19, allies19, enemies19 = build(
+        149191,
+        mp=100.0,
+        allies=[
+            (1000.0, 2000.0, (320.0, 300.0)),
+            (2000.0, 2000.0, (340.0, 300.0)),
+        ],
+        enemies=[
+            (5000.0, 5000.0, (315.0, 300.0)),
+            (5000.0, 5000.0, (335.0, 300.0)),
+        ],
+    )
+    ally_in, ally_out = allies19
+    enemy_in, enemy_out = enemies19
+    caster19.cast_skill(state19)
+    assert abs(caster19.mp) < 1e-6
+    assert abs(enemy_in.hp - 4750.0) < 1e-6
+    assert abs(enemy_in.slow_timer - 1.5) < 1e-6
+    assert abs(enemy_out.hp - 5000.0) < 1e-6
+    assert abs(ally_in.hp - 900.0) < 1e-6
+    assert abs(ally_out.hp - 2000.0) < 1e-6
+    assert abs(caster19.design_resonance_shield_pool - 525.0) < 1e-6
+    assert abs(caster19.true_shield - 525.0) < 1e-6
+    assert abs(caster19.design_resonance_shield_timer - 10.0) < 1e-6
+    assert abs(ally_in.design_resonance_shield_pool - 175.0) < 1e-6
+    assert abs(ally_in.true_shield - 175.0) < 1e-6
+    assert abs(ally_in.design_resonance_shield_timer - 10.0) < 1e-6
+    assert abs(ally_out.design_resonance_shield_pool) < 1e-6
+    assert caster19.design_resonance_drain_timer > 0
+    assert state19["beam_events"]
+    # 敌方真实伤害无视护盾/减伤
+    state20, caster20, _allies20, enemies20 = build(
+        149201,
+        mp=100.0,
+        allies=[],
+        enemies=[(5000.0, 5000.0, (315.0, 300.0))],
+    )
+    enemy20 = enemies20[0]
+    enemy20.true_shield = 1000.0
+    enemy20.physical_resistance = 0.5
+    caster20.cast_skill(state20)
+    assert abs(enemy20.hp - 4750.0) < 1e-6
+    assert abs(enemy20.true_shield - 1000.0) < 1e-6
+    # 友方最低保留30%：650→只抽50→600；≤30%不抽
+    state21, caster21, allies21, enemies21 = build(
+        149211,
+        mp=100.0,
+        allies=[(650.0, 2000.0, (320.0, 300.0))],
+        enemies=[(5000.0, 5000.0, (315.0, 300.0))],
+    )
+    caster21.cast_skill(state21)
+    assert abs(allies21[0].hp - 600.0) < 1e-6, "5%=100但只能抽到30%线"
+    assert abs(caster21.design_resonance_shield_pool - 450.0) < 1e-6, "(250+50)×150%"
+    assert abs(allies21[0].design_resonance_shield_pool - 150.0) < 1e-6, "300×50%"
+    state22, caster22, allies22, enemies22 = build(
+        149221,
+        mp=100.0,
+        allies=[(600.0, 2000.0, (320.0, 300.0))],
+        enemies=[(5000.0, 5000.0, (315.0, 300.0))],
+    )
+    caster22.cast_skill(state22)
+    assert abs(allies22[0].hp - 600.0) < 1e-6
+    assert abs(allies22[0].design_resonance_shield_pool) < 1e-6, "≤30%不抽不分配"
+    assert abs(caster22.design_resonance_shield_pool - 375.0) < 1e-6
+    # 多名被抽友方：总量×50%均分并向下取整
+    state23, caster23, allies23, enemies23 = build(
+        149231,
+        mp=100.0,
+        allies=[
+            (1000.0, 2000.0, (310.0, 300.0)),
+            (1000.0, 2000.0, (290.0, 300.0)),
+        ],
+        enemies=[(5000.0, 5000.0, (300.0, 320.0))],
+    )
+    caster23.cast_skill(state23)
+    assert abs(caster23.design_resonance_shield_pool - 675.0) < 1e-6, "(250+200)×1.5=675"
+    assert abs(allies23[0].design_resonance_shield_pool - 112.0) < 1e-6, "450×50%/2=112.5→112"
+    assert abs(allies23[1].design_resonance_shield_pool - 112.0) < 1e-6
+    # 自身护盾上限60%=840：先有420被动盾，主动抽取后最多到840
+    state24, caster24, _allies24, enemies24 = build(
+        149241,
+        mp=100.0,
+        allies=[],
+        enemies=[
+            (5000.0, 5000.0, (315.0, 300.0)),
+            (5000.0, 5000.0, (300.0, 310.0)),
+        ],
+    )
+    caster24.resonance_add_shield(420.0, state24)
+    caster24.cast_skill(state24)
+    assert abs(caster24.design_resonance_shield_pool - 840.0) < 1e-6
+    assert abs(caster24.true_shield - 840.0) < 1e-6
+    # 主动护盾10秒消散；重复释放刷新并叠加至上限
+    state25, caster25, allies25, enemies25 = build(
+        149251,
+        mp=100.0,
+        allies=[(1000.0, 2000.0, (320.0, 300.0))],
+        enemies=[(5000.0, 5000.0, (315.0, 300.0))],
+    )
+    caster25.cast_skill(state25)
+    assert abs(caster25.design_resonance_shield_pool - 525.0) < 1e-6
+    caster25.update_resonance(5.0, state25)
+    caster25.mp = 100.0
+    caster25.cast_skill(state25)
+    assert abs(caster25.design_resonance_shield_pool - 840.0) < 1e-6, "525+525截断到840"
+    assert abs(caster25.design_resonance_shield_timer - 10.0) < 1e-6
+    assert abs(allies25[0].design_resonance_shield_pool - 350.0) < 1e-6
+    assert abs(allies25[0].design_resonance_shield_timer - 10.0) < 1e-6
+    # 护盾到期后清除真实护盾、池与范围扩展
+    caster25.update_resonance(10.1, state25)
+    allies25[0].update_resonance(10.1, state25)
+    assert abs(caster25.true_shield) < 1e-6
+    assert abs(caster25.design_resonance_shield_pool) < 1e-6
+    assert abs(caster25.resonance_radius_bonus()) < 1e-6
+    assert abs(allies25[0].true_shield) < 1e-6
+    assert abs(allies25[0].design_resonance_shield_pool) < 1e-6
+    # 无敌人/无友方：主动照常释放并清零充能
+    state26, caster26, _allies26, _enemies26 = build(149261, mp=100.0, allies=[], enemies=[])
+    caster26.cast_skill(state26)
+    assert abs(caster26.mp) < 1e-6
+    assert abs(caster26.design_resonance_shield_pool) < 1e-6
+    assert caster26.design_resonance_drain_timer > 0
+
+    print("[resonance] 共鸣咏者重做 OK（实际治疗共鸣 / 护盾10秒 / 盾耗转血 / 空场兜底 / 30半径汲取）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -19439,5 +19904,6 @@ if __name__ == "__main__":
     check_oathwarden_rework()
     check_hymnweaver_rework()
     check_twinshade_rework()
+    check_resonance_rework()
     check_boss_portraits()
     print("ALL PASS")
