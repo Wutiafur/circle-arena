@@ -4536,6 +4536,15 @@ TOKEN_DAMAGE_ROWS = {
         ("目标优先级", "刃痕层数最高→当前生命最低→就近"),
         ("主动充能", "每次普攻命中+10，上限100"),
     ],
+    "oath_ward": [
+        ("誓约护盾", "实际扣血40%转化；上限最大生命30%；存在时全伤害-20%"),
+        ("誓约层数", "每实际承受100生命伤害+1层，最多8层；每层减伤2%/移速+2%"),
+        ("链接结束", "每层回复最大生命2.5%（向下取整）并清空层数"),
+        ("誓约链接", "8秒；最近2名友方；60%伤害转移；每自然秒上限12%最大生命"),
+        ("嘲讽", "120半径；2秒；强制攻击自身"),
+        ("单人自保", "35%最大生命护盾；3秒内受伤-40%；不可叠加刷新"),
+        ("主动充能", "普攻+8；每承受200生命伤害+5；上限100；链接期间封禁"),
+    ],
     "accel_verdict": [
         ("悬剑阈值", "1200% 基础攻击力"),
         ("落剑伤害", "2500% 基础攻击力真实伤害（无视防御/减伤/护盾）"),
@@ -6890,11 +6899,12 @@ RIFTBLADE_GOLD_COLOR = (255, 208, 96)
 RIFTBLADE_WHITE_COLOR = (246, 252, 255)
 # 146 誓盾守卫（团队承伤型坦克：把队友 60% 受伤接到自己身上）
 OATHWARDEN_JOB_NAME = "DesignRole146_oathwarden"
-OATH_HP_SHIELD_RATIO = 0.35
+OATH_HP_SHIELD_RATIO = 0.40
 OATH_SHIELD_CAP_RATIO = 0.30
-OATH_SHIELD_REDUCTION = 0.10
+OATH_SHIELD_REDUCTION = 0.20
 OATH_STACK_MAX = 8
 OATH_TRANSFER_PER_STACK = 100.0
+OATH_STACK_DAMAGE_UNIT = 100.0
 OATH_STACK_REDUCTION = 0.02
 OATH_STACK_MOVE = 0.02
 OATH_STACK_HEAL_RATIO = 0.025
@@ -6909,6 +6919,13 @@ OATH_SOLO_REDUCTION = 0.40
 OATH_SOLO_DURATION = 3.0
 OATH_COLOR = (240, 184, 88)
 OATH_HILITE_COLOR = (255, 232, 178)
+OATH_DARK_GOLD_COLOR = (174, 122, 38)
+OATH_TRANSFER_COLOR = (224, 74, 54)
+OATH_PHANTOM_COLOR = (255, 216, 128)
+OATH_CHARGE_MAX = 100.0
+OATH_CHARGE_PER_ATTACK = 8.0
+OATH_CHARGE_DAMAGE_UNIT = 200.0
+OATH_CHARGE_ON_DAMAGE = 5.0
 # 终局坍缩：开战 75 秒后安全圈收缩（按人数提前：每多 1 人提前 1 秒），圈外持续递增真实伤害
 # 擂台模式超时效果（缩圈 / 强化 / 蚀血）
 DUEL_OVERTIME_SHRINK = "shrink"
@@ -7460,6 +7477,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole144_skyweaver": 100.0,
     # 145 断界剑豪：主动充能/MP上限100
     "DesignRole145_riftblade": 100.0,
+    # 146 誓盾守卫：主动充能/MP上限100
+    "DesignRole146_oathwarden": 100.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
@@ -7508,6 +7527,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole144_skyweaver": 10.0,
     # 145 断界剑豪：每次普攻命中固定+10主动充能
     "DesignRole145_riftblade": 10.0,
+    # 146 誓盾守卫：每次普攻命中固定+8主动充能（另承受伤害每200+5）
+    "DesignRole146_oathwarden": 8.0,
 }
 
 

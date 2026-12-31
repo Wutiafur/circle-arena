@@ -6601,7 +6601,12 @@ def cast_design_skill(caster, game_state, token=None):
         return caster.begin_hymn_domain(game_state)
     elif token == "oath_ward":
         # 146 誓盾守卫【誓盾共鸣】：链接最近 2 名同队队友，其受到伤害的 60% 转移给自己；无队友则自保
-        return caster.begin_oath_ward(game_state)
+        if caster.mp + 1e-6 < OATH_CHARGE_MAX:
+            return False
+        if not caster.begin_oath_ward(game_state):
+            return False
+        caster.mp = 0.0
+        return True
     elif token == "rites_burst":
         # 143 不死葬仪者【葬仪震荡】：90范围120%基础攻击真伤；每命中1名敌人叠护盾/生命增幅
         if caster.mp + 1e-6 < RESURGENT_CHARGE_MAX:

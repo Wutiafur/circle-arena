@@ -18055,6 +18055,398 @@ def check_riftblade_rework():
     print("[riftblade] 断界剑豪重做 OK（刃痕5层 / 瞬斩270% / 真伤引爆 / 刀痕170%衰减 / 视觉特效）")
 
 
+def check_oathwarden_rework():
+    """誓盾守卫：誓约护盾、铁誓回响、誓盾共鸣与团队承伤。"""
+    from game.character import Character
+
+    job = "DesignRole146_oathwarden"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "誓盾守卫"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 3800.0) < 1e-6
+    assert abs(data["attack_damage"] - 22.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.4) < 1e-6
+    assert abs(data["move_speed"] - 85.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 8.0) < 1e-6
+    assert abs(game.OATH_HP_SHIELD_RATIO - 0.40) < 1e-6
+    assert abs(game.OATH_SHIELD_CAP_RATIO - 0.30) < 1e-6
+    assert abs(game.OATH_SHIELD_REDUCTION - 0.20) < 1e-6
+    assert game.OATH_STACK_MAX == 8
+    assert abs(game.OATH_STACK_DAMAGE_UNIT - 100.0) < 1e-6
+    assert abs(game.OATH_STACK_REDUCTION - 0.02) < 1e-6
+    assert abs(game.OATH_STACK_MOVE - 0.02) < 1e-6
+    assert abs(game.OATH_STACK_HEAL_RATIO - 0.025) < 1e-6
+    assert abs(game.OATH_LINK_DURATION - 8.0) < 1e-6
+    assert abs(game.OATH_LINK_SHARE - 0.60) < 1e-6
+    assert game.OATH_LINK_MAX_ALLIES == 2
+    assert abs(game.OATH_TRANSFER_CAP_RATIO - 0.12) < 1e-6
+    assert abs(game.OATH_TAUNT_RADIUS - 120.0) < 1e-6
+    assert abs(game.OATH_TAUNT_DURATION - 2.0) < 1e-6
+    assert abs(game.OATH_SOLO_SHIELD_RATIO - 0.35) < 1e-6
+    assert abs(game.OATH_SOLO_REDUCTION - 0.40) < 1e-6
+    assert abs(game.OATH_SOLO_DURATION - 3.0) < 1e-6
+    assert abs(game.OATH_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.OATH_CHARGE_PER_ATTACK - 8.0) < 1e-6
+    assert abs(game.OATH_CHARGE_DAMAGE_UNIT - 200.0) < 1e-6
+    assert abs(game.OATH_CHARGE_ON_DAMAGE - 5.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻命中回复 8 点主动充能",
+        "每承受 200 点生命值伤害额外回复 5 点",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "誓盾守卫充能文案缺少: %s" % phrase
+    assert "6 点伤害" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "将本次实际扣血的 40% 转化为【誓约护盾】",
+        "上限为自身最大生命的 30%",
+        "护盾值大于 0 时，自身受到的所有伤害降低 20%",
+        "该减伤与誓约层数、自保减伤按加法叠加",
+        "每实际承受 100 点生命值伤害获得 1 层【誓约】",
+        "最多 8 层，无自然衰减",
+        "每层使自身受到伤害 -2%、移速 +2%（加法叠加）",
+        "仅在誓约链接结束时按每层回复自身最大生命 2.5%（向下取整）并清空层数",
+        "未链接时可正常累积，死亡后直接清零",
+        "每次普攻命中回复 8 点主动充能",
+        "每承受 200 点生命值伤害额外回复 5 点",
+        "有队友时，对自身 120 半径内敌人造成 2 秒嘲讽并强制其攻击自身",
+        "与最近 2 名友方建立持续 8 秒的誓约链接（不足 2 人链接全部）",
+        "链接成员受到的伤害 60% 转移至自身",
+        "每个自然秒内转移总量不超过自身最大生命的 12%",
+        "链接期间自身无法获得主动充能",
+        "无队友时，立即获得最大生命 35% 的护盾并在 3 秒内受到伤害 -40%",
+        "链接/自保/护盾均不可叠加，重复释放仅刷新持续时间、护盾值与嘲讽效果",
+    ):
+        assert phrase in description, "誓盾守卫技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "誓约护盾 实际扣血40%转化；上限最大生命30%；存在时全伤害-20%",
+        "誓约层数 每实际承受100生命伤害+1层，最多8层；每层减伤2%/移速+2%",
+        "链接结束 每层回复最大生命2.5%（向下取整）并清空层数",
+        "誓约链接 8秒；最近2名友方；60%伤害转移；每自然秒上限12%最大生命",
+        "嘲讽 120半径；2秒；强制攻击自身",
+        "单人自保 35%最大生命护盾；3秒内受伤-40%；不可叠加刷新",
+        "主动充能 普攻+8；每承受200生命伤害+5；上限100；链接期间封禁",
+    ):
+        assert phrase in rows_text, "誓盾守卫技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, allies=None, enemies=None):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 3800.0
+        caster.hp = 3800.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        ally_units = []
+        target_units = []
+        for index, pos in enumerate(allies or []):
+            ally = Character(
+                "DesignRole79_outlaw", id_base + 20 + index, pos, owner_id=1
+            )
+            ally.spawn_fx_timer = 0.0
+            ally.max_hp = 3000.0
+            ally.hp = 3000.0
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.base_physical_resistance = 1.0
+            ally.base_spell_resistance = 1.0
+            units.append(ally)
+            ally_units.append(ally)
+        for index, pos in enumerate(
+            enemies if enemies is not None else [(430.0, 300.0)]
+        ):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 40 + index, pos, owner_id=2
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = 5000.0
+            target.hp = 5000.0
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            target_units.append(target)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, ally_units, target_units
+
+    # 被动一：40%实际扣血转盾；层数/充能按实际扣血累计；无自然衰减
+    state0, caster0, _allies0, _enemies0 = build(146001)
+    caster0.take_damage(100.0, source=None, damage_type="design_physical_probe", game_state=state0)
+    assert abs(caster0.hp - 3700.0) < 1e-6
+    assert abs(caster0.true_shield - 40.0) < 1e-6
+    assert caster0.design_oath_stacks == 1
+    assert abs(caster0.design_oath_charge_accum - 100.0) < 1e-6
+    assert abs(caster0.mp) < 1e-6
+    assert abs(caster0.move_speed - 86.7) < 1e-6
+    assert caster0.design_oath_flash > 0
+    caster0.update_oath(5.0, state0)
+    assert abs(caster0.true_shield - 40.0) < 1e-6, "护盾不自然衰减"
+    assert caster0.design_oath_stacks == 1, "层数不自然衰减"
+    # 护盾存在：所有伤害-20%（含真实伤害）
+    state1, caster1, _allies1, _enemies1 = build(146011)
+    caster1.true_shield = 100.0
+    caster1.hp = 3000.0
+    caster1.take_damage(100.0, source=None, damage_type="true_probe", game_state=state1)
+    assert abs(caster1.hp - 3000.0) < 1e-6
+    assert abs(caster1.true_shield - 20.0) < 1e-6, "100真伤×80%=80由盾吸收"
+    # 减伤加法：护盾20% + 5层10% + 自保40% = 70%
+    caster1.true_shield = 100.0
+    caster1.design_oath_stacks = 5
+    caster1.design_oath_solo_timer = 3.0
+    caster1.hp = 3000.0
+    caster1.take_damage(100.0, source=None, damage_type="design_physical_probe", game_state=state1)
+    assert abs(caster1.hp - 3000.0) < 1e-6
+    assert abs(caster1.true_shield - 70.0) < 1e-6, "100×30%=30，盾100→70"
+    # 先减伤→扣盾→扣血→按实际扣血40%转盾
+    state2, caster2, _allies2, _enemies2 = build(146021)
+    caster2.true_shield = 50.0
+    caster2.hp = 3800.0
+    caster2.take_damage(100.0, source=None, damage_type="design_physical_probe", game_state=state2)
+    assert abs(caster2.hp - 3770.0) < 1e-6, "80伤害-50盾=30扣血"
+    assert abs(caster2.true_shield - 12.0) < 1e-6, "30×40%=12"
+    assert abs(caster2.design_oath_charge_accum - 30.0) < 1e-6
+    assert caster2.design_oath_stacks == 0
+
+    # 大伤害：40%转盾触发30%上限；每100伤害1层最多8层；每200伤害+5充能
+    state3, caster3, _allies3, _enemies3 = build(146031)
+    caster3.take_damage(3000.0, source=None, damage_type="design_physical_probe", game_state=state3)
+    assert abs(caster3.hp - 800.0) < 1e-6
+    assert abs(caster3.true_shield - 1140.0) < 1e-6, "3000×40%=1200，上限3800×30%=1140"
+    assert caster3.design_oath_stacks == 8
+    assert abs(caster3.move_speed - 98.6) < 1e-6
+    assert abs(caster3.mp - 75.0) < 1e-6, "3000/200×5=75"
+    # 200伤害恰好+5充能、2层、80盾
+    state4, caster4, _allies4, _enemies4 = build(146041)
+    caster4.take_damage(200.0, source=None, damage_type="design_physical_probe", game_state=state4)
+    assert abs(caster4.hp - 3600.0) < 1e-6
+    assert caster4.design_oath_stacks == 2
+    assert abs(caster4.mp - 5.0) < 1e-6
+    assert abs(caster4.true_shield - 80.0) < 1e-6
+
+    # 普攻+8；上限100；攻击间隔1.4
+    state5, caster5, _allies5, enemies5 = build(
+        146051, mp=0.0, enemies=[(330.0, 300.0)]
+    )
+    target5 = enemies5[0]
+    caster5.fire_basic_attack(target5, state5)
+    assert abs(caster5.mp - 8.0) < 1e-6
+    assert abs(caster5.attack_cooldown - 1.4) < 1e-6
+    assert abs(target5.hp - 4978.0) < 1e-6
+    caster5.mp = 95.0
+    caster5.fire_basic_attack(target5, state5)
+    assert abs(caster5.mp - 100.0) < 1e-6
+    # 99充能不可释放；无队友自动进入单人自保
+    state6, caster6, _allies6, _enemies6 = build(146061, mp=99.0)
+    caster6.cast_skill(state6)
+    assert abs(caster6.mp - 99.0) < 1e-6
+    assert abs(caster6.design_oath_solo_timer) < 1e-6
+    state7, caster7, _allies7, _enemies7 = build(146071, mp=100.0)
+    caster7.process_effects(0.1, state7)
+    assert abs(caster7.mp) < 1e-6
+    assert caster7.true_shield >= 1330.0
+    assert caster7.design_oath_solo_timer > 0
+
+    # 单人自保：35%护盾、3秒40%减伤、无嘲讽、不可叠加
+    state8, caster8, _allies8, enemies8 = build(
+        146081, mp=100.0, enemies=[(430.0, 300.0)]
+    )
+    caster8.cast_skill(state8)
+    assert abs(caster8.mp) < 1e-6
+    assert abs(caster8.true_shield - 1330.0) < 1e-6
+    assert abs(caster8.design_oath_solo_timer - 3.0) < 1e-6
+    assert abs(caster8.design_oath_link_timer) < 1e-6
+    assert enemies8[0].design_taunt_timer == 0.0, "单人模式不嘲讽"
+    assert caster8.design_oath_flash > 0
+    caster8.true_shield = 1000.0
+    caster8.design_oath_solo_timer = 0.5
+    caster8.mp = 100.0
+    caster8.cast_skill(state8)
+    assert abs(caster8.true_shield - 1330.0) < 1e-6, "护盾刷新值而非叠加"
+    assert abs(caster8.design_oath_solo_timer - 3.0) < 1e-6
+    # 仅自保40%：无盾无层，100→60
+    state9, caster9, _allies9, _enemies9 = build(146091)
+    caster9.design_oath_solo_timer = 3.0
+    caster9.take_damage(100.0, source=None, damage_type="design_physical_probe", game_state=state9)
+    assert abs(caster9.hp - 3740.0) < 1e-6
+    assert abs(caster9.true_shield - 24.0) < 1e-6
+    assert caster9.design_oath_stacks == 0, "实际只扣60，不足100层"
+    assert abs(caster9.design_oath_transfer_accum - 60.0) < 1e-6
+
+    # 有队友：嘲讽120/2秒、强制攻击自身；最近2名链接8秒
+    state10, caster10, allies10, enemies10 = build(
+        146101,
+        mp=100.0,
+        allies=[(320.0, 300.0), (500.0, 300.0), (700.0, 300.0)],
+        enemies=[(400.0, 300.0), (800.0, 300.0)],
+    )
+    caster10.cast_skill(state10)
+    assert abs(caster10.mp) < 1e-6
+    assert abs(caster10.design_oath_link_timer - 8.0) < 1e-6
+    assert caster10.design_oath_linked_ids == [allies10[0].id, allies10[1].id]
+    assert all(abs(a.design_oath_protect_timer - 8.0) < 1e-6 for a in allies10[:2])
+    assert abs(allies10[2].design_oath_protect_timer) < 1e-6
+    assert abs(enemies10[0].design_taunt_timer - 2.0) < 1e-6
+    assert enemies10[0].design_taunt_owner_id == 1
+    assert enemies10[0].design_taunt_target_id == caster10.id
+    assert enemies10[1].design_taunt_timer == 0.0
+    assert caster10.design_oath_slam_flash > 0
+    assert state10["beam_events"], "链接金色光带"
+    assert caster10.design_oath_solo_timer == 0.0
+
+    # 链接承伤：60%转移；自身护盾/减伤/扣血；链接期间不给充能
+    state11, caster11, allies11, _enemies11 = build(
+        146111,
+        mp=100.0,
+        allies=[(320.0, 300.0)],
+        enemies=[(400.0, 300.0)],
+    )
+    caster11.cast_skill(state11)
+    ally11 = allies11[0]
+    state11["elapsed_time"] = 1.0
+    ally11.take_damage(100.0, source=_enemies11[0], damage_type="design_physical_probe", game_state=state11)
+    assert abs(ally11.hp - 2960.0) < 1e-6, "队友承担40"
+    assert abs(caster11.hp - 3740.0) < 1e-6, "守卫承担60"
+    assert abs(caster11.true_shield - 24.0) < 1e-6
+    assert caster11.design_oath_stacks == 0
+    assert abs(caster11.mp) < 1e-6, "链接期间不获得充能"
+    assert abs(caster11.design_oath_window_used - 60.0) < 1e-6
+    assert caster11.design_oath_transfer_flash > 0
+    assert caster11.design_oath_flash > 0
+    # 链接期间普攻也不充能
+    caster11.fire_basic_attack(_enemies11[0], state11)
+    assert abs(caster11.mp) < 1e-6
+    # 链接期间自身受击不充能，但叠层
+    state12, caster12, _allies12, _enemies12 = build(
+        146121,
+        mp=100.0,
+        allies=[(320.0, 300.0)],
+    )
+    caster12.cast_skill(state12)
+    caster12.take_damage(200.0, source=None, damage_type="design_physical_probe", game_state=state12)
+    assert abs(caster12.mp) < 1e-6, "链接期间受击充能封禁"
+    assert caster12.design_oath_stacks == 2
+    assert abs(caster12.hp - 3600.0) < 1e-6
+
+    # 转移伤害也经过自身护盾/减伤：60→42，盾100→58
+    state13, caster13, allies13, _enemies13 = build(
+        146131,
+        mp=100.0,
+        allies=[(320.0, 300.0)],
+        enemies=[(400.0, 300.0)],
+    )
+    caster13.cast_skill(state13)
+    caster13.true_shield = 100.0
+    caster13.design_oath_stacks = 5
+    state13["elapsed_time"] = 1.0
+    allies13[0].take_damage(100.0, source=_enemies13[0], damage_type="design_physical_probe", game_state=state13)
+    assert abs(allies13[0].hp - 2960.0) < 1e-6
+    assert abs(caster13.hp - 3800.0) < 1e-6
+    assert abs(caster13.true_shield - 58.0) < 1e-6, "60×(1-20%盾-10%层)=42"
+
+    # 每自然秒12%上限：600→456转移；超出由队友承担；跨秒恢复
+    state14, caster14, allies14, _enemies14 = build(
+        146141,
+        mp=100.0,
+        allies=[(320.0, 300.0)],
+        enemies=[(400.0, 300.0)],
+    )
+    caster14.cast_skill(state14)
+    ally14 = allies14[0]
+    state14["elapsed_time"] = 1.0
+    ally14.take_damage(1000.0, source=_enemies14[0], damage_type="design_physical_probe", game_state=state14)
+    assert abs(ally14.hp - 2456.0) < 1e-6, "1000-456转移=544"
+    assert abs(caster14.hp - 3344.0) < 1e-6
+    assert abs(caster14.true_shield - 182.0) < 1e-6
+    assert caster14.design_oath_stacks == 4
+    assert abs(caster14.design_oath_window_used - 456.0) < 1e-6
+    assert abs(caster14.mp) < 1e-6
+    ally14.take_damage(100.0, source=_enemies14[0], damage_type="design_physical_probe", game_state=state14)
+    assert abs(ally14.hp - 2356.0) < 1e-6, "本秒额度用尽，100全部由队友承担"
+    assert abs(caster14.hp - 3344.0) < 1e-6
+    state14["elapsed_time"] = 2.0
+    ally14.take_damage(200.0, source=_enemies14[0], damage_type="design_physical_probe", game_state=state14)
+    assert abs(ally14.hp - 2276.0) < 1e-6
+    assert abs(caster14.design_oath_window_used - 120.0) < 1e-6
+    assert abs(caster14.true_shield - 95.6) < 1e-6, "120×(1-28%)=86.4，盾182→95.6"
+    assert abs(caster14.hp - 3344.0) < 1e-6
+
+    # 重复链接只刷新时长/嘲讽/保护；不结算层数；结束后按层回血并清层
+    state15, caster15, allies15, enemies15 = build(
+        146151,
+        mp=100.0,
+        allies=[(320.0, 300.0)],
+        enemies=[(400.0, 300.0)],
+    )
+    caster15.cast_skill(state15)
+    caster15.hp = 3000.0
+    caster15.design_oath_stacks = 5
+    caster15.mp = 100.0
+    caster15.cast_skill(state15)
+    assert abs(caster15.design_oath_link_timer - 8.0) < 1e-6
+    assert abs(caster15.hp - 3000.0) < 1e-6, "重复链接不回血"
+    assert caster15.design_oath_stacks == 5
+    assert abs(allies15[0].design_oath_protect_timer - 8.0) < 1e-6
+    assert abs(enemies15[0].design_taunt_timer - 2.0) < 1e-6
+    assert abs(caster15.mp) < 1e-6
+    caster15.update_oath(8.0, state15)
+    assert abs(caster15.design_oath_link_timer) < 1e-6
+    assert caster15.design_oath_stacks == 0
+    assert abs(caster15.hp - 3475.0) < 1e-6, "5×2.5%×3800=475"
+    assert abs(allies15[0].design_oath_protect_timer) < 1e-6
+    assert allies15[0].design_oath_guard_id is None
+    assert abs(caster15.move_speed - 85.0) < 1e-6
+    # 链接结束后恢复充能
+    caster15.fire_basic_attack(enemies15[0], state15)
+    assert abs(caster15.mp - 8.0) < 1e-6
+
+    # 死亡：层数直接清零、链接解除、不回血
+    state16, caster16, allies16, enemies16 = build(
+        146161,
+        mp=100.0,
+        allies=[(320.0, 300.0)],
+        enemies=[(400.0, 300.0)],
+    )
+    caster16.cast_skill(state16)
+    caster16.hp = 100.0
+    caster16.true_shield = 0.0
+    caster16.design_oath_stacks = 5
+    caster16.take_damage(1000.0, source=enemies16[0], damage_type="design_physical_probe", game_state=state16)
+    assert not caster16.alive
+    assert caster16.design_oath_stacks == 0
+    assert abs(caster16.design_oath_link_timer) < 1e-6
+    assert abs(allies16[0].design_oath_protect_timer) < 1e-6
+    assert abs(caster16.move_speed - 85.0) < 1e-6
+
+    # 无敌人仍可链接；process_effects 可单独推进链接结束
+    state17, caster17, allies17, _enemies17 = build(
+        146171, mp=100.0, allies=[(320.0, 300.0)], enemies=[]
+    )
+    caster17.cast_skill(state17)
+    assert abs(caster17.design_oath_link_timer - 8.0) < 1e-6
+    assert abs(caster17.mp) < 1e-6
+    caster17.process_effects(8.0, state17)
+    assert abs(caster17.design_oath_link_timer) < 1e-6
+    assert abs(allies17[0].design_oath_protect_timer) < 1e-6
+
+    print("[oathwarden] 誓盾守卫重做 OK（40%转盾 / 层数充能 / 链接承伤 / 单人自保 / 视觉）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -18194,5 +18586,6 @@ if __name__ == "__main__":
     check_rites_rework()
     check_starfall_rework()
     check_riftblade_rework()
+    check_oathwarden_rework()
     check_boss_portraits()
     print("ALL PASS")

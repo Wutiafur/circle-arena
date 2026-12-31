@@ -700,7 +700,10 @@ def draw_world(surface, game_state, label_font):
             end = pygame.Vector2(member.pos)
             direction = end - start
             length = direction.length()
-            pygame.draw.line(surface, OATH_COLOR, start, end, 2)
+            transfer_hot = float(getattr(guard, "design_oath_transfer_flash", 0.0)) > 0
+            band_color = OATH_TRANSFER_COLOR if transfer_hot else OATH_COLOR
+            pygame.draw.line(surface, band_color, start, end, 6 if transfer_hot else 4)
+            pygame.draw.line(surface, OATH_HILITE_COLOR, start, end, 1)
             if length <= 1.0:
                 continue
             unit_dir = direction / length
@@ -708,8 +711,9 @@ def draw_world(surface, game_state, label_font):
             along = (oath_elapsed * 46.0) % step
             while along < length:
                 point = start + unit_dir * along
-                pygame.draw.circle(surface, OATH_HILITE_COLOR, (round(point.x), round(point.y)), 3)
-                pygame.draw.circle(surface, OATH_COLOR, (round(point.x), round(point.y)), 5, 1)
+                dot_color = (255, 232, 214) if transfer_hot else OATH_HILITE_COLOR
+                pygame.draw.circle(surface, dot_color, (round(point.x), round(point.y)), 3)
+                pygame.draw.circle(surface, band_color, (round(point.x), round(point.y)), 6, 1)
                 along += step
 
 

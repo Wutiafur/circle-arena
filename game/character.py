@@ -917,6 +917,9 @@ class Character:
         self.design_oath_window_used = 0.0
         self.design_oath_solo_timer = 0.0
         self.design_oath_flash = 0.0
+        self.design_oath_transfer_flash = 0.0
+        self.design_oath_slam_flash = 0.0
+        self.design_oath_charge_accum = 0.0
         self._oath_transfer_incoming = False
         self._oath_base_move_speed = None
         # 147 圣咏医师：圣咏领域 / 余音池（被延迟结算的伤害）/ 余音回响排队
@@ -4975,12 +4978,16 @@ class Character:
 
     # ---------------- 146 誓盾守卫：誓约链接 / 誓约护盾 / 誓约层数 ----------------
     def oath_transfer_room(self, game_state):
-        """本秒还能从队友身上接过多少伤害（上限为自身最大生命的 12%/秒）。"""
+        """本自然秒还能从队友身上接过多少伤害（上限为自身最大生命的 12%/秒）。"""
         now = float(game_state.get("elapsed_time", 0.0)) if game_state is not None else 0.0
-        if now - self.design_oath_window_start >= 1.0:
-            self.design_oath_window_start = now
+        current_second = float(math.floor(now))
+        if current_second != float(self.design_oath_window_start):
+            self.design_oath_window_start = current_second
             self.design_oath_window_used = 0.0
-        return max(0.0, self.max_hp * OATH_TRANSFER_CAP_RATIO - self.design_oath_window_used)
+        cap = float(
+            math.floor(self.max_hp * OATH_TRANSFER_CAP_RATIO + 1e-9)
+        )
+        return max(0.0, cap - self.design_oath_window_used)
 
     def apply_oath_move_bonus(self):
         if self._oath_base_move_speed is None:
@@ -4988,17 +4995,10 @@ class Character:
         self.move_speed = self._oath_base_move_speed * (1.0 + OATH_STACK_MOVE * self.design_oath_stacks)
 
     def receive_oath_transfer(self, amount, source=None, damage_type="basic", game_state=None):
-        """146 誓盾守卫：接过队友转移来的伤害——记额度、叠【誓约】层数，再按自身抗性承受该伤害。"""
+        """146 誓盾守卫：接过队友转移来的伤害——记额度，再按自身减伤/护盾规则承受。"""
         if amount <= 0 or not self.alive:
             return
         self.design_oath_window_used += amount
-        if self.design_oath_stacks < OATH_STACK_MAX:
-            self.design_oath_transfer_accum += amount
-            while self.design_oath_transfer_accum >= OATH_TRANSFER_PER_STACK and self.design_oath_stacks < OATH_STACK_MAX:
-                self.design_oath_transfer_accum -= OATH_TRANSFER_PER_STACK
-                self.design_oath_stacks += 1
-                self.apply_oath_move_bonus()
-            self.design_oath_transfer_accum = min(self.design_oath_transfer_accum, OATH_TRANSFER_PER_STACK - 1e-6)
         if self._oath_transfer_incoming:
             return
         self._oath_transfer_incoming = True
@@ -5008,10 +5008,19 @@ class Character:
             self._oath_transfer_incoming = False
         if game_state is not None:
             self.design_oath_flash = max(self.design_oath_flash, 0.18)
+            self.design_oath_transfer_flash = max(self.design_oath_transfer_flash, 0.28)
+            spawn_attack_impact(
+                game_state, self.pos, OATH_TRANSFER_COLOR,
+                radius=24, thickness=3, burst_count=14,
+            )
+            spawn_attack_impact(
+                game_state, self.pos, OATH_HILITE_COLOR,
+                radius=34, thickness=2, burst_count=10,
+            )
             spawn_damage_text(game_state, self, 0.0, text="誓约 -%d" % round(amount), color=OATH_HILITE_COLOR)
 
     def begin_oath_ward(self, game_state):
-        """146 誓盾守卫【誓盾共鸣】：链接最近的 2 名同队队友，其受伤 60% 转移给自己。"""
+        """146 誓盾守卫【誓盾共鸣】：有队友时链接最近2人并嘲讽；无队友时35%盾+3秒40%减伤。"""
         self.design_oath_flash = 0.45
         allies = [
             unit
@@ -5019,20 +5028,45 @@ class Character:
             if unit.alive and unit is not self and unit.owner_id == self.owner_id
         ]
         allies.sort(key=lambda unit: (unit.pos - self.pos).length_squared())
-        linked = allies[:OATH_LINK_MAX_ALLIES]
+        was_linked = bool(self.design_oath_link_timer > 0 and self.design_oath_linked_ids)
+        active_linked = []
+        if was_linked:
+            by_id = {unit.id: unit for unit in allies}
+            active_linked = [
+                by_id[linked_id]
+                for linked_id in self.design_oath_linked_ids
+                if linked_id in by_id
+            ]
+        if active_linked:
+            linked = active_linked
+        else:
+            linked = allies[:OATH_LINK_MAX_ALLIES]
         if not linked:
-            # 无同队队友：改为自保（35% 最大生命护盾 + 3 秒 40% 减伤）
-            self.add_true_shield(self.max_hp * OATH_SOLO_SHIELD_RATIO)
+            # 无友方：若之前仍有链接则先断开结算，再进入单人自保
+            if was_linked:
+                self.end_oath_link(game_state)
+            solo_shield = float(
+                math.floor(self.max_hp * OATH_SOLO_SHIELD_RATIO + 1e-9)
+            )
+            # 单人护盾不可叠加：刷新自身护盾值，不追加层数
+            self.true_shield = max(float(self.true_shield), solo_shield)
             self.design_oath_solo_timer = OATH_SOLO_DURATION
-            spawn_attack_impact(game_state, self.pos, OATH_HILITE_COLOR, radius=30, thickness=3, burst_count=16)
+            self.design_oath_link_timer = 0.0
+            self.design_oath_linked_ids = []
+            spawn_attack_impact(game_state, self.pos, OATH_HILITE_COLOR, radius=38, thickness=4, burst_count=22)
+            spawn_attack_impact(game_state, self.pos, OATH_COLOR, radius=48, thickness=3, burst_count=18)
+            spawn_attack_impact(game_state, self.pos, (255, 248, 224), radius=58, thickness=2, burst_count=12)
             return True
+        fresh_link = not was_linked or not active_linked
+        if fresh_link:
+            self.design_oath_window_start = -999.0
+            self.design_oath_window_used = 0.0
         for ally in linked:
             ally.design_oath_guard_id = self.id
             ally.design_oath_protect_timer = OATH_LINK_DURATION
         self.design_oath_linked_ids = [ally.id for ally in linked]
         self.design_oath_link_timer = OATH_LINK_DURATION
-        self.design_oath_window_start = -999.0
-        self.design_oath_window_used = 0.0
+        self.design_oath_solo_timer = 0.0
         # 起手嘲讽：把压力拉到自己身上
         for enemy in get_targetables(game_state):
             if not enemy.alive or enemy.owner_id == self.owner_id:
@@ -5041,13 +5075,19 @@ class Character:
                 continue
             enemy.design_taunt_timer = max(getattr(enemy, "design_taunt_timer", 0.0), OATH_TAUNT_DURATION)
             enemy.design_taunt_owner_id = self.owner_id
-        spawn_attack_impact(game_state, self.pos, OATH_COLOR, radius=34, thickness=4, burst_count=22)
+            enemy.design_taunt_target_id = self.id
+        self.design_oath_slam_flash = 0.4
+        spawn_attack_impact(game_state, self.pos, OATH_COLOR, radius=52, thickness=4, burst_count=28)
+        spawn_attack_impact(game_state, self.pos, OATH_HILITE_COLOR, radius=38, thickness=3, burst_count=20)
+        spawn_attack_impact(game_state, self.pos, (188, 166, 132), radius=66, thickness=2, burst_count=18)
+        game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.14)
+        game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 5.0)
         for ally in linked:
             game_state["beam_events"].append(BeamEvent(self.pos, ally.pos, OATH_HILITE_COLOR))
         return True
 
     def end_oath_link(self, game_state):
-        """链接结束：解除对队友的保护，清空层数并每层回复 2.5% 最大生命。"""
+        """链接结束：解除保护，按誓约层数每层回复2.5%最大生命（向下取整）并清空层数。"""
         stacks = self.design_oath_stacks
         if game_state is not None:
             for unit in game_state.get("characters", []):
@@ -5055,19 +5095,34 @@ class Character:
                     unit.design_oath_guard_id = None
                     unit.design_oath_protect_timer = 0.0
         self.design_oath_linked_ids = []
+        self.design_oath_link_timer = 0.0
         self.design_oath_stacks = 0
         self.design_oath_transfer_accum = 0.0
         self.apply_oath_move_bonus()
         if stacks > 0 and self.alive:
-            heal_amount = self.max_hp * OATH_STACK_HEAL_RATIO * stacks
+            heal_amount = float(
+                math.floor(
+                    self.max_hp * OATH_STACK_HEAL_RATIO * stacks + 1e-9
+                )
+            )
             self.heal(heal_amount)
             if game_state is not None:
                 spawn_damage_text(game_state, self, 0.0, text="+%d" % round(heal_amount), color=OATH_HILITE_COLOR)
-                spawn_attack_impact(game_state, self.pos, OATH_COLOR, radius=26, thickness=3, burst_count=14)
+                spawn_attack_impact(game_state, self.pos, OATH_COLOR, radius=38, thickness=4, burst_count=22)
+                spawn_attack_impact(game_state, self.pos, OATH_HILITE_COLOR, radius=50, thickness=3, burst_count=18)
+                spawn_attack_impact(game_state, self.pos, (255, 244, 206), radius=62, thickness=2, burst_count=12)
 
     def update_oath(self, dt, game_state):
         if self.design_oath_flash > 0:
             self.design_oath_flash = max(0.0, self.design_oath_flash - dt)
+        if self.design_oath_transfer_flash > 0:
+            self.design_oath_transfer_flash = max(
+                0.0, self.design_oath_transfer_flash - dt
+            )
+        if self.design_oath_slam_flash > 0:
+            self.design_oath_slam_flash = max(
+                0.0, self.design_oath_slam_flash - dt
+            )
         if self.design_oath_solo_timer > 0:
             self.design_oath_solo_timer = max(0.0, self.design_oath_solo_timer - dt)
         # 被保护的一方：守卫阵亡或计时结束即解除
@@ -9097,7 +9152,14 @@ class Character:
             # 139 虚蓝咒士：普攻命中后获得12点主动充能（不受回蓝封禁影响）
             self.add_aether_charge(AETHER_CHARGE_PER_ATTACK)
         # 144 的主动充能改为在普攻命中时结算（见角色144的投射物 on_hit）。
-        if self.config["mp_mode"] == "attack_count" and self.job_name != STAR_JOB_NAME:
+        if (
+            self.config["mp_mode"] == "attack_count"
+            and self.job_name != STAR_JOB_NAME
+            and not (
+                self.job_name == OATHWARDEN_JOB_NAME
+                and self.design_oath_link_timer > 0
+            )
+        ):
             self.gain_mp(self.config["mp_rate"], "attack")
         if self.job_name == "Illusionist" and self.illusion_mirror_stacks > 0:
             self.illusion_mirror_timer = ILLUSION_MIRROR_DURATION
@@ -9915,14 +9977,22 @@ class Character:
                 damage *= 1.0 + WILD_BREW_PENALTY
             if self.design_corrupted_blood > 0 and str(damage_type).startswith("design_spell_"):
                 damage *= 1.0 - SPARROW_SPELL_REDUCTION
-        # 146 誓盾守卫：护盾减伤 / 誓约层数减伤 / 无队友时的自保减伤
-        if self.job_name == OATHWARDEN_JOB_NAME and damage > 0:
-            if self.true_shield > 0 and not is_true_damage:
-                damage *= 1.0 - OATH_SHIELD_REDUCTION
-            if self.design_oath_stacks > 0:
-                damage *= 1.0 - OATH_STACK_REDUCTION * min(OATH_STACK_MAX, self.design_oath_stacks)
+        # 146 誓盾守卫：护盾20% + 誓约层数2%/层 + 自保40% 的减伤按加法叠加（含真实伤害）
+        if (
+            self.job_name == OATHWARDEN_JOB_NAME
+            and damage > 0
+            and not ignore_damage_reductions
+        ):
+            total_reduction = 0.0
+            if self.true_shield > 0:
+                total_reduction += OATH_SHIELD_REDUCTION
+            total_reduction += OATH_STACK_REDUCTION * min(
+                OATH_STACK_MAX, int(self.design_oath_stacks)
+            )
             if self.design_oath_solo_timer > 0:
-                damage *= 1.0 - OATH_SOLO_REDUCTION
+                total_reduction += OATH_SOLO_REDUCTION
+            if total_reduction > 0:
+                damage *= max(0.0, 1.0 - total_reduction)
         # 148 双相刺影【影相】：脆皮代价 —— 受到伤害 +10%（双相共振期间免疫该代价）
         if (
             self.job_name == TWINSHADE_JOB_NAME
@@ -10687,7 +10757,10 @@ class Character:
                 self.design_oath_protect_timer = 0.0
                 self.design_oath_guard_id = None
             else:
-                transfer = min(damage * OATH_LINK_SHARE, oath_guard.oath_transfer_room(game_state))
+                transfer = min(
+                    float(math.floor(damage * OATH_LINK_SHARE + 1e-9)),
+                    oath_guard.oath_transfer_room(game_state),
+                )
                 if transfer > 0:
                     damage -= transfer
                     self._oath_transfer_incoming = True
@@ -10772,6 +10845,7 @@ class Character:
                 RESURGENT_JOB_NAME,
                 STAR_JOB_NAME,
                 RIFTBLADE_JOB_NAME,
+                OATHWARDEN_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -10937,11 +11011,55 @@ class Character:
                 source.take_damage(damage * self.campaign_reflect, source=None,
                                    damage_type="design_true_reflect", game_state=game_state)
         handle_equilibrium_thresholds(self, pre_damage_hp, source_character, game_state, ignore_equilibrium_thresholds=ignore_equilibrium_thresholds)
-        # 146 誓盾守卫【誓约之躯】：受到的实际伤害 35% 转化为【誓约护盾】（上限 30% 最大生命）
-        if self.job_name == OATHWARDEN_JOB_NAME and actual_damage_taken > 0 and self.hp > 0:
-            oath_room = self.max_hp * OATH_SHIELD_CAP_RATIO - self.true_shield
-            if oath_room > 0:
-                self.true_shield += min(oath_room, actual_damage_taken * OATH_HP_SHIELD_RATIO)
+        # 146 誓盾守卫【誓约之躯 / 铁誓回响 / 受击充能】：
+        # 实际扣血→40%转护盾（上限30%）→每100伤害叠1层誓约→每200伤害+5充能（链接期间封禁）
+        if self.job_name == OATHWARDEN_JOB_NAME and self.hp > 0:
+            actual_life_loss = max(
+                0.0,
+                min(float(pre_damage_hp), float(actual_damage_taken)),
+            )
+            if actual_life_loss > 0:
+                oath_gain = float(
+                    math.floor(
+                        actual_life_loss * OATH_HP_SHIELD_RATIO + 1e-9
+                    )
+                )
+                oath_cap = float(
+                    math.floor(
+                        self.max_hp * OATH_SHIELD_CAP_RATIO + 1e-9
+                    )
+                )
+                oath_room = max(0.0, oath_cap - float(self.true_shield))
+                if oath_room > 0 and oath_gain > 0:
+                    gained = min(oath_room, oath_gain)
+                    self.true_shield = float(self.true_shield) + gained
+                    if game_state is not None and gained > 0:
+                        self.design_oath_flash = max(
+                            self.design_oath_flash, 0.14
+                        )
+                        spawn_attack_impact(
+                            game_state, self.pos, OATH_HILITE_COLOR,
+                            radius=12, thickness=2, burst_count=6,
+                        )
+                if self.design_oath_stacks < OATH_STACK_MAX:
+                    self.design_oath_transfer_accum += actual_life_loss
+                    changed = False
+                    while (
+                        self.design_oath_transfer_accum >= OATH_STACK_DAMAGE_UNIT
+                        and self.design_oath_stacks < OATH_STACK_MAX
+                    ):
+                        self.design_oath_transfer_accum -= OATH_STACK_DAMAGE_UNIT
+                        self.design_oath_stacks += 1
+                        changed = True
+                    if self.design_oath_stacks >= OATH_STACK_MAX:
+                        self.design_oath_transfer_accum = 0.0
+                    if changed:
+                        self.apply_oath_move_bonus()
+                if self.design_oath_link_timer <= 0:
+                    self.design_oath_charge_accum += actual_life_loss
+                    while self.design_oath_charge_accum >= OATH_CHARGE_DAMAGE_UNIT:
+                        self.design_oath_charge_accum -= OATH_CHARGE_DAMAGE_UNIT
+                        self.gain_mp(OATH_CHARGE_ON_DAMAGE, "oath_damage_taken")
         if self.is_phoenix() and self.design_phoenix_egg_timer > 0:
             if self.design_phoenix_egg_shield <= 0:
                 self.hp = 0.0
@@ -11295,6 +11413,20 @@ class Character:
                 return damage
             self.hp = 0
             self.alive = False
+            if self.job_name == OATHWARDEN_JOB_NAME:
+                # 死亡：誓约层数直接清零，解除链接但不结算回血
+                self.design_oath_stacks = 0
+                self.design_oath_transfer_accum = 0.0
+                self.design_oath_charge_accum = 0.0
+                self.design_oath_solo_timer = 0.0
+                self.design_oath_link_timer = 0.0
+                self.design_oath_linked_ids = []
+                self.apply_oath_move_bonus()
+                if game_state is not None:
+                    for unit in game_state.get("characters", []):
+                        if getattr(unit, "design_oath_guard_id", None) == self.id:
+                            unit.design_oath_guard_id = None
+                            unit.design_oath_protect_timer = 0.0
             if self.job_name == BASTION_JOB_NAME:
                 self.set_bastion_charge(0.0)
             if self.job_name == COLOSSUS_JOB_NAME:
@@ -13180,6 +13312,10 @@ class Character:
         if not getattr(self, "_riftblade_update_ran", False):
             self.update_riftblade(dt, game_state)
         self._riftblade_update_ran = False
+        # 146 誓盾守卫：支持通过 process_effects 单独推进链接/自保/保护计时
+        if not getattr(self, "_oath_update_ran", False):
+            self.update_oath(dt, game_state)
+        self._oath_update_ran = False
         # 139 虚蓝咒士：支持通过 process_effects 推进护体额度、封蓝、冷却与法抗削减
         if self.job_name == AETHER_JOB_NAME:
             if not getattr(self, "_aether_update_ran", False):
@@ -14456,6 +14592,7 @@ class Character:
         self.update_rift_mark(dt, game_state)
         self._riftblade_update_ran = True
         self.update_riftblade(dt, game_state)
+        self._oath_update_ran = True
         self.update_oath(dt, game_state)
         self.update_hymn(dt, game_state)
         self.update_twin(dt, game_state)
@@ -15303,21 +15440,76 @@ class Character:
                 aura_radius = round(self.radius + 9 + pulse * 3)
                 pygame.draw.circle(surface, RIFTBLADE_WHITE_COLOR, center, aura_radius, 2)
                 pygame.draw.circle(surface, RIFTBLADE_HILITE_COLOR, center, aura_radius + 3, 1)
-        # 146 誓盾守卫：誓约护盾环（琥珀）+ 头顶誓约层数刻度 + 接过伤害的闪光
+        # 146 誓盾守卫：鎏金誓约光盾/符文、满盾深金纹章、层数刻痕、8层骑士气场
         if self.job_name == OATHWARDEN_JOB_NAME:
             if self.true_shield > 0:
-                shield_ratio = clamp(self.true_shield / max(1.0, self.max_hp * OATH_SHIELD_CAP_RATIO), 0.0, 1.0)
-                shield_radius = round(self.radius + 8 + shield_ratio * 5)
-                pygame.draw.circle(surface, OATH_COLOR, center, shield_radius, 2)
+                shield_cap = max(1.0, self.max_hp * OATH_SHIELD_CAP_RATIO)
+                shield_ratio = clamp(self.true_shield / shield_cap, 0.0, 1.5)
+                full_shield = self.true_shield >= shield_cap - 1e-6
+                shield_radius = round(self.radius + 8 + min(1.5, shield_ratio) * 5)
+                shield_color = OATH_DARK_GOLD_COLOR if full_shield else OATH_COLOR
+                pygame.draw.circle(surface, shield_color, center, shield_radius, 3)
                 pygame.draw.circle(surface, OATH_HILITE_COLOR, center, shield_radius + 3, 1)
+                # 盾面誓约符文刻线（随护盾值增强）
+                rune_count = max(3, min(8, int(round(3 + shield_ratio * 5))))
+                for rune_index in range(rune_count):
+                    rune_angle = math.tau * rune_index / rune_count + self.design_oath_flash * 2.0
+                    inner = pygame.Vector2(center) + pygame.Vector2(math.cos(rune_angle), math.sin(rune_angle)) * (shield_radius - 4)
+                    outer = pygame.Vector2(center) + pygame.Vector2(math.cos(rune_angle), math.sin(rune_angle)) * (shield_radius + 1)
+                    pygame.draw.line(surface, OATH_HILITE_COLOR, inner, outer, 2)
+                if full_shield:
+                    # 满盾：完整誓约纹章（十字+菱形核心）
+                    pygame.draw.circle(surface, OATH_DARK_GOLD_COLOR, center, shield_radius + 7, 2)
+                    pygame.draw.line(surface, OATH_DARK_GOLD_COLOR, (center[0] - shield_radius, center[1]), (center[0] + shield_radius, center[1]), 2)
+                    pygame.draw.line(surface, OATH_DARK_GOLD_COLOR, (center[0], center[1] - shield_radius), (center[0], center[1] + shield_radius), 2)
+                    pygame.draw.polygon(
+                        surface, OATH_HILITE_COLOR,
+                        [(center[0], center[1] - 8), (center[0] + 5, center[1]), (center[0], center[1] + 8), (center[0] - 5, center[1])],
+                    )
+            if self.design_oath_solo_timer > 0:
+                # 单人自保：1.5倍光盾 + 多层环形防御光幕
+                pulse = 0.5 + 0.5 * math.sin(self.design_oath_solo_timer * 9.0)
+                for extra in (14, 20, 27):
+                    pygame.draw.circle(
+                        surface,
+                        OATH_HILITE_COLOR if extra != 20 else OATH_COLOR,
+                        center,
+                        round(self.radius + extra + pulse * 2),
+                        2,
+                    )
             if self.design_oath_stacks > 0:
                 pip_y = center[1] - self.radius - 14
                 for index in range(OATH_STACK_MAX):
                     pip_x = center[0] - (OATH_STACK_MAX - 1) * 3 + index * 6
                     pip_color = OATH_HILITE_COLOR if index < self.design_oath_stacks else (92, 82, 62)
                     pygame.draw.circle(surface, pip_color, (pip_x, pip_y), 2)
+                if self.design_oath_stacks >= OATH_STACK_MAX:
+                    # 8层满层：金色光流环 + 背后骑士虚影
+                    pulse = 0.5 + 0.5 * math.sin(self.design_oath_flash * 8.0 + 1.3)
+                    pygame.draw.circle(surface, OATH_PHANTOM_COLOR, center, round(self.radius + 11 + pulse * 2), 2)
+                    phantom_y = center[1] - self.radius - 28
+                    pygame.draw.circle(surface, OATH_PHANTOM_COLOR, (center[0], phantom_y), 8, 2)
+                    pygame.draw.polygon(
+                        surface, OATH_PHANTOM_COLOR,
+                        [(center[0] - 10, phantom_y + 22), (center[0], phantom_y + 8), (center[0] + 10, phantom_y + 22)],
+                        2,
+                    )
+                    pygame.draw.line(surface, OATH_PHANTOM_COLOR, (center[0], phantom_y + 22), (center[0], phantom_y + 40), 2)
             if self.design_oath_flash > 0:
                 pygame.draw.circle(surface, OATH_HILITE_COLOR, center, round(self.radius + 12 + self.design_oath_flash * 18), 2)
+            if self.design_oath_transfer_flash > 0:
+                pygame.draw.circle(surface, OATH_TRANSFER_COLOR, center, round(self.radius + 16 + self.design_oath_transfer_flash * 24), 3)
+            if self.design_oath_slam_flash > 0:
+                pygame.draw.circle(surface, OATH_COLOR, center, round(self.radius + 24 + (0.4 - self.design_oath_slam_flash) * 80), 2)
+        # 嘲讽目标：头顶金色挑衅标记
+        if (
+            getattr(self, "design_taunt_timer", 0.0) > 0
+            and getattr(self, "design_taunt_target_id", None) is not None
+        ):
+            taunt_y = center[1] - self.radius - 27
+            pygame.draw.circle(surface, OATH_HILITE_COLOR, (center[0], taunt_y), 8, 2)
+            pygame.draw.line(surface, OATH_TRANSFER_COLOR, (center[0], taunt_y - 4), (center[0], taunt_y + 1), 2)
+            pygame.draw.circle(surface, OATH_TRANSFER_COLOR, (center[0], taunt_y + 4), 1)
         # 146 誓盾守卫：被保护的队友头顶金色小盾
         if self.design_oath_protect_timer > 0 and self.design_oath_guard_id is not None:
             badge_x = center[0]
