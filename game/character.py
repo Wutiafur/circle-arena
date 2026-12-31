@@ -3941,7 +3941,7 @@ class Character:
         # 悬剑正常落剑后：目标本场永久残留 5% 伤害加深。
         self.design_damocles_residual_bonus += VERDICT_RESIDUAL_DROP_BONUS
 
-    def apply_star_mark(self, target, game_state=None):
+    def apply_starfall_mark(self, target, game_state=None):
         """144 苍穹术士【星标】：普攻命中挂 1 层（最多 3 层，6 秒刷新）。"""
         if target is None or not getattr(target, "alive", False):
             return
@@ -6200,13 +6200,13 @@ class Character:
         if game_state is not None:
             spawn_attack_impact(game_state, self.pos, STAR_PIERCER_COLOR, radius=12, thickness=2, burst_count=6)
 
-    def apply_star_mark(self, target, game_state=None):
+    def apply_star_piercer_mark(self, target, game_state=None):
         """【星痕】：叠层（上限 4）；已满 4 层时本次命中引爆 6% 已损失生命真伤并清空。"""
         if target is None or not getattr(target, "alive", False):
             return 0.0
         if not hasattr(target, "design_star_mark"):
             return 0.0
-        if target.design_star_mark >= STAR_MARK_MAX:
+        if target.design_star_mark >= STAR_PIERCE_MARK_MAX:
             missing = max(0.0, float(getattr(target, "max_hp", 0.0)) - float(getattr(target, "hp", 0.0)))
             burst = missing * STAR_MARK_EXPLODE_MISSING_RATIO
             target.design_star_mark = 0
@@ -6222,9 +6222,15 @@ class Character:
                     spawn_attack_impact(game_state, target.pos, STAR_PIERCER_COLOR, radius=26, thickness=3, burst_count=14)
                 return dealt
             return 0.0
-        target.design_star_mark = min(STAR_MARK_MAX, int(target.design_star_mark) + 1)
+        target.design_star_mark = min(STAR_PIERCE_MARK_MAX, int(target.design_star_mark) + 1)
         target.design_star_mark_timer = STAR_MARK_DURATION
         return 0.0
+
+    def apply_star_mark(self, target, game_state=None):
+        """兼容入口：144 使用星陨星标，151 使用星痕；避免同名方法互相覆盖。"""
+        if self.job_name == STAR_JOB_NAME:
+            return self.apply_starfall_mark(target, game_state)
+        return self.apply_star_piercer_mark(target, game_state)
 
     def begin_star_pierce(self, center):
         self.design_star_pierce_active = True
@@ -6256,7 +6262,7 @@ class Character:
             damage = STAR_PIERCE_DAMAGE * self.star_momentum_multiplier()
             unit.take_damage(damage, source=self, damage_type="design_physical_star_pierce", game_state=game_state)
             if isinstance(unit, Character):
-                self.apply_star_mark(unit, game_state)
+                self.apply_star_piercer_mark(unit, game_state)
             pierced += 1
             spawn_attack_impact(game_state, unit.pos, STAR_PIERCER_COLOR, radius=12, thickness=2, burst_count=8)
         if pierced:
@@ -8956,7 +8962,8 @@ class Character:
         if self.job_name == AETHER_JOB_NAME:
             # 139 虚蓝咒士：普攻命中后获得12点主动充能（不受回蓝封禁影响）
             self.add_aether_charge(AETHER_CHARGE_PER_ATTACK)
-        if self.config["mp_mode"] == "attack_count":
+        # 144 的主动充能改为在普攻命中时结算（见角色144的投射物 on_hit）。
+        if self.config["mp_mode"] == "attack_count" and self.job_name != STAR_JOB_NAME:
             self.gain_mp(self.config["mp_rate"], "attack")
         if self.job_name == "Illusionist" and self.illusion_mirror_stacks > 0:
             self.illusion_mirror_timer = ILLUSION_MIRROR_DURATION
@@ -10625,6 +10632,7 @@ class Character:
                 EQUILIBRIUM_JOB_NAME,
                 VERDICT_JOB_NAME,
                 RESURGENT_JOB_NAME,
+                STAR_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -13022,6 +13030,10 @@ class Character:
         if not getattr(self, "_rites_update_ran", False):
             self.update_rites(dt, game_state)
         self._rites_update_ran = False
+        # 144 苍穹术士：支持通过 process_effects 单独推进星标计时
+        if not getattr(self, "_star_mark_update_ran", False):
+            self.update_star_mark(dt, game_state)
+        self._star_mark_update_ran = False
         # 139 虚蓝咒士：支持通过 process_effects 推进护体额度、封蓝、冷却与法抗削减
         if self.job_name == AETHER_JOB_NAME:
             if not getattr(self, "_aether_update_ran", False):
@@ -14286,6 +14298,7 @@ class Character:
         self.update_verdict(dt, game_state)
         self._rites_update_ran = True
         self.update_rites(dt, game_state)
+        self._star_mark_update_ran = True
         self.update_star_mark(dt, game_state)
         self.update_elementalist(dt, game_state)
         self.update_sentinel_status(dt, game_state)

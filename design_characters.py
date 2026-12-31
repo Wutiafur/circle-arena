@@ -302,7 +302,7 @@ ROLE_CONFIG_OVERRIDES = {
     141: {"skill_token": "jurist_ban", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 8.0},
     142: {"skill_token": "accel_verdict", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 10.0},
     143: {"skill_token": "rites_burst", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 8.0},
-    144: {"skill_token": "starfall", "basic_damage_kind": "spell", "mp_mode": "passive", "mp_rate": 8.0},
+    144: {"skill_token": "starfall", "basic_damage_kind": "spell", "mp_mode": "attack_count", "mp_rate": 10.0},
     145: {"skill_token": "tenfold_rift", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 5.0},
     146: {"skill_token": "oath_ward", "basic_damage_kind": "physical", "mp_mode": "damage_taken_scaled", "mp_rate": 1.0 / 6.0},
     147: {"skill_token": "hymn_domain", "basic_damage_kind": "spell", "mp_mode": "healing_scaled", "mp_rate": 10.0 / 70.0},

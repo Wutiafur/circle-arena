@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """世界层：刷怪 / 场景绘制 / 游戏状态创建 / 世界列表更新（顶层消费者）。"""
 import random
+import math
 
 import pygame
 
@@ -210,34 +211,47 @@ def update_world_lists(game_state, dt):
             game_state["global_rain_owner"] = None
             game_state["rain_splashes"] = []
 
-    # 144 苍穹术士【星陨天穹】：每 0.5 秒落一颗流星（优先星标目标），结束时全场 120 法伤
+    # 144 苍穹术士【星陨天穹】：5秒50颗流星；70%追击最高星标，30%随机敌方落点；结束全场炸裂
     if game_state.get("global_starfall_timer", 0.0) > 0:
         game_state["global_starfall_timer"] = max(0.0, game_state["global_starfall_timer"] - dt)
+        if game_state["global_starfall_timer"] < 1e-9:
+            game_state["global_starfall_timer"] = 0.0
         game_state["global_starfall_tick"] += dt
         owner_id = game_state.get("global_starfall_owner")
         while (
-            game_state["global_starfall_tick"] >= STARFALL_INTERVAL
-            and game_state.get("global_starfall_spawned", 0) < STARFALL_TOTAL
+            game_state.get("global_starfall_spawned", 0) < STARFALL_TOTAL
+            and (
+                game_state["global_starfall_tick"] >= STARFALL_INTERVAL - 1e-9
+                or game_state["global_starfall_timer"] <= 0
+            )
         ):
-            game_state["global_starfall_tick"] -= STARFALL_INTERVAL
+            game_state["global_starfall_tick"] = max(
+                0.0, game_state["global_starfall_tick"] - STARFALL_INTERVAL
+            )
             game_state["global_starfall_spawned"] = game_state.get("global_starfall_spawned", 0) + 1
             caster = next((c for c in game_state["characters"] if c.alive and c.owner_id == owner_id), None)
             enemies = [u for u in get_targetables(game_state) if u.alive and u.owner_id != owner_id]
             if not enemies:
                 continue
             marked = [u for u in enemies if getattr(u, "design_star_marks", 0) > 0]
-            # 30% 追击星标目标（保证威胁），70% 全场随机落点（营造漫天星陨）
-            if marked and random.random() < STARFALL_PURSUE_RATIO:
-                anchor = random.choice(marked)
-                landing = pygame.Vector2(anchor.pos) + pygame.Vector2(
-                    random.uniform(-STARFALL_SCATTER, STARFALL_SCATTER),
-                    random.uniform(-STARFALL_SCATTER, STARFALL_SCATTER),
+            pursue_roll = random.random()
+            if marked and pursue_roll < STARFALL_PURSUE_RATIO:
+                # 70%追击：优先星标层数最高的目标，直接以其位置为落点
+                anchor = max(
+                    marked,
+                    key=lambda unit: int(getattr(unit, "design_star_marks", 0)),
                 )
-            else:
+                landing = pygame.Vector2(anchor.pos)
+            elif not marked and pursue_roll < STARFALL_PURSUE_RATIO:
+                # 场上无星标目标：追击分支改为全场随机落点
                 landing = pygame.Vector2(
                     random.uniform(ARENA_RECT.left + 8, ARENA_RECT.right - 8),
                     random.uniform(ARENA_RECT.top + 8, ARENA_RECT.bottom - 8),
                 )
+            else:
+                # 剩余30%：在全场敌方单位中随机选择一个敌方位置作为落点
+                anchor = random.choice(enemies)
+                landing = pygame.Vector2(anchor.pos)
             landing.x = clamp(landing.x, ARENA_RECT.left + 6, ARENA_RECT.right - 6)
             landing.y = clamp(landing.y, ARENA_RECT.top + 6, ARENA_RECT.bottom - 6)
             game_state["beam_events"].append(
@@ -245,29 +259,59 @@ def update_world_lists(game_state, dt):
             )
             spawn_attack_impact(game_state, landing, STARFALL_COLOR, radius=STARFALL_RADIUS * 0.55, thickness=3, burst_count=12)
             now = float(game_state.get("elapsed_time", 0.0))
+            meteor_base = float(
+                math.floor(
+                    (float(caster.base_attack_damage) if caster is not None else STARFALL_DAMAGE / STARFALL_DAMAGE_RATIO)
+                    * STARFALL_DAMAGE_RATIO
+                    + 1e-9
+                )
+            )
             for victim in get_targetables(game_state):
                 if not victim.alive or victim.owner_id == owner_id:
                     continue
                 if (victim.pos - landing).length() > STARFALL_RADIUS + getattr(victim, "radius", 0.0):
                     continue
-                # 同一目标每 0.5 秒最多承受 1 颗流星（防止一坨流星瞬间秒杀）
+                # 同一目标每 0.5 秒最多承受 1 颗流星；冷却期间不造成伤害、不附加星标
                 last_hit = float(getattr(victim, "design_starfall_last_hit", -999.0))
                 if now - last_hit < STARFALL_HIT_INTERVAL:
                     continue
                 victim.design_starfall_last_hit = now
                 marks = int(getattr(victim, "design_star_marks", 0))
+                meteor_damage = float(
+                    math.floor(
+                        meteor_base * (1.0 + marks * STAR_MARK_BONUS_PER_STACK)
+                        + 1e-9
+                    )
+                )
                 victim.take_damage(
-                    STARFALL_DAMAGE * (1.0 + marks * STAR_MARK_BONUS_PER_STACK),
+                    meteor_damage,
                     source=caster,
                     damage_type="design_spell_starfall",
                     game_state=game_state,
                 )
+                if caster is not None:
+                    caster.apply_starfall_mark(victim, game_state)
         if game_state["global_starfall_timer"] == 0:
             caster = next((c for c in game_state["characters"] if c.alive and c.owner_id == owner_id), None)
+            final_base = float(
+                math.floor(
+                    (float(caster.base_attack_damage) if caster is not None else STARFALL_FINAL_DAMAGE / STARFALL_FINAL_DAMAGE_RATIO)
+                    * STARFALL_FINAL_DAMAGE_RATIO
+                    + 1e-9
+                )
+            )
             for victim in get_targetables(game_state):
                 if victim.alive and victim.owner_id != owner_id:
+                    marks = int(getattr(victim, "design_star_marks", 0))
+                    final_damage = float(
+                        math.floor(
+                            final_base
+                            * (1.0 + marks * STARFALL_FINISHER_STAR_BONUS)
+                            + 1e-9
+                        )
+                    )
                     victim.take_damage(
-                        STARFALL_FINAL_DAMAGE,
+                        final_damage,
                         source=caster,
                         damage_type="design_spell_starfall_final",
                         game_state=game_state,

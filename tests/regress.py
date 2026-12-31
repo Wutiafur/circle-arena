@@ -17299,6 +17299,401 @@ def check_rites_rework():
     print("[rites] 不死葬仪者重做 OK（五次复活 / 生命增幅 / 葬仪护盾 / 团队辅助）")
 
 
+def check_starfall_rework():
+    """苍穹术士：星标、星陨天穹、目标分配、冷却与苍穹炸裂。"""
+    from unittest.mock import patch as mock_patch
+
+    from game.character import Character
+
+    job = "DesignRole144_skyweaver"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "苍穹术士"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1000.0) < 1e-6
+    assert abs(data["attack_damage"] - 20.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 105.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 285.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert abs(game.STARFALL_DURATION - 5.0) < 1e-6
+    assert abs(game.STARFALL_INTERVAL - 0.1) < 1e-6
+    assert game.STARFALL_TOTAL == 50
+    assert abs(game.STARFALL_RADIUS - 50.0) < 1e-6
+    assert abs(game.STARFALL_DAMAGE_RATIO - 1.60) < 1e-6
+    assert abs(game.STARFALL_PURSUE_RATIO - 0.70) < 1e-6
+    assert abs(game.STARFALL_HIT_INTERVAL - 0.5) < 1e-6
+    assert abs(game.STARFALL_FINAL_DAMAGE_RATIO - 6.0) < 1e-6
+    assert abs(game.STARFALL_FINISHER_STAR_BONUS - 0.15) < 1e-6
+    assert game.STAR_MARK_MAX == 3
+    assert abs(game.STAR_MARK_DURATION - 6.0) < 1e-6
+    assert abs(game.STAR_MARK_BONUS_PER_STACK - 0.25) < 1e-6
+    assert abs(game.STARFALL_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.STARFALL_CHARGE_PER_ATTACK - 10.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    assert "每次普攻命中" in charge_style and "10" in charge_style and "100" in charge_style
+    assert "8%" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "普攻命中敌方目标时附加 1 层【星标】",
+        "流星命中同样附加 1 层或刷新已有层数",
+        "最多 3 层，每层持续 6 秒",
+        "再次命中刷新所有层数持续时间",
+        "每层星标使目标受到的流星伤害 +25%（3 层 +75%）",
+        "【苍穹炸裂】伤害每层 +15%（3 层 +45%）",
+        "均按加法叠加",
+        "每次普攻命中回复 10 点充能",
+        "上限 100，满充能释放并清零",
+        "持续 5 秒",
+        "每 0.1 秒降下 1 颗流星，共 50 颗",
+        "70% 概率追击带星标且星标层数最高的敌方目标",
+        "无星标目标时改为全场随机落点",
+        "剩余 30% 概率在敌方单位中随机落点",
+        "半径 50",
+        "160% 基础攻击力法术伤害",
+        "星标每层额外 +25%",
+        "每 0.5 秒最多承受 1 颗流星",
+        "冷却期间命中不造成伤害、不叠加星标",
+        "600% 基础攻击力法术伤害",
+        "每层星标额外 +15%",
+        "收尾不刷新星标",
+        "重复释放只刷新时长与流星计数",
+    ):
+        assert phrase in description, "苍穹术士技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "流星 0.1秒/颗，共50颗；160%基础攻击力法伤；半径50",
+        "目标分配 70%追击最高星标目标（无星标则全场随机）；30%随机敌方落点",
+        "同目标冷却 每0.5秒最多承受1颗流星；冷却命中不伤害、不叠星标",
+        "苍穹炸裂 600%基础攻击力法伤；每层星标+15%",
+        "主动充能 每次普攻命中+10，上限100",
+    ):
+        assert phrase in rows_text, "苍穹术士技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, enemies=None, base_attack=20.0):
+        state = game.create_game_state(10, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1000.0
+        caster.hp = 1000.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        caster.base_attack_damage = float(base_attack)
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (400.0, 300.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw",
+                id_base + 10 + index,
+                pos,
+                owner_id=2,
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, targets
+
+    def spawn_one_meteor(state, roll, choice=None, uniform_values=None):
+        state["global_starfall_timer"] = game.STARFALL_DURATION
+        state["global_starfall_owner"] = 1
+        state["global_starfall_tick"] = game.STARFALL_INTERVAL
+        state["global_starfall_spawned"] = 0
+        with mock_patch("game.world.random.random", return_value=roll):
+            if uniform_values is not None:
+                with mock_patch(
+                    "game.world.random.uniform",
+                    side_effect=list(uniform_values),
+                ):
+                    game.update_world_lists(state, 0.0)
+            elif choice is not None:
+                with mock_patch(
+                    "game.world.random.choice",
+                    return_value=choice,
+                ):
+                    game.update_world_lists(state, 0.0)
+            else:
+                game.update_world_lists(state, 0.0)
+
+    # 星标：最多3层、刷新6秒、到期清空
+    state0, caster0, targets0 = build(144001)
+    target0 = targets0[0]
+    for _ in range(4):
+        caster0.apply_star_mark(target0, state0)
+    assert target0.design_star_marks == 3
+    assert abs(target0.design_star_mark_timer - 6.0) < 1e-6
+    assert target0.design_star_mark_owner_id == 1
+    target0.design_star_mark_timer = 1.0
+    caster0.apply_star_mark(target0, state0)
+    assert target0.design_star_marks == 3
+    assert abs(target0.design_star_mark_timer - 6.0) < 1e-6
+    target0.process_effects(5.9, state0)
+    assert abs(target0.design_star_mark_timer - 0.1) < 1e-6
+    assert target0.design_star_marks == 3
+    target0.process_effects(0.2, state0)
+    assert abs(target0.design_star_mark_timer) < 1e-6
+    assert target0.design_star_marks == 0
+    assert target0.design_star_mark_owner_id is None
+
+    # 普攻命中：星标+1、充能+10
+    state1, caster1, targets1 = build(
+        144011, enemies=[(5000.0, 5000.0, (400.0, 300.0))]
+    )
+    target1 = targets1[0]
+    caster1.fire_basic_attack(target1, state1)
+    assert abs(caster1.mp) < 1e-6, "144充能在普攻命中后结算，而非出手瞬间"
+    assert abs(caster1.attack_cooldown - 1.5) < 1e-6
+    for _ in range(40):
+        state1["elapsed_time"] += 0.1
+        game.update_world_lists(state1, 0.1)
+        if target1.design_star_marks > 0:
+            break
+    assert target1.design_star_marks == 1, "普攻命中应挂1层星标"
+    assert abs(target1.design_star_mark_timer - 6.0) < 1e-6
+    assert target1.hp < 5000.0
+    assert abs(caster1.mp - 10.0) < 1e-6
+
+    # 流星追击：70%追击星标层数最高目标；伤害使用命中前层数；命中后叠层
+    state2, caster2, targets2 = build(
+        144021,
+        enemies=[
+            (5000.0, 5000.0, (400.0, 300.0)),
+            (5000.0, 5000.0, (600.0, 300.0)),
+            (5000.0, 5000.0, (800.0, 300.0)),
+        ],
+    )
+    a2, b2, c2 = targets2
+    a2.design_star_marks = 1
+    a2.design_star_mark_timer = 6.0
+    b2.design_star_marks = 2
+    b2.design_star_mark_timer = 6.0
+    state2["elapsed_time"] = 10.0
+    spawn_one_meteor(state2, 0.0)
+    assert state2["global_starfall_spawned"] == 1
+    assert abs(b2.hp - 4952.0) < 1e-6, "32×(1+2×25%)=48"
+    assert b2.design_star_marks == 3, "流星命中后叠至3层"
+    assert abs(b2.design_star_mark_timer - 6.0) < 1e-6
+    assert abs(a2.hp - 5000.0) < 1e-6
+    assert b2.design_starfall_last_hit == 10.0
+    # 30%随机落点：选择随机敌方位置（不再强制最高星标）
+    state3, caster3, targets3 = build(
+        144031,
+        enemies=[
+            (5000.0, 5000.0, (400.0, 300.0)),
+            (5000.0, 5000.0, (600.0, 300.0)),
+        ],
+    )
+    a3, b3 = targets3
+    a3.design_star_marks = 1
+    a3.design_star_mark_timer = 6.0
+    b3.design_star_marks = 2
+    b3.design_star_mark_timer = 6.0
+    state3["elapsed_time"] = 11.0
+    spawn_one_meteor(state3, 0.9, choice=a3)
+    assert abs(a3.hp - 4960.0) < 1e-6, "命中前1层：32×1.25=40"
+    assert a3.design_star_marks == 2
+    assert abs(b3.hp - 5000.0) < 1e-6
+    # 无星标时，追击分支改为全场随机落点
+    state4, caster4, targets4 = build(
+        144041,
+        enemies=[
+            (5000.0, 5000.0, (400.0, 300.0)),
+            (5000.0, 5000.0, (600.0, 300.0)),
+        ],
+    )
+    a4, b4 = targets4
+    state4["elapsed_time"] = 12.0
+    spawn_one_meteor(state4, 0.0, uniform_values=(400.0, 300.0))
+    assert abs(a4.hp - 4968.0) < 1e-6
+    assert a4.design_star_marks == 1
+    assert abs(b4.hp - 5000.0) < 1e-6
+    # 无星标时，30%分支随机选择敌方单位
+    state5, caster5, targets5 = build(
+        144051,
+        enemies=[
+            (5000.0, 5000.0, (400.0, 300.0)),
+            (5000.0, 5000.0, (600.0, 300.0)),
+        ],
+    )
+    a5, b5 = targets5
+    state5["elapsed_time"] = 13.0
+    spawn_one_meteor(state5, 0.9, choice=b5)
+    assert abs(a5.hp - 5000.0) < 1e-6
+    assert abs(b5.hp - 4968.0) < 1e-6
+    assert b5.design_star_marks == 1
+    # 同目标0.5秒冷却：冷却中不伤害不叠标；恰好0.5秒可再中
+    state6, caster6, targets6 = build(
+        144061,
+        enemies=[
+            (5000.0, 5000.0, (400.0, 300.0)),
+            (5000.0, 5000.0, (600.0, 300.0)),
+        ],
+    )
+    a6, b6 = targets6
+    a6.design_star_marks = 1
+    a6.design_star_mark_timer = 6.0
+    a6.design_starfall_last_hit = 100.0
+    state6["elapsed_time"] = 100.0
+    spawn_one_meteor(state6, 0.0)
+    assert abs(a6.hp - 5000.0) < 1e-6
+    assert a6.design_star_marks == 1
+    assert state6["global_starfall_spawned"] == 1
+    state6["elapsed_time"] = 100.4
+    spawn_one_meteor(state6, 0.0)
+    assert abs(a6.hp - 5000.0) < 1e-6
+    assert a6.design_star_marks == 1
+    state6["elapsed_time"] = 100.5
+    spawn_one_meteor(state6, 0.0)
+    assert abs(a6.hp - 4960.0) < 1e-6
+    assert a6.design_star_marks == 2
+    assert a6.design_starfall_last_hit == 100.5
+    # 3层星标流星伤害与刷新（不额外叠层）
+    state7, caster7, targets7 = build(
+        144071, enemies=[(5000.0, 5000.0, (400.0, 300.0))]
+    )
+    target7 = targets7[0]
+    target7.design_star_marks = 3
+    target7.design_star_mark_timer = 0.2
+    state7["elapsed_time"] = 200.0
+    spawn_one_meteor(state7, 0.0)
+    assert abs(target7.hp - 4944.0) < 1e-6, "32×1.75=56"
+    assert target7.design_star_marks == 3
+    assert abs(target7.design_star_mark_timer - 6.0) < 1e-6
+
+    # 收尾苍穹炸裂：600%基础、每层+15%、全目标；不刷新星标
+    state8, caster8, targets8 = build(
+        144081,
+        enemies=[
+            (5000.0, 5000.0, (400.0, 300.0)),
+            (5000.0, 5000.0, (600.0, 300.0)),
+            (5000.0, 5000.0, (800.0, 300.0)),
+        ],
+    )
+    a8, b8, c8 = targets8
+    a8.design_star_marks = 1
+    a8.design_star_mark_timer = 1.0
+    b8.design_star_marks = 2
+    b8.design_star_mark_timer = 6.0
+    state8["global_starfall_timer"] = 0.01
+    state8["global_starfall_owner"] = 1
+    state8["global_starfall_tick"] = 0.0
+    state8["global_starfall_spawned"] = game.STARFALL_TOTAL
+    state8["elapsed_time"] = 300.0
+    game.update_world_lists(state8, 0.02)
+    assert abs(a8.hp - 4862.0) < 1e-6, "120×1.15=138"
+    assert abs(b8.hp - 4844.0) < 1e-6, "120×1.30=156"
+    assert abs(c8.hp - 4880.0) < 1e-6
+    assert a8.design_star_marks == 1 and abs(a8.design_star_mark_timer - 1.0) < 1e-6
+    assert b8.design_star_marks == 2 and abs(b8.design_star_mark_timer - 6.0) < 1e-6
+    assert c8.design_star_marks == 0
+    assert state8["global_starfall_timer"] == 0.0
+    assert state8["global_starfall_owner"] is None
+    # 收尾基础伤害随基础攻击力动态变化（30→180；2层+30%→234）
+    state9, caster9, targets9 = build(
+        144091,
+        enemies=[(5000.0, 5000.0, (400.0, 300.0))],
+        base_attack=30.0,
+    )
+    target9 = targets9[0]
+    target9.design_star_marks = 2
+    target9.design_star_mark_timer = 6.0
+    state9["global_starfall_timer"] = 0.01
+    state9["global_starfall_owner"] = 1
+    state9["global_starfall_tick"] = 0.0
+    state9["global_starfall_spawned"] = game.STARFALL_TOTAL
+    game.update_world_lists(state9, 0.02)
+    assert abs(target9.hp - 4766.0) < 1e-6, "基础30×6=180；2层×1.3=234"
+
+    # 5秒50颗流星；结束后清空状态
+    state10, caster10, targets10 = build(
+        144101,
+        enemies=[(100000.0, 100000.0, (400.0, 300.0))],
+    )
+    target10 = targets10[0]
+    state10["global_starfall_timer"] = game.STARFALL_DURATION
+    state10["global_starfall_owner"] = 1
+    state10["global_starfall_tick"] = 0.0
+    state10["global_starfall_spawned"] = 0
+    with mock_patch("game.world.random.random", return_value=0.9), \
+            mock_patch("game.world.random.choice", return_value=target10):
+        for _ in range(50):
+            state10["elapsed_time"] += 0.1
+            game.update_world_lists(state10, 0.1)
+    assert state10["global_starfall_spawned"] == game.STARFALL_TOTAL
+    assert state10["global_starfall_timer"] == 0.0
+    assert state10["global_starfall_owner"] is None
+    assert target10.hp < 100000.0
+    assert 1 <= target10.design_star_marks <= 3
+
+    # 主动充能/释放/刷新/自动施放
+    state11, caster11, targets11 = build(144111, mp=100.0)
+    caster11.cast_skill(state11)
+    assert abs(caster11.mp) < 1e-6
+    assert abs(state11["global_starfall_timer"] - 5.0) < 1e-6
+    assert state11["global_starfall_owner"] == 1
+    assert state11["global_starfall_tick"] == 0.0
+    assert state11["global_starfall_spawned"] == 0
+    state11["global_starfall_timer"] = 1.0
+    state11["global_starfall_tick"] = 0.5
+    state11["global_starfall_spawned"] = 20
+    caster11.mp = 100.0
+    caster11.cast_skill(state11)
+    assert abs(state11["global_starfall_timer"] - 5.0) < 1e-6, "重复释放只刷新时长"
+    assert state11["global_starfall_tick"] == 0.0
+    assert state11["global_starfall_spawned"] == 0, "重复释放刷新流星计数"
+    assert abs(caster11.mp) < 1e-6
+    # 99充能不可释放
+    state12, caster12, targets12 = build(144121, mp=99.0)
+    caster12.cast_skill(state12)
+    assert abs(caster12.mp - 99.0) < 1e-6
+    assert abs(state12["global_starfall_timer"]) < 1e-6
+    # 无敌人也可释放并清能，但不产生流星伤害
+    state13, caster13, targets13 = build(144131, mp=100.0, enemies=[])
+    caster13.cast_skill(state13)
+    assert abs(caster13.mp) < 1e-6
+    assert abs(state13["global_starfall_timer"] - 5.0) < 1e-6
+    # 满充能自动施放
+    state14, caster14, targets14 = build(144141, mp=100.0)
+    caster14.process_effects(0.1, state14)
+    assert abs(caster14.mp) < 1e-6
+    assert abs(state14["global_starfall_timer"] - 5.0) < 1e-6
+    assert state14["global_starfall_spawned"] == 0
+    # 每次普攻命中+10，并在100封顶
+    state15, caster15, targets15 = build(144151, mp=90.0)
+    target15 = targets15[0]
+    caster15.fire_basic_attack(target15, state15)
+    assert abs(caster15.mp - 90.0) < 1e-6
+    for _ in range(40):
+        state15["elapsed_time"] += 0.1
+        game.update_world_lists(state15, 0.1)
+        if target15.design_star_marks > 0:
+            break
+    assert target15.design_star_marks == 1
+    assert abs(caster15.mp - 100.0) < 1e-6
+    assert abs(caster15.attack_cooldown - 1.5) < 1e-6
+
+    print("[starfall] 苍穹术士重做 OK（星标3层 / 70%追击最高 / 30%随机 / 0.5秒冷却 / 收尾炸裂）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -17436,5 +17831,6 @@ if __name__ == "__main__":
     check_equilibrium_rework()
     check_verdict_rework()
     check_rites_rework()
+    check_starfall_rework()
     check_boss_portraits()
     print("ALL PASS")

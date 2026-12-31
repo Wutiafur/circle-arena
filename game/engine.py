@@ -6061,7 +6061,7 @@ def fire_design_basic_attack(attacker, target, game_state):
                 continue
             if isinstance(unit, Character):
                 apply_design_hit_effects(attacker, unit, game_state, True)
-                attacker.apply_star_mark(unit, game_state)
+                attacker.apply_star_piercer_mark(unit, game_state)
                 attacker.gain_mp_scaled(STAR_PIERCE_HIT_MP, "star_dash_hit")
             pierced += 1
             spawn_attack_impact(game_state, unit.pos, STAR_PIERCER_COLOR, radius=12, thickness=2, burst_count=8)
@@ -6326,6 +6326,11 @@ def fire_design_basic_attack(attacker, target, game_state):
                 on_hit=lambda proj, tgt, dealt, hgs: apply_design_hit_effects(attacker, tgt, hgs, False),
             )
         elif role_num == 144:  # 144 苍穹术士：普攻命中挂【星标】
+            def starfall_basic_on_hit(proj, tgt, dealt, hgs):
+                attacker.apply_starfall_mark(tgt, hgs)
+                if attacker.alive:
+                    attacker.gain_mp(STARFALL_CHARGE_PER_ATTACK, "attack")
+
             spawn_design_projectile(
                 attacker,
                 game_state,
@@ -6334,7 +6339,7 @@ def fire_design_basic_attack(attacker, target, game_state):
                 attacker.get_design_damage_type("basic"),
                 STARFALL_COLOR,
                 max_range=attacker.get_current_attack_range(),
-                on_hit=lambda proj, tgt, dealt, hgs: attacker.apply_star_mark(tgt, hgs),
+                on_hit=starfall_basic_on_hit,
             )
         elif role_num == 141:  # 141 蓝律巫祝：普攻命中挂【蓝律】
             spawn_design_projectile(
@@ -6569,7 +6574,11 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.10)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
     elif token == "starfall":
-        # 144 苍穹术士【星陨天穹】：全屏星陨 4 秒（每 0.5 秒一颗流星），结束时全场 120 法伤
+        # 144 苍穹术士【星陨天穹】：5秒50颗流星（0.1秒/颗），结束时全场苍穹炸裂
+        # 持续期间重复释放只刷新时长与流星计数，不叠加。
+        if caster.mp + 1e-6 < STARFALL_CHARGE_MAX:
+            return False
+        caster.mp = 0.0
         game_state["global_starfall_timer"] = STARFALL_DURATION
         game_state["global_starfall_owner"] = caster.owner_id
         game_state["global_starfall_tick"] = 0.0

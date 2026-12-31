@@ -4519,6 +4519,14 @@ TOKEN_DAMAGE_ROWS = {
         ("团队护盾", "每命中1名敌人，范围内友方 25% 基础攻击力，持续5秒"),
         ("复活团队辅助", "90范围内友方恢复100%基础攻击力并+10%伤害3秒"),
     ],
+    "starfall": [
+        ("星标", "最多3层，持续6秒；每层流星+25%、收尾+15%（加法）"),
+        ("流星", "0.1秒/颗，共50颗；160%基础攻击力法伤；半径50"),
+        ("目标分配", "70%追击最高星标目标（无星标则全场随机）；30%随机敌方落点"),
+        ("同目标冷却", "每0.5秒最多承受1颗流星；冷却命中不伤害、不叠星标"),
+        ("苍穹炸裂", "600%基础攻击力法伤；每层星标+15%"),
+        ("主动充能", "每次普攻命中+10，上限100"),
+    ],
     "accel_verdict": [
         ("悬剑阈值", "1200% 基础攻击力"),
         ("落剑伤害", "2500% 基础攻击力真实伤害（无视防御/减伤/护盾）"),
@@ -6824,15 +6832,20 @@ STARFALL_DURATION = 5.0
 STARFALL_INTERVAL = 0.1
 STARFALL_TOTAL = 50
 STARFALL_RADIUS = 50.0
-STARFALL_DAMAGE = 32.0
-STARFALL_PURSUE_RATIO = 0.30
+STARFALL_DAMAGE = 32.0  # 旧固定流星伤害（仅兼容保留）
+STARFALL_DAMAGE_RATIO = 1.60
+STARFALL_PURSUE_RATIO = 0.70
 STARFALL_HIT_INTERVAL = 0.5
-STARFALL_FINAL_DAMAGE = 120.0
+STARFALL_FINAL_DAMAGE = 120.0  # 旧固定收尾伤害（仅兼容保留）
+STARFALL_FINAL_DAMAGE_RATIO = 6.00
+STARFALL_FINISHER_STAR_BONUS = 0.15
 STARFALL_SCATTER = 30.0
 STARFALL_STAR_COUNT = 90
 STAR_MARK_MAX = 3
 STAR_MARK_DURATION = 6.0
 STAR_MARK_BONUS_PER_STACK = 0.25
+STARFALL_CHARGE_MAX = 100.0
+STARFALL_CHARGE_PER_ATTACK = 10.0
 STARFALL_COLOR = (150, 118, 226)
 STARFALL_HILITE_COLOR = (232, 222, 255)
 VERDICT_COLOR = (196, 196, 196)
@@ -7295,7 +7308,7 @@ STAR_MOMENTUM_DAMAGE_PER = 0.03
 STAR_MOMENTUM_MULTI_HITS = 2
 STAR_MOMENTUM_HASTE = 0.15
 STAR_MOMENTUM_HASTE_DURATION = 2.0
-STAR_MARK_MAX = 4
+STAR_PIERCE_MARK_MAX = 4
 STAR_MARK_DURATION = 6.0
 STAR_MARK_TAKEN_PER = 0.05
 STAR_MARK_EXPLODE_MISSING_RATIO = 0.06
@@ -7424,6 +7437,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole142_verdict_bearer": 100.0,
     # 143 不死葬仪者：主动充能/MP上限100
     "DesignRole143_undying_rites": 100.0,
+    # 144 苍穹术士：主动充能/MP上限100
+    "DesignRole144_skyweaver": 100.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
@@ -7468,6 +7483,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole142_verdict_bearer": 10.0,
     # 143 不死葬仪者：每次普攻命中固定+8主动充能
     "DesignRole143_undying_rites": 8.0,
+    # 144 苍穹术士：每次普攻命中固定+10主动充能
+    "DesignRole144_skyweaver": 10.0,
 }
 
 
