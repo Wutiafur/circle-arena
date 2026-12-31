@@ -17694,6 +17694,367 @@ def check_starfall_rework():
     print("[starfall] 苍穹术士重做 OK（星标3层 / 70%追击最高 / 30%随机 / 0.5秒冷却 / 收尾炸裂）")
 
 
+def check_riftblade_rework():
+    """断界剑豪：刃痕、十方断界瞬斩引爆与刀痕炸裂。"""
+    from game.character import Character
+
+    job = "DesignRole145_riftblade"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "断界剑豪"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1600.0) < 1e-6
+    assert abs(data["attack_damage"] - 26.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 110.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert game.RIFTBLADE_MARK_MAX == 5
+    assert abs(game.RIFTBLADE_MARK_DURATION - 5.0) < 1e-6
+    assert abs(game.RIFTBLADE_MARK_DAMAGE_PER - 0.07) < 1e-6
+    assert abs(game.RIFTBLADE_MARK_TRUE_RATIO - 0.70) < 1e-6
+    assert abs(game.RIFTBLADE_MARK_EXPLODE_BONUS - 0.10) < 1e-6
+    assert game.RIFTBLADE_STRIKE_COUNT == 8
+    assert abs(game.RIFTBLADE_STRIKE_DURATION - 1.2) < 1e-6
+    assert abs(game.RIFTBLADE_STRIKE_INTERVAL - 0.15) < 1e-6
+    assert abs(game.RIFTBLADE_STRIKE_DAMAGE_RATIO - 2.70) < 1e-6
+    assert abs(game.RIFTBLADE_TRAIL_LIFETIME - 3.0) < 1e-6
+    assert abs(game.RIFTBLADE_SCAR_DAMAGE_RATIO - 1.70) < 1e-6
+    assert abs(game.RIFTBLADE_EXPLODE_RADIUS - 40.0) < 1e-6
+    assert abs(game.RIFTBLADE_EXPLODE_DECAY - 0.85) < 1e-6
+    assert abs(game.RIFTBLADE_EXPLODE_DECAY_MIN - 0.40) < 1e-6
+    assert abs(game.RIFTBLADE_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.RIFTBLADE_CHARGE_PER_ATTACK - 10.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    assert "每次普攻命中" in charge_style and "10" in charge_style and "100" in charge_style
+    assert "5%" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "普攻命中为目标叠加 1 层【刃痕】",
+        "最多 5 层，每层持续 5 秒",
+        "再次命中刷新所有层数持续时间",
+        "每层使自身对该目标的普攻伤害 +7%（5 层 +35%，加法叠加）",
+        "每层造成 70% 基础攻击力的真实伤害",
+        "无视防御、减伤与护盾",
+        "引爆后层数清零",
+        "每层刃痕使目标受到的刀痕炸裂伤害 +10%（5 层 +50%）",
+        "每次普攻命中回复 10 点充能",
+        "上限 100，满充能释放并清零",
+        "最多 8 名敌方单位依次瞬斩",
+        "优先刃痕层数最高者，同层数优先当前生命值最低者",
+        "270% 基础攻击力物理伤害",
+        "起始位置与目标位置连线上留下刀痕",
+        "持续 3 秒，最多 8 条",
+        "回到起始位置",
+        "170% 基础攻击力物理伤害",
+        "乘算递减 15%，最低降至原伤害 40%",
+        "重复释放只重置瞬斩状态与刀痕计时，不叠加",
+    ):
+        assert phrase in description, "断界剑豪技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "刃痕 最多5层，持续5秒；普攻每层+7%；刀痕炸裂每层+10%",
+        "瞬斩 最多8次/1.2秒；270%基础攻击力物理伤害（26→70）",
+        "刃痕引爆 每层70%基础攻击力真实伤害（26→18/层），无视防御/减伤/护盾",
+        "刀痕 起始位置→目标位置，持续3秒，最多8条；半径40炸裂",
+        "刀痕炸裂 170%基础攻击力物理（26→44）；每层刃痕+10%；多刀痕×0.85，最低40%",
+        "目标优先级 刃痕层数最高→当前生命最低→就近",
+        "主动充能 每次普攻命中+10，上限100",
+    ):
+        assert phrase in rows_text, "断界剑豪技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, enemies=None):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1600.0
+        caster.hp = 1600.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (330.0, 300.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw",
+                id_base + 10 + index,
+                pos,
+                owner_id=2,
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 普攻叠层、充能与仅普攻的刃痕增伤
+    state0, caster0, targets0 = build(
+        145001, enemies=[(5000.0, 5000.0, (340.0, 300.0))]
+    )
+    target0 = targets0[0]
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(target0.hp - 4974.0) < 1e-6, "首击无刃痕增伤"
+    assert target0.design_rift_marks == 1
+    assert abs(target0.design_rift_mark_timer - 5.0) < 1e-6
+    assert target0.design_rift_mark_owner_id == 1
+    assert abs(target0.design_rift_mark_angle) < 1e-6
+    assert target0.design_rift_mark_flash > 0
+    assert abs(caster0.mp - 10.0) < 1e-6
+    assert abs(caster0.attack_cooldown - 1.0) < 1e-6
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(target0.hp - 4947.0) < 1e-6, "第二击 26×1.07=27.82→27"
+    assert target0.design_rift_marks == 2
+    assert abs(caster0.mp - 20.0) < 1e-6
+    target0.hp = 5000.0
+    target0.design_rift_marks = 5
+    target0.design_rift_mark_timer = 5.0
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(target0.hp - 4965.0) < 1e-6, "5层 26×1.35=35.1→35"
+    assert target0.design_rift_marks == 5
+    assert abs(target0.design_rift_mark_timer - 5.0) < 1e-6
+    target0.process_effects(5.1, state0)
+    assert target0.design_rift_marks == 0
+    assert abs(target0.design_rift_mark_timer) < 1e-6
+    assert target0.design_rift_mark_owner_id is None
+
+    # 目标优先级：刃痕层数最高，其次当前生命最低；最多8名
+    priority_data = [
+        (3, 4000.0), (1, 5000.0), (5, 3000.0), (3, 2000.0), (2, 4500.0),
+        (4, 3500.0), (0, 4500.0), (3, 2500.0), (2, 3000.0),
+    ]
+    state1, caster1, targets1 = build(
+        145011,
+        mp=100.0,
+        enemies=[
+            (hp, 5000.0, (360.0 + i * 35.0, 300.0 + (i % 2) * 20.0))
+            for i, (_, hp) in enumerate(priority_data)
+        ],
+    )
+    for unit, (marks, _hp) in zip(targets1, priority_data):
+        unit.design_rift_marks = marks
+        unit.design_rift_mark_timer = 5.0 if marks > 0 else 0.0
+    caster1.cast_skill(state1)
+    expected_ids = [
+        targets1[2].id,  # 5
+        targets1[5].id,  # 4
+        targets1[3].id, targets1[7].id, targets1[0].id,  # 3层，HP低→高
+        targets1[8].id, targets1[4].id,  # 2层，HP低→高
+        targets1[1].id,  # 1
+    ]
+    assert caster1.design_rift_queue == expected_ids
+    assert len(caster1.design_rift_queue) == 8
+    assert abs(caster1.design_rift_timer - 1.2) < 1e-6
+    assert caster1.design_rift_origin == pygame.Vector2(300.0, 300.0)
+    assert caster1.design_rift_strikes == 0
+    assert abs(caster1.mp) < 1e-6
+    assert state1["global_riftblade_flash"] > 0
+    assert len(state1["beam_events"]) >= 1, "起手竖直播刀光"
+    # 99充能不可释放
+    state2, caster2, targets2 = build(145021, mp=99.0)
+    caster2.cast_skill(state2)
+    assert abs(caster2.mp - 99.0) < 1e-6
+    assert not caster2.design_rift_queue
+    assert abs(caster2.design_rift_timer) < 1e-6
+    # 无敌人不消耗充能
+    state3, caster3, targets3 = build(145031, mp=100.0, enemies=[])
+    caster3.cast_skill(state3)
+    assert abs(caster3.mp - 100.0) < 1e-6
+    assert abs(caster3.design_rift_timer) < 1e-6
+    # 满充能自动释放
+    state4, caster4, targets4 = build(145041, mp=100.0)
+    caster4.process_effects(0.1, state4)
+    assert abs(caster4.mp) < 1e-6
+    assert caster4.design_rift_queue
+    assert caster4.design_rift_timer > 0
+    # 普攻10次充能封顶100
+    state5, caster5, targets5 = build(
+        145051, mp=0.0, enemies=[(100000.0, 100000.0, (330.0, 300.0))]
+    )
+    for _ in range(10):
+        caster5.fire_basic_attack(targets5[0], state5)
+    assert abs(caster5.mp - 100.0) < 1e-6
+    assert abs(caster5.attack_cooldown - 1.0) < 1e-6
+
+    # 瞬斩：270%物伤→引爆5层（每层18真伤、无视护盾/减伤）→清层→起始位置连线刀痕
+    state6, caster6, targets6 = build(
+        145061,
+        mp=100.0,
+        enemies=[
+            (5000.0, 5000.0, (380.0, 300.0)),
+            (5000.0, 5000.0, (500.0, 300.0)),
+        ],
+    )
+    a6, b6 = targets6
+    a6.design_rift_marks = 5
+    a6.design_rift_mark_timer = 5.0
+    b6.design_rift_marks = 2
+    b6.design_rift_mark_timer = 5.0
+    caster6.cast_skill(state6)
+    caster6.update_riftblade(0.15, state6)
+    assert abs(a6.hp - 4840.0) < 1e-6, "5000-70-90"
+    assert a6.design_rift_marks == 0
+    assert abs(b6.hp - 5000.0) < 1e-6
+    assert caster6.design_rift_queue == [b6.id]
+    assert len(caster6.design_rift_segments) == 1
+    segment_a = caster6.design_rift_segments[0]
+    assert segment_a["start"] == pygame.Vector2(300.0, 300.0)
+    assert segment_a["end"] == pygame.Vector2(380.0, 300.0)
+    assert abs(segment_a["life"] - 3.0) < 1e-6
+    assert not segment_a["exploded"]
+    assert segment_a.get("owner_id") == 1
+    assert caster6.pos.x < 380.0, "瞬移至目标身侧"
+    assert len(state6["beam_events"]) >= 5, "引爆交叉刀光"
+    # 第二刀与收尾：归位、刀痕爆炸、多刀痕递减
+    caster6.update_riftblade(1.5, state6)
+    assert abs(a6.hp - 4759.0) < 1e-6, "4840-44-37"
+    assert abs(b6.hp - 4850.0) < 1e-6, "5000-70-36-44"
+    assert a6.design_rift_marks == 0 and b6.design_rift_marks == 0
+    assert caster6.pos == pygame.Vector2(300.0, 300.0), "瞬斩结束回到起始位置"
+    assert not caster6.design_rift_segments and not caster6.design_rift_queue
+    assert caster6.design_rift_origin is None
+    assert abs(caster6.design_rift_timer) < 1e-6
+    global_segments = state6["global_riftblade_segments"]
+    assert len(global_segments) == 2
+    assert all(seg["exploded"] and abs(seg["life"] - 0.55) < 1e-6 for seg in global_segments)
+
+    # 引爆真伤：无视护盾与防御；每层18
+    state7, caster7, targets7 = build(
+        145071, mp=100.0, enemies=[(5000.0, 5000.0, (350.0, 300.0))]
+    )
+    target7 = targets7[0]
+    target7.design_rift_marks = 3
+    target7.design_rift_mark_timer = 5.0
+    target7.true_shield = 1000.0
+    target7.physical_resistance = 0.5
+    caster7.design_rift_origin = pygame.Vector2(caster7.pos)
+    caster7.design_rift_queue = [target7.id]
+    caster7._riftblade_strike(state7)
+    assert abs(target7.hp - 4946.0) < 1e-6, "物伤70被盾吸收；真伤54穿盾"
+    assert abs(target7.true_shield - 930.0) < 1e-6
+    assert target7.design_rift_marks == 0
+    assert len(caster7.design_rift_segments) == 1
+    # 无盾时物理抗性减半：70×0.5=35；真伤54不受影响
+    state8, caster8, targets8 = build(
+        145081, mp=100.0, enemies=[(5000.0, 5000.0, (350.0, 300.0))]
+    )
+    target8 = targets8[0]
+    target8.design_rift_marks = 3
+    target8.design_rift_mark_timer = 5.0
+    target8.physical_resistance = 0.5
+    caster8.design_rift_origin = pygame.Vector2(caster8.pos)
+    caster8.design_rift_queue = [target8.id]
+    caster8._riftblade_strike(state8)
+    assert abs(target8.hp - 4911.0) < 1e-6, "5000-35-54"
+    assert target8.design_rift_marks == 0
+
+    # 刀痕炸裂：自身刃痕每层+10%；8条同线对5层目标总伤324并触发40%下限
+    state9, caster9, targets9 = build(
+        145091, enemies=[(5000.0, 5000.0, (350.0, 300.0))]
+    )
+    target9 = targets9[0]
+    target9.design_rift_marks = 5
+    target9.design_rift_mark_timer = 5.0
+    caster9.pos = pygame.Vector2(360.0, 300.0)
+    caster9.design_rift_origin = pygame.Vector2(300.0, 300.0)
+    caster9.design_rift_segments = []
+    for _ in range(8):
+        seg = {
+            "start": pygame.Vector2(300.0, 300.0),
+            "end": pygame.Vector2(400.0, 300.0),
+            "life": 3.0,
+            "total": 3.0,
+            "exploded": False,
+            "owner_id": 1,
+        }
+        caster9.design_rift_segments.append(seg)
+        state9["global_riftblade_segments"].append(seg)
+    caster9._riftblade_finish(state9)
+    assert abs(target9.hp - 4676.0) < 1e-6, "8条递减+5层增伤总324"
+    assert target9.design_rift_marks == 5, "刀痕不消耗刃痕"
+    assert abs(target9.design_rift_mark_timer - 5.0) < 1e-6, "刀痕不刷新刃痕计时"
+    assert caster9.pos == pygame.Vector2(300.0, 300.0)
+    assert all(seg["exploded"] for seg in state9["global_riftblade_segments"])
+    # 单条刀痕对5层目标：44×1.5=66
+    state10, caster10, targets10 = build(
+        145101, enemies=[(5000.0, 5000.0, (350.0, 300.0))]
+    )
+    target10 = targets10[0]
+    target10.design_rift_marks = 5
+    target10.design_rift_mark_timer = 5.0
+    caster10.design_rift_origin = pygame.Vector2(300.0, 300.0)
+    caster10.design_rift_segments = [{
+        "start": pygame.Vector2(300.0, 300.0),
+        "end": pygame.Vector2(400.0, 300.0),
+        "life": 3.0,
+        "total": 3.0,
+        "exploded": False,
+        "owner_id": 1,
+    }]
+    state10["global_riftblade_segments"].append(caster10.design_rift_segments[0])
+    caster10._riftblade_finish(state10)
+    assert abs(target10.hp - 4934.0) < 1e-6
+    assert target10.design_rift_marks == 5
+
+    # 重复释放：只重置瞬斩状态与刀痕，清掉自己旧刀痕，不叠加
+    state11, caster11, targets11 = build(
+        145111,
+        mp=100.0,
+        enemies=[
+            (5000.0, 5000.0, (380.0, 300.0)),
+            (5000.0, 5000.0, (500.0, 300.0)),
+        ],
+    )
+    a11, b11 = targets11
+    a11.design_rift_marks = 3
+    a11.design_rift_mark_timer = 5.0
+    caster11.cast_skill(state11)
+    caster11.update_riftblade(0.15, state11)
+    assert len(state11["global_riftblade_segments"]) == 1
+    caster11.mp = 100.0
+    caster11.cast_skill(state11)
+    assert abs(caster11.design_rift_timer - 1.2) < 1e-6
+    assert not caster11.design_rift_segments
+    assert caster11.design_rift_strikes == 0
+    assert len(caster11.design_rift_queue) == 2
+    assert not state11["global_riftblade_segments"], "重置时清掉自身旧刀痕"
+    assert abs(caster11.mp) < 1e-6
+    # 状态可通过 process_effects 单独推进
+    state12, caster12, targets12 = build(
+        145121,
+        mp=100.0,
+        enemies=[
+            (5000.0, 5000.0, (380.0, 300.0)),
+            (5000.0, 5000.0, (500.0, 300.0)),
+        ],
+    )
+    target12 = targets12[0]
+    target12.design_rift_marks = 1
+    target12.design_rift_mark_timer = 5.0
+    caster12.cast_skill(state12)
+    caster12.process_effects(0.15, state12)
+    assert target12.design_rift_marks == 0
+    assert caster12.design_rift_segments
+
+    print("[riftblade] 断界剑豪重做 OK（刃痕5层 / 瞬斩270% / 真伤引爆 / 刀痕170%衰减 / 视觉特效）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -17832,5 +18193,6 @@ if __name__ == "__main__":
     check_verdict_rework()
     check_rites_rework()
     check_starfall_rework()
+    check_riftblade_rework()
     check_boss_portraits()
     print("ALL PASS")

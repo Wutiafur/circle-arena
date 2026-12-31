@@ -4527,6 +4527,15 @@ TOKEN_DAMAGE_ROWS = {
         ("苍穹炸裂", "600%基础攻击力法伤；每层星标+15%"),
         ("主动充能", "每次普攻命中+10，上限100"),
     ],
+    "tenfold_rift": [
+        ("刃痕", "最多5层，持续5秒；普攻每层+7%；刀痕炸裂每层+10%"),
+        ("瞬斩", "最多8次/1.2秒；270%基础攻击力物理伤害（26→70）"),
+        ("刃痕引爆", "每层70%基础攻击力真实伤害（26→18/层），无视防御/减伤/护盾"),
+        ("刀痕", "起始位置→目标位置，持续3秒，最多8条；半径40炸裂"),
+        ("刀痕炸裂", "170%基础攻击力物理（26→44）；每层刃痕+10%；多刀痕×0.85，最低40%"),
+        ("目标优先级", "刃痕层数最高→当前生命最低→就近"),
+        ("主动充能", "每次普攻命中+10，上限100"),
+    ],
     "accel_verdict": [
         ("悬剑阈值", "1200% 基础攻击力"),
         ("落剑伤害", "2500% 基础攻击力真实伤害（无视防御/减伤/护盾）"),
@@ -6855,20 +6864,30 @@ RIFTBLADE_JOB_NAME = "DesignRole145_riftblade"
 RIFTBLADE_MARK_MAX = 5
 RIFTBLADE_MARK_DURATION = 5.0
 RIFTBLADE_MARK_DAMAGE_PER = 0.07
-RIFTBLADE_MARK_TRUE_PER = 18.0
+RIFTBLADE_MARK_TRUE_PER = 18.0  # 旧固定每层真伤（仅兼容保留）
+RIFTBLADE_MARK_TRUE_RATIO = 0.70
+RIFTBLADE_MARK_EXPLODE_BONUS = 0.10
 RIFTBLADE_STRIKE_COUNT = 8
 RIFTBLADE_STRIKE_DURATION = 1.2
 RIFTBLADE_STRIKE_INTERVAL = 0.15
-RIFTBLADE_STRIKE_BASE = 60.0
-RIFTBLADE_STRIKE_ATTACK_RATIO = 0.40
+RIFTBLADE_STRIKE_BASE = 60.0  # 旧固定斩击基础（仅兼容保留）
+RIFTBLADE_STRIKE_ATTACK_RATIO = 0.40  # 旧普攻倍率（仅兼容保留）
+RIFTBLADE_STRIKE_DAMAGE_RATIO = 2.70
 RIFTBLADE_TRAIL_LIFETIME = 3.0
-RIFTBLADE_EXPLODE_DAMAGE = 45.0
+RIFTBLADE_EXPLODE_DAMAGE = 45.0  # 旧固定炸裂（仅兼容保留）
+RIFTBLADE_SCAR_DAMAGE_RATIO = 1.70
 RIFTBLADE_EXPLODE_RADIUS = 40.0
 RIFTBLADE_EXPLODE_DECAY = 0.85
+RIFTBLADE_EXPLODE_DECAY_MIN = 0.40
+RIFTBLADE_CHARGE_MAX = 100.0
+RIFTBLADE_CHARGE_PER_ATTACK = 10.0
 RIFTBLADE_FLASH_DURATION = 0.15
 RIFTBLADE_FLASH_ALPHA = 58
 RIFTBLADE_COLOR = (86, 150, 232)
 RIFTBLADE_HILITE_COLOR = (206, 236, 255)
+RIFTBLADE_DARK_COLOR = (8, 10, 18)
+RIFTBLADE_GOLD_COLOR = (255, 208, 96)
+RIFTBLADE_WHITE_COLOR = (246, 252, 255)
 # 146 誓盾守卫（团队承伤型坦克：把队友 60% 受伤接到自己身上）
 OATHWARDEN_JOB_NAME = "DesignRole146_oathwarden"
 OATH_HP_SHIELD_RATIO = 0.35
@@ -7439,6 +7458,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole143_undying_rites": 100.0,
     # 144 苍穹术士：主动充能/MP上限100
     "DesignRole144_skyweaver": 100.0,
+    # 145 断界剑豪：主动充能/MP上限100
+    "DesignRole145_riftblade": 100.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
@@ -7485,6 +7506,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole143_undying_rites": 8.0,
     # 144 苍穹术士：每次普攻命中固定+10主动充能
     "DesignRole144_skyweaver": 10.0,
+    # 145 断界剑豪：每次普攻命中固定+10主动充能
+    "DesignRole145_riftblade": 10.0,
 }
 
 

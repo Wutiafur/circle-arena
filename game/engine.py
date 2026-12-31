@@ -6587,8 +6587,11 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "tenfold_rift":
         # 145 断界剑豪【十方断界】：1.2 秒内瞬斩全场最多 8 名敌人（优先刃痕层数最多者），
         # 每刀留下一条刀痕，结束时所有刀痕同时炸裂；无敌人则不消耗充能
+        if caster.mp + 1e-6 < RIFTBLADE_CHARGE_MAX:
+            return False
         if not caster.begin_riftblade(game_state, enemies):
             return False
+        caster.mp = 0.0
         return True
     elif token == "twin_pose":
         # 148 双相刺影【双相轮舞】：突进三连击 + 切换形态 + 双相共振 6 秒

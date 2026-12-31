@@ -556,7 +556,7 @@ def draw_world(surface, game_state, label_font):
                 (round(star_x), round(star_y)),
                 1 + int(twinkle * 2),
             )
-    # 145 断界剑豪【十方断界】：全屏刀痕光带（瞬斩轨迹，冰蓝白呼吸；炸裂后快速淡出）
+    # 145 断界剑豪【十方断界】：墨黑空间裂隙刀痕；归位炸裂时亮起银白并快速淡出
     rift_segments = game_state.get("global_riftblade_segments") or []
     if rift_segments:
         rift_overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
@@ -571,15 +571,24 @@ def draw_world(surface, game_state, label_font):
             else:
                 breathe = 0.5 + 0.5 * math.sin(rift_elapsed * 6.0 + segment["start"].x * 0.05)
                 alpha = int(130 + 90 * breathe)
-                width = 8
+                width = 7
             if alpha <= 0:
                 continue
-            pygame.draw.line(rift_overlay, (*RIFTBLADE_COLOR, max(0, alpha // 3)), segment["start"], segment["end"], width + 16)
-            pygame.draw.line(rift_overlay, (*RIFTBLADE_COLOR, max(0, int(alpha * 0.62))), segment["start"], segment["end"], width + 7)
-            pygame.draw.line(rift_overlay, (*RIFTBLADE_HILITE_COLOR, alpha), segment["start"], segment["end"], width)
+            if segment.get("exploded"):
+                # 归位炸裂：银白刀光沿裂隙贯出
+                pygame.draw.line(rift_overlay, (*RIFTBLADE_HILITE_COLOR, max(0, alpha // 3)), segment["start"], segment["end"], width + 16)
+                pygame.draw.line(rift_overlay, (*RIFTBLADE_HILITE_COLOR, max(0, int(alpha * 0.62))), segment["start"], segment["end"], width + 7)
+                pygame.draw.line(rift_overlay, (*RIFTBLADE_WHITE_COLOR, alpha), segment["start"], segment["end"], width)
+            else:
+                # 瞬斩期间：深黑空间裂隙，外围冷白锋芒，落点金色斩击光
+                pygame.draw.line(rift_overlay, (*RIFTBLADE_DARK_COLOR, max(0, alpha // 2)), segment["start"], segment["end"], width + 18)
+                pygame.draw.line(rift_overlay, (22, 32, 54, max(0, int(alpha * 0.7))), segment["start"], segment["end"], width + 9)
+                pygame.draw.line(rift_overlay, (*RIFTBLADE_HILITE_COLOR, alpha), segment["start"], segment["end"], 2)
+                pygame.draw.circle(rift_overlay, (*RIFTBLADE_GOLD_COLOR, alpha), (round(segment["end"].x), round(segment["end"].y)), max(3, width // 2 + 2))
             # 刀痕两端的斩点光斑
             for tip in (segment["start"], segment["end"]):
-                pygame.draw.circle(rift_overlay, (*RIFTBLADE_HILITE_COLOR, alpha), (round(tip.x), round(tip.y)), max(2, width // 2 + 2))
+                tip_color = RIFTBLADE_WHITE_COLOR if segment.get("exploded") else RIFTBLADE_HILITE_COLOR
+                pygame.draw.circle(rift_overlay, (*tip_color, alpha), (round(tip.x), round(tip.y)), max(2, width // 2 + 2))
         surface.blit(rift_overlay, (0, 0))
     for character in game_state["characters"]:
         character.draw(surface, label_font)
@@ -639,7 +648,7 @@ def draw_world(surface, game_state, label_font):
         flash_alpha = int(RIFTBLADE_FLASH_ALPHA * clamp(rift_flash / max(0.01, RIFTBLADE_FLASH_DURATION), 0.0, 1.0))
         if flash_alpha > 0:
             flash_overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-            flash_overlay.fill((92, 152, 216, flash_alpha))
+            flash_overlay.fill((214, 232, 255, flash_alpha))
             surface.blit(flash_overlay, (0, 0))
     executioner_present = any(
         character.alive and character.design_meta.get("role_num") == 63 for character in game_state["characters"]
