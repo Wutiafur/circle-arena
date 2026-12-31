@@ -507,6 +507,8 @@ class Character:
         self.cold_stacks = 0
         self.cold_decay_timer = 0.0
         self.equilibrium_mark_timer = 0.0
+        self.equilibrium_mark_stacks = 0
+        self.equilibrium_absolute_timer = 0.0
         self.hell_burn_timers = []
         self.hell_burn_source = None
         self.hell_burn_decay_timer = 0.0
@@ -2959,8 +2961,60 @@ class Character:
             )
         return True
 
-    def apply_equilibrium_mark(self, duration=EQUILIBRIUM_MARK_DURATION):
-        self.equilibrium_mark_timer = max(self.equilibrium_mark_timer, duration)
+    def apply_equilibrium_mark(self, duration=EQUILIBRIUM_MARK_DURATION, stacks=1):
+        """施加均衡印记：最多2层；刷新/延长持续时间。"""
+        if self.equilibrium_mark_timer <= 0:
+            self.equilibrium_mark_stacks = 0
+        current = max(0, int(getattr(self, "equilibrium_mark_stacks", 0)))
+        self.equilibrium_mark_stacks = min(
+            EQUILIBRIUM_MARK_MAX_STACKS,
+            current + max(0, int(stacks)),
+        )
+        if self.equilibrium_mark_stacks > 0:
+            self.equilibrium_mark_timer = max(
+                self.equilibrium_mark_timer,
+                float(duration),
+            )
+
+    def trigger_equilibrium_reaper(self, game_state, exclude_target=None):
+        """97 均衡判官【杀生业报】：击杀后对自身周围80内敌人造成120%基础攻击力物理伤害。"""
+        if (
+            game_state is None
+            or not self.alive
+            or not self.is_equilibrium_arbiter()
+        ):
+            return
+        depth = int(getattr(self, "_equilibrium_reaper_depth", 0))
+        if depth >= 20:
+            return
+        self._equilibrium_reaper_depth = depth + 1
+        try:
+            damage = float(
+                math.floor(
+                    self.base_attack_damage * EQUILIBRIUM_REAPER_RATIO
+                )
+            )
+            targets = list(get_targetables(game_state))
+            for target in targets:
+                if target is exclude_target:
+                    continue
+                if not getattr(target, "alive", False):
+                    continue
+                if getattr(target, "owner_id", None) == self.owner_id:
+                    continue
+                target_pos = getattr(target, "pos", None)
+                if target_pos is None:
+                    continue
+                if (target_pos - self.pos).length() > EQUILIBRIUM_REAPER_RADIUS:
+                    continue
+                target.take_damage(
+                    damage,
+                    source=self,
+                    damage_type="design_physical_equilibrium_reaper",
+                    game_state=game_state,
+                )
+        finally:
+            self._equilibrium_reaper_depth = depth
 
     def apply_sleep(self, duration):
         if self.control_immunity_timer > 0:
@@ -3015,6 +3069,8 @@ class Character:
         self.cold_stacks = 0
         self.cold_decay_timer = 0.0
         self.equilibrium_mark_timer = 0.0
+        self.equilibrium_mark_stacks = 0
+        self.equilibrium_absolute_timer = 0.0
         self.hell_burn_timers.clear()
         self.hell_burn_source = None
         self.hell_burn_decay_timer = 0.0
@@ -10100,6 +10156,9 @@ class Character:
             self.stun_timer = 0.0
         if self.is_sunfire_blademaster() and self.sunfire_damage_reduction_stacks > 0:
             damage *= max(0.0, 1.0 - SUNFIRE_DAMAGE_REDUCTION_PER_STACK * self.sunfire_damage_reduction_stacks)
+        # 97 均衡判官【绝对均等】：效果期间受到的所有伤害提升25%（含真实伤害）
+        if self.equilibrium_absolute_timer > 0:
+            damage *= EQUILIBRIUM_ABSOLUTE_DAMAGE_AMP
         if damage_kind == DAMAGE_KIND_PHYSICAL:
             if not ignore_physical_resistance and not blood_shatter_bypass:
                 damage *= self.physical_resistance
@@ -10219,17 +10278,6 @@ class Character:
             damage *= 1.0 - STOLEN_PASSIVE_DAMAGE_BONUS_PER_STACK * min(STOLEN_MARK_MAX, self.design_stolen_marks)
         if self.job_name == MIND_THIEF_JOB and source_character is not None and int(getattr(source_character, "design_stolen_marks", 0)) > 0 and not is_true_damage:
             damage *= 1.0 - STOLEN_CRIT_REDUCTION * 0.3  # 识破：带窃思的敌人对夺心者伤害降低
-        if self.is_equilibrium_arbiter() and damage > 0:
-            if damage_kind == DAMAGE_KIND_PHYSICAL:
-                self.physical_resistance = max(0.0, self.physical_resistance + EQUILIBRIUM_THRESHOLD_RESIST_PHYS_DELTA)
-                self.spell_resistance = max(0.0, self.spell_resistance + EQUILIBRIUM_THRESHOLD_RESIST_SPELL_DELTA)
-                spawn_damage_text(game_state, self, 0.0, text=f"{EQUILIBRIUM_THRESHOLD_RESIST_PHYS_DELTA:+.2f}", color=EQUILIBRIUM_PHYSICAL_TEXT_COLOR)
-                spawn_damage_text(game_state, self, 0.0, text=f"{EQUILIBRIUM_THRESHOLD_RESIST_SPELL_DELTA:+.2f}", color=EQUILIBRIUM_SPELL_TEXT_COLOR)
-            elif damage_kind == DAMAGE_KIND_SPELL:
-                self.physical_resistance = max(0.0, self.physical_resistance + EQUILIBRIUM_THRESHOLD_RESIST_SPELL_DELTA)
-                self.spell_resistance = max(0.0, self.spell_resistance + EQUILIBRIUM_THRESHOLD_RESIST_PHYS_DELTA)
-                spawn_damage_text(game_state, self, 0.0, text=f"{EQUILIBRIUM_THRESHOLD_RESIST_SPELL_DELTA:+.2f}", color=EQUILIBRIUM_PHYSICAL_TEXT_COLOR)
-                spawn_damage_text(game_state, self, 0.0, text=f"{EQUILIBRIUM_THRESHOLD_RESIST_PHYS_DELTA:+.2f}", color=EQUILIBRIUM_SPELL_TEXT_COLOR)
         if self.is_windstorm_fox() and damage > 0 and (source_character is None or source_character.owner_id != self.owner_id):
             self.gain_mp_scaled(5.0, "windstorm_hit")
         if self.job_name == "Behemoth" and damage > 0:
@@ -10396,7 +10444,13 @@ class Character:
         if (
             source_character is not None
             and source_character.job_name
-            in {CRIMSON_JOB_NAME, RIPPLE_JOB_NAME, COLOSSUS_JOB_NAME, AETHER_JOB_NAME}
+            in {
+                CRIMSON_JOB_NAME,
+                RIPPLE_JOB_NAME,
+                COLOSSUS_JOB_NAME,
+                AETHER_JOB_NAME,
+                EQUILIBRIUM_JOB_NAME,
+            }
         ):
             damage = float(math.floor(damage))
         pre_damage_hp = self.hp
@@ -10811,7 +10865,7 @@ class Character:
                     game_state, self.pos, TIGER_HUNT_MARKER_COLOR,
                     radius=28, thickness=3, burst_count=16,
                 )
-        if self.hp <= 0 and self.design_corrupted_blood <= 0:
+        if self.hp <= 0 and self.alive and self.design_corrupted_blood <= 0:
             self.design_corrupted_blood = 0.0
             if game_state is not None:
                 for candidate in game_state.get("characters", []):
@@ -10982,6 +11036,11 @@ class Character:
                 if source_character is not None and source_character is not self and source_character.alive:
                     source_character.kill_count += 1
                     source_character.kill_streak += 1
+                    if (
+                        source_character.is_equilibrium_arbiter()
+                        and self.owner_id != source_character.owner_id
+                    ):
+                        source_character.trigger_equilibrium_reaper(game_state)
                     if source_character.kill_streak in KILLSTREAK_BANNERS:
                         game_state.setdefault("kill_banners", []).append(
                             KillBanner(
@@ -13061,6 +13120,12 @@ class Character:
             self.control_immunity_timer = max(0.0, self.control_immunity_timer - dt)
         if self.equilibrium_mark_timer > 0:
             self.equilibrium_mark_timer = max(0.0, self.equilibrium_mark_timer - dt)
+            if self.equilibrium_mark_timer == 0:
+                self.equilibrium_mark_stacks = 0
+        if self.equilibrium_absolute_timer > 0:
+            self.equilibrium_absolute_timer = max(
+                0.0, self.equilibrium_absolute_timer - dt
+            )
         if self.design_mark_duration > 0:
             self.design_mark_duration = max(0.0, self.design_mark_duration - dt)
         if self.design_mark_duration == 0:

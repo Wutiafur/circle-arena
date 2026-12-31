@@ -15887,6 +15887,501 @@ def check_aether_rework():
     print("[aether] 虚蓝咒士重做 OK（护体1MP=8 / 20MP每秒 / 12充能6MP / 空蓝+40% / 2资源倾泻）")
 
 
+def check_equilibrium_rework():
+    """均衡判官：阈限审判、均衡印记、杀生业报与绝对均等。"""
+    from unittest.mock import patch as mock_patch
+
+    from game.character import Character
+
+    job = "DesignRole97_equilibrium_arbiter"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "均衡判官"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1200.0) < 1e-6
+    assert abs(data["attack_damage"] - 20.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.8) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("attack_range", 0.0) - 54.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert game.EQUILIBRIUM_THRESHOLD_RATIOS == (0.75, 0.50, 0.25)
+    assert abs(game.EQUILIBRIUM_BASE_JUDGMENT_RATIO - 1.80) < 1e-6
+    assert abs(game.EQUILIBRIUM_EXECUTE_JUDGMENT_RATIO - 2.60) < 1e-6
+    assert abs(game.EQUILIBRIUM_REJUDGE_CHANCE - 0.50) < 1e-6
+    assert abs(game.EQUILIBRIUM_REJUDGE_MULTIPLIER - 1.50) < 1e-6
+    assert abs(game.EQUILIBRIUM_MARK_BONUS_RATIO - 0.40) < 1e-6
+    assert game.EQUILIBRIUM_MARK_MAX_STACKS == 2
+    assert abs(game.EQUILIBRIUM_MARK_DURATION - 4.0) < 1e-6
+    assert abs(game.EQUILIBRIUM_ABSOLUTE_DURATION - 5.0) < 1e-6
+    assert abs(game.EQUILIBRIUM_ABSOLUTE_DAMAGE_AMP - 1.25) < 1e-6
+    assert abs(game.EQUILIBRIUM_ACTIVE_DIFF_RATIO - 0.50) < 1e-6
+    assert abs(game.EQUILIBRIUM_ACTIVE_DAMAGE_RATIO - 2.00) < 1e-6
+    assert abs(game.EQUILIBRIUM_ACTIVE_SINGLE_RATIO - 2.00) < 1e-6
+    assert abs(game.EQUILIBRIUM_REAPER_RATIO - 1.20) < 1e-6
+    assert abs(game.EQUILIBRIUM_REAPER_RADIUS - 80.0) < 1e-6
+    assert abs(game.EQUILIBRIUM_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.EQUILIBRIUM_CHARGE_PER_ATTACK - 10.0) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "自身造成的任意伤害使敌方从高向低跨过75%/50%/25%生命阈限",
+        "每个目标每个阈限单场一次",
+        "同时跨越多个时仅按最低阈限一次",
+        "75%/50%造成180%基础攻击力真实伤害",
+        "25%造成260%",
+        "50%概率重判",
+        "伤害×1.5",
+        "270%/390%",
+        "重判失败给目标附加1层均衡印记",
+        "4秒，上限2层",
+        "目标带有印记时下次审判必定重判",
+        "每层印记额外追加40%基础攻击力真实伤害",
+        "触发后印记清零",
+        "自身击杀任意敌方单位时",
+        "自身周围80半径内所有敌方单位",
+        "120%基础攻击力物理伤害",
+        "可触发阈限裁决",
+        "主动充能上限100",
+        "每次普攻命中+10",
+        "满充能可释放",
+        "选敌方当前生命最高与最低的2名存活单位",
+        "与平均值差值×50% + 200%基础攻击力",
+        "低于平均者附加2层均衡印记",
+        "5秒内受到所有伤害+25%",
+        "跨越生命阈限必定重判",
+        "仅1名敌人时",
+        "200%基础攻击力真实伤害",
+        "不可叠加，重复释放仅刷新持续时长",
+    ):
+        assert phrase in description, "均衡判官技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "生命阈限 75% / 50% / 25%",
+        "基础审判 180% / 260% 基础攻击力真实伤害",
+        "重判 50%概率×1.5（270% / 390%）",
+        "杀生业报 击杀后自身80范围 120%基础攻击力物理伤害",
+        "主动充能 每次普攻命中+10，上限100",
+        "绝对均等 5秒内受到所有伤害+25%，跨阈限必定重判",
+    ):
+        assert phrase in rows_text, "均衡判官技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, enemies=None):
+        state = game.create_game_state(4, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1200.0
+        caster.hp = 1200.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(1000.0, 1000.0, (330.0, 300.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw",
+                id_base + 10 + index,
+                pos,
+                owner_id=2,
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 阈限审判：失败仍结算基础审判并附加1层印记
+    state0, caster0, targets0 = build(
+        97001, enemies=[(760.0, 1000.0, (330.0, 300.0))]
+    )
+    target0 = targets0[0]
+    with mock_patch("game.engine.random.random", return_value=0.9):
+        target0.take_damage(
+            20.0, source=caster0,
+            damage_type="design_physical_probe", game_state=state0,
+        )
+    assert abs(target0.hp - 704.0) < 1e-6, "失败：20伤害后740，再受180%×20=36"
+    assert target0.equilibrium_mark_stacks == 1
+    assert abs(target0.equilibrium_mark_timer - 4.0) < 1e-6
+    assert target0.equilibrium_thresholds_triggered == {0.75}
+    # 同一阈限单场只触发一次
+    target0.hp = 760.0
+    target0.take_damage(
+        20.0, source=caster0,
+        damage_type="design_physical_probe", game_state=state0,
+    )
+    assert abs(target0.hp - 740.0) < 1e-6, "75%阈限已触发，不再重复审判"
+    # 成功则重判
+    state1, caster1, targets1 = build(
+        97011, enemies=[(760.0, 1000.0, (330.0, 300.0))]
+    )
+    target1 = targets1[0]
+    with mock_patch("game.engine.random.random", return_value=0.1):
+        target1.take_damage(
+            20.0, source=caster1,
+            damage_type="design_physical_probe", game_state=state1,
+        )
+    assert abs(target1.hp - 686.0) < 1e-6, "成功：740 - 54"
+    assert target1.equilibrium_mark_stacks == 0
+    # 25%阈限更高基础倍率：260%
+    state2, caster2, targets2 = build(
+        97021, enemies=[(270.0, 1000.0, (330.0, 300.0))]
+    )
+    target2 = targets2[0]
+    with mock_patch("game.engine.random.random", return_value=0.1):
+        target2.take_damage(
+            20.0, source=caster2,
+            damage_type="design_physical_probe", game_state=state2,
+        )
+    assert abs(target2.hp - 172.0) < 1e-6, "250 - 52×1.5=78"
+    # 1层印记保底重判并追加40%攻击力
+    state3, caster3, targets3 = build(
+        97031, enemies=[(760.0, 1000.0, (330.0, 300.0))]
+    )
+    target3 = targets3[0]
+    target3.apply_equilibrium_mark(4.0, 1)
+    with mock_patch("game.engine.random.random", return_value=0.9):
+        target3.take_damage(
+            20.0, source=caster3,
+            damage_type="design_physical_probe", game_state=state3,
+        )
+    assert abs(target3.hp - 678.0) < 1e-6, "54 + 8 = 62"
+    assert target3.equilibrium_mark_stacks == 0
+    # 2层印记：额外80%攻击力
+    state4, caster4, targets4 = build(
+        97041, enemies=[(760.0, 1000.0, (330.0, 300.0))]
+    )
+    target4 = targets4[0]
+    target4.apply_equilibrium_mark(4.0, 2)
+    target4.take_damage(
+        20.0, source=caster4,
+        damage_type="design_physical_probe", game_state=state4,
+    )
+    assert abs(target4.hp - 670.0) < 1e-6, "54 + 16 = 70"
+    assert target4.equilibrium_mark_stacks == 0
+    # 跨越多个阈限：只按最低阈限触发一次
+    state5, caster5, targets5 = build(
+        97051, enemies=[(800.0, 1000.0, (330.0, 300.0))]
+    )
+    target5 = targets5[0]
+    with mock_patch("game.engine.random.random", return_value=0.1):
+        target5.take_damage(
+            570.0, source=caster5,
+            damage_type="design_physical_probe", game_state=state5,
+        )
+    assert abs(target5.hp - 152.0) < 1e-6, "230 - 260%×20×1.5"
+    assert target5.equilibrium_thresholds_triggered == {0.25}
+    # 非均衡判官来源不触发阈限审判
+    state6, caster6, targets6 = build(
+        97061, enemies=[(760.0, 1000.0, (330.0, 300.0))]
+    )
+    target6 = targets6[0]
+    target6.take_damage(
+        20.0, source=None,
+        damage_type="design_physical_probe", game_state=state6,
+    )
+    assert abs(target6.hp - 740.0) < 1e-6
+    assert target6.equilibrium_thresholds_triggered == set()
+    # 印记4秒后过期并清零
+    state7, caster7, targets7 = build(97071)
+    target7 = targets7[0]
+    target7.apply_equilibrium_mark(4.0, 2)
+    target7.process_effects(1.0, state7)
+    assert abs(target7.equilibrium_mark_timer - 3.0) < 1e-6
+    assert target7.equilibrium_mark_stacks == 2
+    target7.process_effects(3.0, state7)
+    assert target7.equilibrium_mark_timer == 0.0
+    assert target7.equilibrium_mark_stacks == 0
+
+    # 绝对均等增伤对物理/法术/真实伤害均生效25%，5秒后失效
+    for index, damage_type in enumerate(
+        ("design_physical_probe", "design_spell_probe", "true_probe")
+    ):
+        state_amp, caster_amp, targets_amp = build(
+            97080 + index,
+            enemies=[(1000.0, 1000.0, (330.0, 300.0))],
+        )
+        target_amp = targets_amp[0]
+        target_amp.equilibrium_absolute_timer = 5.0
+        target_amp.take_damage(
+            100.0, source=None,
+            damage_type=damage_type, game_state=state_amp,
+        )
+        assert abs(target_amp.hp - 875.0) < 1e-6, \
+            "绝对均等期间%s应提升25%%" % damage_type
+    state_amp2, caster_amp2, targets_amp2 = build(
+        97089, enemies=[(1000.0, 1000.0, (330.0, 300.0))]
+    )
+    target_amp2 = targets_amp2[0]
+    target_amp2.equilibrium_absolute_timer = 5.0
+    target_amp2.process_effects(5.1, state_amp2)
+    target_amp2.take_damage(
+        100.0, source=None,
+        damage_type="design_physical_probe", game_state=state_amp2,
+    )
+    assert abs(target_amp2.hp - 900.0) < 1e-6
+    # 局部强制重判：随机失败仍重判，且被绝对均等增伤
+    state8, caster8, targets8 = build(
+        97081, enemies=[(760.0, 1000.0, (330.0, 300.0))]
+    )
+    target8 = targets8[0]
+    target8.equilibrium_absolute_timer = 5.0
+    with mock_patch("game.engine.random.random", return_value=0.99):
+        target8.take_damage(
+            20.0, source=caster8,
+            damage_type="design_physical_probe", game_state=state8,
+        )
+    assert abs(target8.hp - 668.0) < 1e-6, "20×1.25后735，重判54×1.25→67"
+    assert target8.equilibrium_mark_stacks == 0
+    # 旧版本自抗变动已移除
+    state9, caster9, targets9 = build(97091)
+    caster9.take_damage(
+        100.0, source=None,
+        damage_type="design_physical_probe", game_state=state9,
+    )
+    assert abs(caster9.physical_resistance - 1.0) < 1e-6
+    assert abs(caster9.spell_resistance - 1.0) < 1e-6
+
+    # 普攻充能：每次+10，上限100
+    state10, caster10, targets10 = build(
+        97101, enemies=[(100000.0, 100000.0, (330.0, 300.0))]
+    )
+    target10 = targets10[0]
+    caster10.fire_basic_attack(target10, state10)
+    assert abs(caster10.mp - 10.0) < 1e-6
+    assert abs(caster10.attack_cooldown - 0.8) < 1e-6
+    for _ in range(9):
+        caster10.fire_basic_attack(target10, state10)
+    assert abs(caster10.mp - 100.0) < 1e-6, "第10次普攻充能封顶"
+    caster10.fire_basic_attack(target10, state10)
+    assert abs(caster10.mp - 100.0) < 1e-6, "超过100的部分不累积"
+
+    # 主动门槛与单目标适配
+    state11, caster11, targets11 = build(97111, mp=99.0)
+    caster11.cast_skill(state11)
+    assert abs(caster11.mp - 99.0) < 1e-6
+    assert abs(targets11[0].hp - 1000.0) < 1e-6
+    state12, caster12, targets12 = build(97121, mp=100.0, enemies=[])
+    caster12.cast_skill(state12)
+    assert abs(caster12.mp - 100.0) < 1e-6, "没有敌方单位不消耗充能"
+    state13, caster13, targets13 = build(
+        97131, mp=100.0, enemies=[(1000.0, 1000.0, (330.0, 300.0))]
+    )
+    target13 = targets13[0]
+    caster13.cast_skill(state13)
+    assert abs(caster13.mp) < 1e-6
+    assert abs(target13.hp - 960.0) < 1e-6, "200%×20=40真实伤害"
+    assert target13.equilibrium_mark_stacks == 2
+    assert abs(target13.equilibrium_mark_timer - 4.0) < 1e-6
+    assert abs(target13.equilibrium_absolute_timer - 5.0) < 1e-6
+    assert abs(target13.physical_resistance - 1.0) < 1e-6
+    assert abs(target13.spell_resistance - 1.0) < 1e-6
+    assert abs(caster13.true_shield) < 1e-6, "移除旧版60真护盾"
+
+    # 主动：高低血线双目标
+    state14, caster14, targets14 = build(
+        97141,
+        mp=100.0,
+        enemies=[
+            (850.0, 1000.0, (330.0, 300.0)),
+            (650.0, 1000.0, (350.0, 300.0)),
+        ],
+    )
+    high14, low14 = targets14
+    caster14.cast_skill(state14)
+    assert abs(caster14.mp) < 1e-6
+    assert abs(high14.hp - 760.0) < 1e-6, \
+        "平均750；差值100×50%+200%×20=90"
+    assert abs(low14.hp - 650.0) < 1e-6
+    assert high14.equilibrium_mark_stacks == 0
+    assert low14.equilibrium_mark_stacks == 2
+    assert abs(high14.equilibrium_absolute_timer - 5.0) < 1e-6
+    assert abs(low14.equilibrium_absolute_timer - 5.0) < 1e-6
+    assert abs(high14.physical_resistance - 1.0) < 1e-6
+    assert abs(high14.spell_resistance - 1.0) < 1e-6
+    # 绝对均等期间强制重判（随机失败也重判）
+    with mock_patch("game.engine.random.random", return_value=0.99):
+        high14.take_damage(
+            20.0, source=caster14,
+            damage_type="design_physical_probe", game_state=state14,
+        )
+    assert abs(high14.hp - 668.0) < 1e-6, \
+        "760受20×1.25=25→735；重判54×1.25→67"
+    assert high14.equilibrium_mark_stacks == 0
+    # 主动即时伤害跨阈限：延迟到效果施加后按强制重判/增伤结算
+    state15, caster15, targets15 = build(
+        97151,
+        mp=100.0,
+        enemies=[
+            (780.0, 1000.0, (330.0, 300.0)),
+            (500.0, 1000.0, (350.0, 300.0)),
+        ],
+    )
+    high15, low15 = targets15
+    with mock_patch("game.engine.random.random", return_value=0.99):
+        caster15.cast_skill(state15)
+    assert abs(high15.hp - 603.0) < 1e-6, \
+        "780-110=670；延迟审判54×1.25→67"
+    assert abs(low15.hp - 500.0) < 1e-6
+    assert low15.equilibrium_mark_stacks == 2
+    assert high15.equilibrium_mark_stacks == 0
+    assert abs(high15.equilibrium_absolute_timer - 5.0) < 1e-6
+    # 单目标也应用2层印记与持续增伤；即时伤害跨阈限时印记参与保底重判
+    state16, caster16, targets16 = build(
+        97161, mp=100.0, enemies=[(780.0, 1000.0, (330.0, 300.0))]
+    )
+    target16 = targets16[0]
+    with mock_patch("game.engine.random.random", return_value=0.99):
+        caster16.cast_skill(state16)
+    assert abs(target16.hp - 653.0) < 1e-6, \
+        "780-40=740；审判54+2×8=70，×1.25→87"
+    assert target16.equilibrium_mark_stacks == 0
+    assert abs(target16.equilibrium_absolute_timer - 5.0) < 1e-6
+    # 多目标选择：最高与最低，中间目标不受影响
+    state17, caster17, targets17 = build(
+        97171,
+        mp=100.0,
+        enemies=[
+            (1000.0, 1000.0, (330.0, 300.0)),
+            (500.0, 1000.0, (350.0, 300.0)),
+            (200.0, 1000.0, (370.0, 300.0)),
+        ],
+    )
+    top17, middle17, bottom17 = targets17
+    caster17.cast_skill(state17)
+    assert abs(top17.hp - 760.0) < 1e-6
+    assert abs(bottom17.hp - 200.0) < 1e-6
+    assert bottom17.equilibrium_mark_stacks == 2
+    assert abs(bottom17.equilibrium_absolute_timer - 5.0) < 1e-6
+    assert abs(top17.equilibrium_absolute_timer - 5.0) < 1e-6
+    assert abs(middle17.hp - 500.0) < 1e-6
+    assert abs(middle17.equilibrium_absolute_timer) < 1e-6
+    # 重复释放只刷新持续时间，不叠加
+    state17b, caster17b, targets17b = build(
+        97172,
+        mp=100.0,
+        enemies=[
+            (700.0, 1000.0, (330.0, 300.0)),
+            (700.0, 1000.0, (350.0, 300.0)),
+        ],
+    )
+    target17b_a, target17b_b = targets17b
+    target17b_a.equilibrium_absolute_timer = 1.0
+    target17b_b.equilibrium_absolute_timer = 1.0
+    caster17b.cast_skill(state17b)
+    assert abs(target17b_a.equilibrium_absolute_timer - 5.0) < 1e-6
+    assert abs(target17b_b.equilibrium_absolute_timer - 5.0) < 1e-6
+    assert abs(target17b_a.hp - 700.0) < 1e-6
+    assert abs(target17b_b.hp - 700.0) < 1e-6
+    assert abs(caster17b.mp) < 1e-6
+    # 满充能自动施放
+    state18, caster18, targets18 = build(
+        97181, mp=100.0, enemies=[(1000.0, 1000.0, (330.0, 300.0))]
+    )
+    caster18.process_effects(0.1, state18)
+    assert abs(caster18.mp) < 1e-6
+    assert abs(targets18[0].hp - 960.0) < 1e-6
+    assert targets18[0].equilibrium_mark_stacks == 2
+
+    # 杀生业报：击杀后对80范围敌人造成120%基础攻击力物理伤害
+    state19, caster19, targets19 = build(
+        97191,
+        enemies=[
+            (100.0, 1000.0, (320.0, 300.0)),
+            (1000.0, 1000.0, (340.0, 300.0)),
+            (1000.0, 1000.0, (500.0, 300.0)),
+        ],
+    )
+    killed19, near19, far19 = targets19
+    killed19.take_damage(
+        1000.0, source=caster19,
+        damage_type="design_physical_probe", game_state=state19,
+    )
+    assert not killed19.alive
+    assert abs(near19.hp - 976.0) < 1e-6, "120%×20=24"
+    assert abs(far19.hp - 1000.0) < 1e-6, "80范围外不受影响"
+    assert caster19.kill_count == 1
+    # 连锁收割：最远目标被两次杀生业报命中
+    state20, caster20, targets20 = build(
+        97201,
+        enemies=[
+            (100.0, 1000.0, (320.0, 300.0)),
+            (20.0, 1000.0, (340.0, 300.0)),
+            (1000.0, 1000.0, (360.0, 300.0)),
+        ],
+    )
+    first20, second20, far20 = targets20
+    first20.take_damage(
+        1000.0, source=caster20,
+        damage_type="design_physical_probe", game_state=state20,
+    )
+    assert not first20.alive
+    assert not second20.alive, "第二次杀生业报击杀低血目标"
+    assert abs(far20.hp - 952.0) < 1e-6, "两轮各24"
+    assert caster20.kill_count == 2
+    # 杀生业报伤害可触发阈限裁决
+    state21, caster21, targets21 = build(
+        97211,
+        enemies=[
+            (100.0, 1000.0, (320.0, 300.0)),
+            (760.0, 1000.0, (340.0, 300.0)),
+        ],
+    )
+    killed21, near21 = targets21
+    with mock_patch("game.engine.random.random", return_value=0.1):
+        killed21.take_damage(
+            1000.0, source=caster21,
+            damage_type="design_physical_probe", game_state=state21,
+        )
+    assert abs(near21.hp - 682.0) < 1e-6, "760-24=736跨75%；54重判"
+    assert near21.equilibrium_thresholds_triggered == {0.75}
+    # 80距离边界：80内命中，81外不命中
+    state22, caster22, targets22 = build(
+        97221,
+        enemies=[
+            (100.0, 1000.0, (320.0, 300.0)),
+            (1000.0, 1000.0, (380.0, 300.0)),
+            (1000.0, 1000.0, (381.0, 300.0)),
+        ],
+    )
+    killed22, at80, at81 = targets22
+    killed22.take_damage(
+        1000.0, source=caster22,
+        damage_type="design_physical_probe", game_state=state22,
+    )
+    assert abs(at80.hp - 976.0) < 1e-6
+    assert abs(at81.hp - 1000.0) < 1e-6
+    # 致死伤害不重复结算击杀归属
+    state23, caster23, targets23 = build(
+        97231, enemies=[(1000.0, 1000.0, (330.0, 300.0))]
+    )
+    target23 = targets23[0]
+    target23.take_damage(
+        1000.0, source=caster23,
+        damage_type="design_physical_probe", game_state=state23,
+    )
+    assert not target23.alive
+    assert caster23.kill_count == 1
+
+    print("[equilibrium] 均衡判官重做 OK（阈限180/260% / 印记保底 / 80范围业报 / 绝对均等）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -16021,5 +16516,6 @@ if __name__ == "__main__":
     check_ironvow_rework()
     check_volley_rework()
     check_aether_rework()
+    check_equilibrium_rework()
     check_boss_portraits()
     print("ALL PASS")

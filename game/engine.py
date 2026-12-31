@@ -330,59 +330,81 @@ def spawn_damage_text(game_state, target, amount, damage_kind=None, is_true_dama
 
 
 def apply_equilibrium_field_damage(game_state, source_character, exclude_target=None):
-    if game_state is None:
+    if game_state is None or source_character is None:
         return
-    for target in get_targetables(game_state):
-        if not target.alive or target is exclude_target:
-            continue
-        target.take_damage(
-            EQUILIBRIUM_THRESHOLD_FIELD_DAMAGE,
-            source=source_character,
-            damage_type="design_spell_equilibrium_field",
-            game_state=game_state,
-            ignore_equilibrium_thresholds=True,
-        )
+    if not getattr(source_character, "is_equilibrium_arbiter", lambda: False)():
+        return
+    source_character.trigger_equilibrium_reaper(game_state, exclude_target)
 
 
 def handle_equilibrium_thresholds(target, pre_damage_hp, source_character, game_state, ignore_equilibrium_thresholds=False):
     if ignore_equilibrium_thresholds or game_state is None or not hasattr(target, "hp") or not hasattr(target, "max_hp"):
         return
-    arbiter = get_active_equilibrium_arbiter(game_state, exclude_owner_id=target.owner_id)
-    if arbiter is None:
+    if source_character is None or not getattr(source_character, "alive", False):
         return
-    if target.owner_id == arbiter.owner_id:
+    if not getattr(source_character, "is_equilibrium_arbiter", lambda: False)():
+        return
+    if target.owner_id == source_character.owner_id:
+        return
+    pending = getattr(source_character, "_equilibrium_defer_thresholds", None)
+    if pending is not None:
+        pending.append((target, float(pre_damage_hp)))
         return
     threshold_flags = getattr(target, "equilibrium_thresholds_triggered", None)
     if threshold_flags is None:
         threshold_flags = set()
         setattr(target, "equilibrium_thresholds_triggered", threshold_flags)
-    marked = getattr(target, "equilibrium_mark_timer", 0.0) > 0
-    for threshold_ratio, threshold_damage in ((0.75, EQUILIBRIUM_THRESHOLD_DICE_DAMAGE), (0.5, EQUILIBRIUM_THRESHOLD_DICE_DAMAGE), (0.25, EQUILIBRIUM_THRESHOLD_EXECUTE_DAMAGE)):
+    crossed_thresholds = []
+    for threshold_ratio in EQUILIBRIUM_THRESHOLD_RATIOS:
         if threshold_ratio in threshold_flags:
             continue
-        threshold_hp = target.max_hp * threshold_ratio
+        threshold_hp = float(target.max_hp) * threshold_ratio
         if pre_damage_hp > threshold_hp and target.hp <= threshold_hp:
-            threshold_flags.add(threshold_ratio)
-            should_trigger = marked
-            if not should_trigger:
-                rolled = random.randint(1, 6)
-                should_trigger = rolled < 4
-                if not should_trigger:
-                    if hasattr(target, "apply_equilibrium_mark"):
-                        target.apply_equilibrium_mark(EQUILIBRIUM_MARK_DURATION)
-                    break
-            if marked:
-                target.equilibrium_mark_timer = 0.0
-            target.take_damage(
-                threshold_damage,
-                source=arbiter,
-                damage_type="true_equilibrium_judgment",
-                game_state=game_state,
-                ignore_equilibrium_thresholds=True,
-            )
-            if target.hp <= 0:
-                apply_equilibrium_field_damage(game_state, arbiter, exclude_target=target)
-            break
+            crossed_thresholds.append(threshold_ratio)
+    if not crossed_thresholds:
+        return
+    # 同一次伤害跨越多个阈限时，只按最低（最致命）的阈限触发一次。
+    threshold_ratio = min(crossed_thresholds)
+    threshold_flags.add(threshold_ratio)
+    arbiter = source_character
+    mark_stacks = 0
+    if getattr(target, "equilibrium_mark_timer", 0.0) > 0:
+        mark_stacks = max(0, int(getattr(target, "equilibrium_mark_stacks", 0)))
+    else:
+        target.equilibrium_mark_stacks = 0
+    absolute_active = getattr(target, "equilibrium_absolute_timer", 0.0) > 0
+    forced_rejudge = mark_stacks > 0 or absolute_active
+    if forced_rejudge:
+        rejudge = True
+    else:
+        rejudge = random.random() < EQUILIBRIUM_REJUDGE_CHANCE
+    attack = float(arbiter.base_attack_damage)
+    threshold_ratio_damage = (
+        EQUILIBRIUM_EXECUTE_JUDGMENT_RATIO
+        if threshold_ratio <= 0.25
+        else EQUILIBRIUM_BASE_JUDGMENT_RATIO
+    )
+    judgment_damage = attack * threshold_ratio_damage
+    if rejudge:
+        judgment_damage *= EQUILIBRIUM_REJUDGE_MULTIPLIER
+    if mark_stacks > 0:
+        judgment_damage += (
+            attack * EQUILIBRIUM_MARK_BONUS_RATIO * mark_stacks
+        )
+        target.equilibrium_mark_stacks = 0
+        target.equilibrium_mark_timer = 0.0
+    judgment_damage = float(math.floor(judgment_damage))
+    if judgment_damage > 0:
+        target.take_damage(
+            judgment_damage,
+            source=arbiter,
+            damage_type="true_equilibrium_judgment",
+            game_state=game_state,
+        )
+    # 判定失败：本次基础审判仍结算，随后附加1层印记（4秒，最多2层）。
+    if not rejudge and getattr(target, "alive", False):
+        if hasattr(target, "apply_equilibrium_mark"):
+            target.apply_equilibrium_mark(EQUILIBRIUM_MARK_DURATION, 1)
 
 
 DAMAGE_TEXT_CRIT_THRESHOLD = 40.0
@@ -6733,38 +6755,137 @@ def cast_design_skill(caster, game_state, token=None):
             direction = pygame.Vector2(1, 0)
         caster.spawn_sea_waves(game_state, direction)
     elif role_num == 97 or token == "absolute_equality":
-        living_units = [unit for unit in game_state["characters"] if unit.alive]
-        if not living_units:
-            return True
-        if len(living_units) == 1:
-            chosen_units = [living_units[0], living_units[0]]
-        elif len(living_units) == 2:
-            chosen_units = living_units
-        elif caster in living_units and len(living_units) == 2:
-            chosen_units = living_units
-        else:
-            highest = max(living_units, key=lambda unit: (unit.hp, -((unit.pos - caster.pos).length_squared() if hasattr(unit, "pos") else 0.0)))
-            lowest = min(living_units, key=lambda unit: (unit.hp, (unit.pos - caster.pos).length_squared() if hasattr(unit, "pos") else 0.0))
-            chosen_units = [highest, lowest]
-        average_hp = (chosen_units[0].hp + chosen_units[1].hp) / 2.0
-        for unit in chosen_units:
-            unit.hp = clamp(average_hp, 0.0, unit.max_hp)
-            if hasattr(unit, "update_rect"):
-                unit.update_rect()
-            if hasattr(unit, "apply_equilibrium_resistance_penalty"):
-                unit.apply_equilibrium_resistance_penalty(0.25, EQUILIBRIUM_THRESHOLD_RESIST_DURATION)
-        midpoint = (pygame.Vector2(chosen_units[0].pos) + pygame.Vector2(chosen_units[1].pos)) * 0.5
-        add_design_effect(
-            game_state,
-            DesignEffect(
-                "equilibrium_pulse",
-                caster,
-                midpoint,
-                radius=max(24.0, min(58.0, chosen_units[0].pos.distance_to(chosen_units[1].pos) * 0.35 + 22.0)),
-                lifetime=EQUILIBRIUM_PULSE_DURATION,
+        if caster.mp + 1e-6 < EQUILIBRIUM_CHARGE_MAX:
+            return False
+        enemies = [
+            unit
+            for unit in game_state.get("characters", [])
+            if getattr(unit, "alive", False)
+            and getattr(unit, "owner_id", None) != caster.owner_id
+            and hasattr(unit, "hp")
+        ]
+        if not enemies:
+            return False
+        caster.mp = 0.0
+        ranked = sorted(
+            enemies,
+            key=lambda unit: (
+                -float(unit.hp),
+                (unit.pos - caster.pos).length_squared()
+                if hasattr(unit, "pos")
+                else 0.0,
+                getattr(unit, "id", 0),
             ),
         )
-        caster.add_true_shield(60.0)
+        highest = ranked[0]
+        lowest = ranked[-1]
+        base_attack = float(caster.base_attack_damage)
+        pending_thresholds = []
+        caster._equilibrium_defer_thresholds = pending_thresholds
+        try:
+            if len(enemies) == 1:
+                target = highest
+                immediate_damage = float(
+                    math.floor(
+                        base_attack * EQUILIBRIUM_ACTIVE_SINGLE_RATIO
+                    )
+                )
+                if immediate_damage > 0:
+                    target.take_damage(
+                        immediate_damage,
+                        source=caster,
+                        damage_type="true_equilibrium_absolute",
+                        game_state=game_state,
+                    )
+                if getattr(target, "alive", False):
+                    target.apply_equilibrium_mark(
+                        EQUILIBRIUM_MARK_DURATION,
+                        EQUILIBRIUM_ACTIVE_MARK_STACKS,
+                    )
+                    target.equilibrium_absolute_timer = max(
+                        float(getattr(target, "equilibrium_absolute_timer", 0.0)),
+                        EQUILIBRIUM_ABSOLUTE_DURATION,
+                    )
+                affected = [target]
+            else:
+                average_hp = (float(highest.hp) + float(lowest.hp)) * 0.5
+                if float(highest.hp) > average_hp:
+                    immediate_damage = float(
+                        math.floor(
+                            (float(highest.hp) - average_hp)
+                            * EQUILIBRIUM_ACTIVE_DIFF_RATIO
+                            + base_attack
+                            * EQUILIBRIUM_ACTIVE_DAMAGE_RATIO
+                        )
+                    )
+                    if immediate_damage > 0:
+                        highest.take_damage(
+                            immediate_damage,
+                            source=caster,
+                            damage_type="true_equilibrium_absolute",
+                            game_state=game_state,
+                        )
+                if (
+                    float(lowest.hp) < average_hp
+                    and getattr(lowest, "alive", False)
+                ):
+                    lowest.apply_equilibrium_mark(
+                        EQUILIBRIUM_MARK_DURATION,
+                        EQUILIBRIUM_ACTIVE_MARK_STACKS,
+                    )
+                for unit in (highest, lowest):
+                    if getattr(unit, "alive", False):
+                        unit.equilibrium_absolute_timer = max(
+                            float(
+                                getattr(
+                                    unit,
+                                    "equilibrium_absolute_timer",
+                                    0.0,
+                                )
+                            ),
+                            EQUILIBRIUM_ABSOLUTE_DURATION,
+                        )
+                affected = [highest, lowest]
+            midpoint = (
+                sum(
+                    (pygame.Vector2(unit.pos) for unit in affected),
+                    pygame.Vector2(0.0, 0.0),
+                )
+                / max(1, len(affected))
+            )
+            add_design_effect(
+                game_state,
+                DesignEffect(
+                    "equilibrium_pulse",
+                    caster,
+                    midpoint,
+                    radius=max(
+                        24.0,
+                        min(
+                            58.0,
+                            (
+                                affected[0].pos.distance_to(affected[-1].pos)
+                                if len(affected) > 1
+                                else 0.0
+                            )
+                            * 0.35
+                            + 22.0,
+                        ),
+                    ),
+                    lifetime=EQUILIBRIUM_PULSE_DURATION,
+                ),
+            )
+            caster._equilibrium_defer_thresholds = None
+            for target, previous_hp in pending_thresholds:
+                if getattr(target, "alive", False):
+                    handle_equilibrium_thresholds(
+                        target,
+                        previous_hp,
+                        caster,
+                        game_state,
+                    )
+        finally:
+            caster._equilibrium_defer_thresholds = None
     elif role_num == 112 or role_num == 113 or role_num == 114:
         if role_num == 112:
             my_banner = next((flag for flag in game_state.get("banners", []) if flag.owner_id == caster.owner_id and flag.alive), None)

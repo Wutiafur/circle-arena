@@ -898,6 +898,23 @@ EQUILIBRIUM_MARK_COLOR = (232, 204, 108)
 EQUILIBRIUM_MARK_GLOW = (160, 128, 224)
 EQUILIBRIUM_PULSE_DURATION = 0.42
 EQUILIBRIUM_PULSE_COLOR = (240, 214, 122)
+EQUILIBRIUM_THRESHOLD_RATIOS = (0.75, 0.50, 0.25)
+EQUILIBRIUM_BASE_JUDGMENT_RATIO = 1.80
+EQUILIBRIUM_EXECUTE_JUDGMENT_RATIO = 2.60
+EQUILIBRIUM_REJUDGE_CHANCE = 0.50
+EQUILIBRIUM_REJUDGE_MULTIPLIER = 1.50
+EQUILIBRIUM_MARK_BONUS_RATIO = 0.40
+EQUILIBRIUM_MARK_MAX_STACKS = 2
+EQUILIBRIUM_ABSOLUTE_DURATION = 5.0
+EQUILIBRIUM_ABSOLUTE_DAMAGE_AMP = 1.25
+EQUILIBRIUM_ACTIVE_DIFF_RATIO = 0.50
+EQUILIBRIUM_ACTIVE_DAMAGE_RATIO = 2.00
+EQUILIBRIUM_ACTIVE_SINGLE_RATIO = 2.00
+EQUILIBRIUM_ACTIVE_MARK_STACKS = 2
+EQUILIBRIUM_REAPER_RATIO = 1.20
+EQUILIBRIUM_REAPER_RADIUS = 80.0
+EQUILIBRIUM_CHARGE_MAX = 100.0
+EQUILIBRIUM_CHARGE_PER_ATTACK = 10.0
 PHOENIX_JOB_NAME = "DesignRole99_phoenix"
 PHOENIX_FEATHER_INITIAL = 30
 PHOENIX_FEATHER_PER_BONUS = 5
@@ -3994,11 +4011,11 @@ JOB_DEFS[EQUILIBRIUM_JOB_NAME] = {
     "color": EQUILIBRIUM_GOLD_COLOR,
     "max_hp": 1200.0,
     "mp_mode": "attack_count",
-    "mp_rate": 8.0,
+    "mp_rate": 10.0,
     "attack_type": "melee",
-    "attack_damage": 23.0,
+    "attack_damage": 20.0,
     "attack_range": 54.0,
-    "attack_interval": 0.73,
+    "attack_interval": 0.8,
     "projectile_speed": 285.0,
     "move_speed": 100.0,
     "skill_id": "absolute_equality",
@@ -4018,26 +4035,26 @@ CHARACTER_DATA[EQUILIBRIUM_JOB_NAME] = {
     "attack_range": 54.0,
     "physical_resistance": 1.0,
     "spell_resistance": 1.0,
-    "mp_charge_style": "Gain 8% MP per attack",
-    "skill_name": "Threshold of Doom / Absolute Equality",
-    "skill_description": "Whenever an enemy unit first drops below 75%, 50%, or 25% HP, a six-sided fate roll begins. Rolls of 1-3 deal 70 true damage, or 100 true damage at the 25% threshold; failed judgments leave a 4-second equilibrium mark that guarantees the next threshold trigger. If the judgment kills, all units on the field take 40 spell damage. The active skill picks the highest-HP and lowest-HP living units, equalizes their current HP to the average, and lowers both physical and spell resistance by 0.25 for 5 seconds.",
+    "mp_charge_style": "每次普攻命中敌方目标后回复 10 点主动充能（上限100）",
+    "skill_name": "主动-绝对均等",
+    "skill_description": "被动1-阈限裁决：自身造成的任意伤害使敌方从高向低跨过75%/50%/25%生命阈限时，触发真实伤害审判（每个目标每个阈限单场一次；同时跨越多个时仅按最低阈限一次）。75%/50%造成180%基础攻击力真实伤害，25%造成260%；每次审判50%概率重判，伤害×1.5（分别为270%/390%）；重判失败给目标附加1层均衡印记（4秒，上限2层）。目标带有印记时下次审判必定重判，且每层印记额外追加40%基础攻击力真实伤害，触发后印记清零。\n被动2-杀生业报：自身击杀任意敌方单位时，立即对自身周围80半径内所有敌方单位造成120%基础攻击力物理伤害，可触发阈限裁决。\n主动-绝对均等：主动充能上限100，每次普攻命中+10；满充能可释放。选敌方当前生命最高与最低的2名存活单位，计算平均生命：高于平均者立即受到（与平均值差值×50% + 200%基础攻击力）真实伤害；低于平均者附加2层均衡印记；二者5秒内受到所有伤害+25%，且跨越生命阈限必定重判。仅1名敌人时改为造成200%基础攻击力真实伤害并附加2层印记与25%增伤。不可叠加，重复释放仅刷新持续时长。",
 }
 POKEDEX_LOCALIZATION[EQUILIBRIUM_JOB_NAME] = {
     "name": "\u5747\u8861\u5224\u5b98",
-    "mp_charge_style": "Gain 8% MP per attack",
-    "skill_name": "\u5384\u8fd0\u9608\u9650 / \u7edd\u5bf9\u5747\u7b49",
-    "skill_description": "Random enemy units crossing 75%, 50%, or 25% HP face a d6 judgment. Rolls 1-3 deal 70 true damage, or 100 true damage at the 25% threshold; failed judgments leave a 4-second equilibrium mark that guarantees the next threshold trigger. A kill deals 40 spell damage to all units. Active: pick the highest-HP and lowest-HP living units, average their current HP, and reduce both resistances by 0.25 for 5 seconds.",
+    "mp_charge_style": "每次普攻命中敌方目标后回复 10 点主动充能（上限100）",
+    "skill_name": "主动-绝对均等",
+    "skill_description": "被动1-阈限裁决：自身造成的任意伤害使敌方从高向低跨过75%/50%/25%生命阈限时，触发真实伤害审判（每个目标每个阈限单场一次；同时跨越多个时仅按最低阈限一次）。75%/50%造成180%基础攻击力真实伤害，25%造成260%；每次审判50%概率重判，伤害×1.5（分别为270%/390%）；重判失败给目标附加1层均衡印记（4秒，上限2层）。目标带有印记时下次审判必定重判，且每层印记额外追加40%基础攻击力真实伤害，触发后印记清零。\n被动2-杀生业报：自身击杀任意敌方单位时，立即对自身周围80半径内所有敌方单位造成120%基础攻击力物理伤害，可触发阈限裁决。\n主动-绝对均等：主动充能上限100，每次普攻命中+10；满充能可释放。选敌方当前生命最高与最低的2名存活单位，计算平均生命：高于平均者立即受到（与平均值差值×50% + 200%基础攻击力）真实伤害；低于平均者附加2层均衡印记；二者5秒内受到所有伤害+25%，且跨越生命阈限必定重判。仅1名敌人时改为造成200%基础攻击力真实伤害并附加2层印记与25%增伤。不可叠加，重复释放仅刷新持续时长。",
 }
 DESIGN_ROLE_METADATA[EQUILIBRIUM_JOB_NAME] = {
     "role_num": 97,
     "role_cn_name": "\u5747\u8861\u5224\u5b98",
     "role_en_name": "Equilibrium Arbiter",
-    "display_name": "Equilibrium Arbiter",
-    "visual_text": "Scale / Gold",
-    "attack_text": "Mixed melee strike, 23 damage",
-    "mp_text": "Gain 8% MP per attack",
-    "skill_name": "Threshold of Doom / Absolute Equality",
-    "skill_description": "Random enemy units crossing 75%, 50%, or 25% HP face a d6 judgment. Rolls 1-3 deal 70 true damage, or 100 true damage at the 25% threshold; failed judgments leave a 4-second equilibrium mark that guarantees the next threshold trigger. A kill deals 40 spell damage to all units. Active: pick the highest-HP and lowest-HP living units, average their current HP, and reduce both resistances by 0.25 for 5 seconds.",
+    "display_name": "\u5747\u8861\u5224\u5b98",
+    "visual_text": "天平形 / 暗金",
+    "attack_text": "物理近战，均衡裁决 (伤害20，攻击间隔 0.8 秒)",
+    "mp_text": "每次普攻命中敌方目标后回复 10 点主动充能（上限100）",
+    "skill_name": "主动-绝对均等",
+    "skill_description": "被动1-阈限裁决：自身造成的任意伤害使敌方从高向低跨过75%/50%/25%生命阈限时，触发真实伤害审判（每个目标每个阈限单场一次；同时跨越多个时仅按最低阈限一次）。75%/50%造成180%基础攻击力真实伤害，25%造成260%；每次审判50%概率重判，伤害×1.5（分别为270%/390%）；重判失败给目标附加1层均衡印记（4秒，上限2层）。目标带有印记时下次审判必定重判，且每层印记额外追加40%基础攻击力真实伤害，触发后印记清零。\n被动2-杀生业报：自身击杀任意敌方单位时，立即对自身周围80半径内所有敌方单位造成120%基础攻击力物理伤害，可触发阈限裁决。\n主动-绝对均等：主动充能上限100，每次普攻命中+10；满充能可释放。选敌方当前生命最高与最低的2名存活单位，计算平均生命：高于平均者立即受到（与平均值差值×50% + 200%基础攻击力）真实伤害；低于平均者附加2层均衡印记；二者5秒内受到所有伤害+25%，且跨越生命阈限必定重判。仅1名敌人时改为造成200%基础攻击力真实伤害并附加2层印记与25%增伤。不可叠加，重复释放仅刷新持续时长。",
     "basic_damage_kind": "physical",
     "skill_token": "absolute_equality",
 }
@@ -4548,6 +4565,16 @@ TOKEN_DAMAGE_ROWS = {
         ("法抗削减", "{AETHER_RESIST_SHRED:.0%} / {AETHER_RESIST_SHRED_DURATION:g} 秒"),
         ("主动充能", "上限{AETHER_SKILL_CHARGE_MAX:g}，普攻命中+{AETHER_CHARGE_PER_ATTACK:g}"),
         ("冷却", "{AETHER_DRAIN_COOLDOWN:g} 秒"),
+    ],
+    "absolute_equality": [
+        ("生命阈限", "75% / 50% / 25%"),
+        ("基础审判", "180% / 260% 基础攻击力真实伤害"),
+        ("重判", "50%概率×1.5（270% / 390%）"),
+        ("均衡印记", "失败+1层（4秒，上限2）；下次必定重判且每层追加40%基础攻击力真实伤害"),
+        ("杀生业报", "击杀后自身80范围 120%基础攻击力物理伤害"),
+        ("主动充能", "每次普攻命中+10，上限100"),
+        ("即时均衡", "与平均生命差值×50% + 200%基础攻击力真实伤害"),
+        ("绝对均等", "5秒内受到所有伤害+25%，跨阈限必定重判"),
     ],
     "crimson_frenzy": [
         ("血刃疾袭", "每次普攻动作+1层；每层+2%攻速，上限80层(+160%)；二连击单次动作只+1层；连续5秒未普攻后第6秒起每秒-2层，直至归零或重新普攻"),
@@ -7355,6 +7382,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole136_blood_colossus": 180.0,
     # 139 虚蓝咒士：MP上限120，主动消耗全部MP
     "DesignRole139_aether_savant": 120.0,
+    # 97 均衡判官：主动充能/MP上限100
+    "DesignRole97_equilibrium_arbiter": 100.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
@@ -7393,6 +7422,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole136_blood_colossus": 10.0,
     # 139 虚蓝咒士：每次普攻命中固定+6MP（回蓝封禁期间不回复）
     "DesignRole139_aether_savant": 6.0,
+    # 97 均衡判官：每次普攻命中固定+10主动充能
+    "DesignRole97_equilibrium_arbiter": 10.0,
 }
 
 
