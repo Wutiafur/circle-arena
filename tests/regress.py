@@ -20243,6 +20243,282 @@ def check_arcweaver_rework():
     print("[arcweaver] 电弧织者重做 OK（窃电 / 六次脉冲 / 单次击晕 / 电流六跳连锁 / MP封禁）")
 
 
+def check_star_piercer_rework():
+    """星痕突骑：越星星势、星痕引爆与五芒穿刺。"""
+    from game.character import Character
+
+    job = "DesignRole151_star_piercer"
+    data = game.get_pokedex_data(job)
+    assert data.get("display_name") == "星痕突骑"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1200.0) < 1e-6
+    assert abs(data["attack_damage"] - 18.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.85) < 1e-6
+    assert abs(data["move_speed"] - 130.0) < 1e-6
+    assert game.STAR_MOMENTUM_MAX == 5
+    assert abs(game.STAR_MOMENTUM_DURATION - 4.0) < 1e-6
+    assert abs(game.STAR_MOMENTUM_MOVE_PER - 0.04) < 1e-6
+    assert abs(game.STAR_MOMENTUM_DAMAGE_PER - 0.03) < 1e-6
+    assert abs(game.STAR_MOMENTUM_REDUCTION_PER - 0.02) < 1e-6
+    assert abs(game.STAR_MOMENTUM_HASTE - 0.15) < 1e-6
+    assert abs(game.STAR_MOMENTUM_HASTE_DURATION - 2.0) < 1e-6
+    assert game.STAR_PIERCE_MARK_MAX == 4
+    assert abs(game.STAR_MARK_DURATION - 6.0) < 1e-6
+    assert abs(game.STAR_MARK_TAKEN_PER - 0.05) < 1e-6
+    assert abs(game.STAR_MARK_EXPLODE_MISSING_RATIO - 0.05) < 1e-6
+    assert game.STAR_PIERCE_STEPS == 5
+    assert abs(game.STAR_PIERCE_ANGLE_STEP - 72.0) < 1e-6
+    assert abs(game.STAR_PIERCE_START_OFFSET - 130.0) < 1e-6
+    assert abs(game.STAR_PIERCE_ATTACK_RATIO - 2.0) < 1e-6
+    assert abs(game.STAR_PIERCE_INTERVAL - 0.14) < 1e-6
+    assert abs(game.STAR_PIERCE_IFRAME - 0.10) < 1e-6
+    assert abs(game.STAR_PIERCE_EXPLODE_RADIUS - 80.0) < 1e-6
+    assert abs(game.STAR_PIERCE_EXPLODE_ATTACK_RATIO - 2.5) < 1e-6
+    assert abs(game.STAR_PIERCE_WEAKEN_DURATION - 2.0) < 1e-6
+    assert abs(game.STAR_PIERCE_WEAKEN_BONUS - 0.15) < 1e-6
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "每层降低 2% 受到伤害、提升 4% 移速与 3% 造成伤害",
+        "每次穿过 1 个敌人时，额外获得 2 秒 15% 攻速",
+        "造成目标已损失生命 5% 的真实伤害并清空层数",
+        "每次穿刺对路径上敌人造成 2×攻击力的物理伤害（基础18→36，计入星势增伤与星痕承伤）",
+        "每次穿刺间隔 0.14 秒且开始时获得 0.10 秒不可选中",
+        "对半径 80 内敌人造成 2.5×攻击力的物理伤害（基础18→45，计入星势增伤）",
+        "施加 2 秒【星痕弱化】（受到伤害 +15%）",
+        "随后自身落回星心位置",
+    ):
+        assert phrase in description, "星痕突骑技能描述缺少: %s" % phrase
+    assert "一次穿过 2 个及以上" not in description
+    assert "已损失生命 6%" not in description
+    assert "造成 38 物理伤害" not in description
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "越星 穿过敌人+1星势（上限5/4秒/刷新）；每层减伤2%、移速+4%、伤害+3%；每次穿过额外2秒15%攻速",
+        "星痕 星冲/五芒穿刺命中+1层（上限4/6秒/刷新）；每层受到星痕突骑伤害+5%；满4层下一次命中引爆5%已损失生命真伤并清空",
+        "五芒穿刺 充能满释放；5方向星心外130突进；每段2×攻击力物理（18→36）并叠星痕/星势；间隔0.14秒/段首0.10秒不可选中",
+        "星心爆炸 第5段后半径80内2.5×攻击力物理（18→45，计星势）；施加受到伤害+15%持续2秒；落回星心",
+    ):
+        assert phrase in rows_text, "星痕突骑技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, enemies=None):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1200.0
+        caster.hp = 1200.0
+        caster.max_mp = 90.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (400.0, 300.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 30 + index, pos, owner_id=2
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, targets
+
+    # 被动1：单次穿过1敌即获得2秒15%攻速；每层-2%受伤/+4%移速/+3%伤害，上限5/持续4秒刷新
+    state0, caster0, _targets0 = build(151001, enemies=[])
+    base_interval = caster0.get_basic_attack_cooldown()
+    assert abs(base_interval - 0.85) < 1e-6
+    assert abs(caster0.get_speed_modifier() - 1.0) < 1e-6
+    assert abs(caster0.star_momentum_multiplier() - 1.0) < 1e-6
+    caster0.add_star_momentum(1, state0)
+    assert caster0.design_star_momentum == 1
+    assert abs(caster0.design_star_momentum_timer - 4.0) < 1e-6
+    assert abs(caster0.design_star_haste_timer - 2.0) < 1e-6, "穿过1名敌人即获得攻速"
+    assert abs(caster0.get_speed_modifier() - 1.04) < 1e-6
+    assert abs(caster0.star_momentum_multiplier() - 1.03) < 1e-6
+    assert abs(caster0.get_basic_attack_cooldown() - 0.85 / 1.15) < 1e-6
+    caster0.hp = 1000.0
+    caster0.take_damage(100.0, damage_type="design_physical_probe", game_state=state0)
+    assert abs(caster0.hp - 902.0) < 1e-6, "1层减伤2%"
+    caster0.add_star_momentum(4, state0)
+    assert caster0.design_star_momentum == 5
+    assert abs(caster0.get_speed_modifier() - 1.20) < 1e-6
+    assert abs(caster0.star_momentum_multiplier() - 1.15) < 1e-6
+    caster0.hp = 1000.0
+    caster0.take_damage(100.0, damage_type="design_physical_probe", game_state=state0)
+    assert abs(caster0.hp - 910.0) < 1e-6, "5层减伤10%"
+    caster0.add_star_momentum(1, state0)
+    assert caster0.design_star_momentum == 5
+    assert abs(caster0.design_star_momentum_timer - 4.0) < 1e-6
+    # 攻速2秒后结束，星势4秒后结束
+    caster0.update_star_piercer(1.9, state0)
+    assert abs(caster0.design_star_haste_timer - 0.1) < 1e-6
+    assert abs(caster0.design_star_momentum_timer - 2.1) < 1e-6
+    caster0.update_star_piercer(0.2, state0)
+    assert abs(caster0.design_star_haste_timer) < 1e-6
+    assert abs(caster0.get_basic_attack_cooldown() - 0.85) < 1e-6
+    assert caster0.design_star_momentum == 5
+    caster0.update_star_piercer(1.9, state0)
+    assert caster0.design_star_momentum == 0
+    assert abs(caster0.get_speed_modifier() - 1.0) < 1e-6
+    assert abs(caster0.star_momentum_multiplier() - 1.0) < 1e-6
+
+    # 被动2：叠层（上限4/6秒刷新）；满4层下一次命中引爆5%已损失生命真伤并清空
+    state1, caster1, targets1 = build(151011)
+    target1 = targets1[0]
+    for index in range(4):
+        caster1.apply_star_piercer_mark(target1, state1)
+        assert target1.design_star_mark == index + 1
+        assert abs(target1.design_star_mark_timer - 6.0) < 1e-6
+    target1.hp = 4000.0
+    burst = caster1.apply_star_piercer_mark(target1, state1)
+    assert abs(burst - 50.0) < 1e-6, "已损失1000×5%"
+    assert abs(target1.hp - 3950.0) < 1e-6
+    assert target1.design_star_mark == 0
+    assert abs(target1.design_star_mark_timer) < 1e-6, "引爆命中不再叠新层"
+    # 星痕承伤：只对星痕突骑的非真伤生效，每层+5%
+    state2, caster2, targets2 = build(151021)
+    target2 = targets2[0]
+    target2.design_star_mark = 2
+    target2.design_star_mark_timer = 6.0
+    target2.take_damage(
+        100.0, source=caster2, damage_type="design_physical_probe",
+        game_state=state2,
+    )
+    assert abs(target2.hp - 4890.0) < 1e-6, "2层+10%"
+    other_source = Character("DesignRole79_outlaw", 151022, (350.0, 300.0), owner_id=1)
+    other_source.physical_resistance = 1.0
+    other_source.base_physical_resistance = 1.0
+    target2.take_damage(
+        100.0, source=other_source, damage_type="design_physical_probe",
+        game_state=state2,
+    )
+    assert abs(target2.hp - 4790.0) < 1e-6, "其他来源不吃星痕加成"
+    target2.take_damage(
+        100.0, source=caster2, damage_type="true_probe",
+        game_state=state2,
+    )
+    assert abs(target2.hp - 4690.0) < 1e-6, "真伤不吃星痕加成"
+    # 星痕弱化：常规伤害+15%，真伤不受
+    target2.design_star_mark = 0
+    target2.design_star_weaken_timer = 2.0
+    target2.take_damage(
+        100.0, source=other_source, damage_type="design_physical_probe",
+        game_state=state2,
+    )
+    assert abs(target2.hp - 4575.0) < 1e-6
+    target2.take_damage(
+        100.0, source=caster2, damage_type="true_probe",
+        game_state=state2,
+    )
+    assert abs(target2.hp - 4475.0) < 1e-6
+    # 星痕6秒到期
+    target2.design_star_mark = 1
+    target2.design_star_mark_timer = 6.0
+    target2.update_star_piercer(6.1, state2)
+    assert target2.design_star_mark == 0
+    assert abs(target2.design_star_mark_timer) < 1e-6
+
+    # 星冲普攻：穿过1名敌人也获得攻速；叠1层星痕与1层星势
+    state3, caster3, targets3 = build(
+        151031, enemies=[(5000.0, 5000.0, (340.0, 300.0))]
+    )
+    target3 = targets3[0]
+    caster3.fire_basic_attack(target3, state3)
+    assert abs(target3.hp - 4982.0) < 1e-6, "普攻18"
+    assert target3.design_star_mark == 1
+    assert caster3.design_star_momentum == 1
+    assert abs(caster3.design_star_haste_timer - 2.0) < 1e-6
+
+    # 主动：满充能才可释放；无目标不消耗；释放后清零
+    state4, caster4, _targets4 = build(151041, mp=89.0)
+    caster4.cast_skill(state4)
+    assert abs(caster4.mp - 89.0) < 1e-6
+    assert not caster4.design_star_pierce_active
+    state5, caster5, _targets5 = build(151051, mp=90.0, enemies=[])
+    caster5.cast_skill(state5)
+    assert abs(caster5.mp - 90.0) < 1e-6
+    assert not caster5.design_star_pierce_active
+    # 满充能自动释放
+    state5b, caster5b, _targets5b = build(151052, mp=90.0)
+    caster5b.process_effects(0.05, state5b)
+    assert abs(caster5b.mp) < 1e-6
+    assert caster5b.design_star_pierce_active
+    state6, caster6, targets6 = build(
+        151061, mp=90.0, enemies=[(50000.0, 50000.0, (400.0, 300.0))]
+    )
+    target6 = targets6[0]
+    caster6.cast_skill(state6)
+    assert abs(caster6.mp) < 1e-6
+    assert caster6.design_star_pierce_active
+    assert abs(caster6.design_star_pierce_center.x - 400.0) < 1e-6
+    assert abs(caster6.design_star_pierce_center.y - 300.0) < 1e-6
+    # 第1段：星心外130→穿过星心→另一端；0.10秒不可选中；2×18=36；叠星痕/星势/攻速
+    caster6.update_star_piercer(0.0, state6)
+    assert abs(caster6.pos.x - 270.0) < 1e-6
+    assert abs(caster6.pos.y - 300.0) < 1e-6
+    assert abs(target6.hp - 49964.0) < 1e-6
+    assert target6.design_star_mark == 1
+    assert caster6.design_star_momentum == 1
+    assert abs(caster6.design_star_haste_timer - 2.0) < 1e-6
+    assert abs(caster6.design_untargetable_timer - 0.10) < 1e-6
+    assert caster6.design_star_pierce_index == 1
+    assert abs(caster6.design_star_pierce_timer - 0.14) < 1e-6
+    # 五段完整结算：计入星势增伤/星痕承伤；第5段后引爆5%已损失真伤并清空星痕
+    state7, caster7, targets7 = build(
+        151071, mp=90.0, enemies=[(50000.0, 50000.0, (400.0, 300.0))]
+    )
+    target7 = targets7[0]
+    caster7.cast_skill(state7)
+    caster7.update_star_piercer(0.0, state7)
+    for _ in range(4):
+        caster7.update_star_piercer(0.14, state7)
+    assert abs(target7.hp - 49779.059) < 1e-6
+    assert target7.design_star_mark == 0
+    assert caster7.design_star_momentum == 5
+    assert caster7.design_star_pierce_index == 5
+    assert abs(caster7.design_star_haste_timer - 2.0) < 1e-6
+    # 结束：星心爆炸2.5×18×1.15=51.75；施加2秒弱化；自身落回星心；爆炸不叠星痕
+    caster7.update_star_piercer(0.14, state7)
+    assert abs(target7.hp - 49727.309) < 1e-6
+    assert abs(target7.design_star_weaken_timer - 2.0) < 1e-6
+    assert target7.design_star_mark == 0
+    assert not caster7.design_star_pierce_active
+    assert abs(caster7.pos.x - 400.0) < 1e-6
+    assert abs(caster7.pos.y - 300.0) < 1e-6
+    assert caster7.design_star_momentum == 5
+    # 爆炸半径80严格判定
+    state8, caster8, targets8 = build(
+        151081,
+        enemies=[
+            (5000.0, 5000.0, (400.0, 380.0)),
+            (5000.0, 5000.0, (400.0, 381.0)),
+        ],
+    )
+    caster8.design_star_pierce_center = pygame.Vector2(400.0, 300.0)
+    caster8.design_star_momentum = 5
+    caster8._star_pierce_finish(state8)
+    assert abs(targets8[0].hp - (5000.0 - 45.0 * 1.15)) < 1e-6, "2.5×18×1.15"
+    assert abs(targets8[1].hp - 5000.0) < 1e-6, "81超出80"
+    assert abs(targets8[0].design_star_weaken_timer - 2.0) < 1e-6
+    assert abs(targets8[1].design_star_weaken_timer) < 1e-6
+
+    print("[starpiercer] 星痕突骑重做 OK（单敌攻速 / 星势减伤移速 / 5%引爆 / 2×穿刺与2.5×爆炸）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -20387,5 +20663,6 @@ if __name__ == "__main__":
     check_twinshade_rework()
     check_resonance_rework()
     check_arcweaver_rework()
+    check_star_piercer_rework()
     check_boss_portraits()
     print("ALL PASS")

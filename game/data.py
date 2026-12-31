@@ -4580,6 +4580,12 @@ TOKEN_DAMAGE_ROWS = {
         ("电流连锁", "3秒/每0.5秒；20半径最近同阵营；首跳双方170%基础法伤（14→23）；最多6跳；不重复"),
         ("主动充能", "普攻命中+10，上限100，满充能释放清零"),
     ],
+    "star_pierce": [
+        ("越星", "穿过敌人+1星势（上限5/4秒/刷新）；每层减伤2%、移速+4%、伤害+3%；每次穿过额外2秒15%攻速"),
+        ("星痕", "星冲/五芒穿刺命中+1层（上限4/6秒/刷新）；每层受到星痕突骑伤害+5%；满4层下一次命中引爆5%已损失生命真伤并清空"),
+        ("五芒穿刺", "充能满释放；5方向星心外130突进；每段2×攻击力物理（18→36）并叠星痕/星势；间隔0.14秒/段首0.10秒不可选中"),
+        ("星心爆炸", "第5段后半径80内2.5×攻击力物理（18→45，计星势）；施加受到伤害+15%持续2秒；落回星心"),
+    ],
     "accel_verdict": [
         ("悬剑阈值", "1200% 基础攻击力"),
         ("落剑伤害", "2500% 基础攻击力真实伤害（无视防御/减伤/护盾）"),
@@ -7381,21 +7387,24 @@ STAR_MOMENTUM_MAX = 5
 STAR_MOMENTUM_DURATION = 4.0
 STAR_MOMENTUM_MOVE_PER = 0.04
 STAR_MOMENTUM_DAMAGE_PER = 0.03
+STAR_MOMENTUM_REDUCTION_PER = 0.02
 STAR_MOMENTUM_MULTI_HITS = 2
 STAR_MOMENTUM_HASTE = 0.15
 STAR_MOMENTUM_HASTE_DURATION = 2.0
 STAR_PIERCE_MARK_MAX = 4
 STAR_MARK_DURATION = 6.0
 STAR_MARK_TAKEN_PER = 0.05
-STAR_MARK_EXPLODE_MISSING_RATIO = 0.06
+STAR_MARK_EXPLODE_MISSING_RATIO = 0.05
 STAR_PIERCE_STEPS = 5
 STAR_PIERCE_ANGLE_STEP = 72.0
 STAR_PIERCE_START_OFFSET = 130.0
 STAR_PIERCE_DAMAGE = 38.0
+STAR_PIERCE_ATTACK_RATIO = 2.00
 STAR_PIERCE_INTERVAL = 0.14
 STAR_PIERCE_IFRAME = 0.10
 STAR_PIERCE_EXPLODE_RADIUS = 80.0
 STAR_PIERCE_EXPLODE_DAMAGE = 60.0
+STAR_PIERCE_EXPLODE_ATTACK_RATIO = 2.50
 STAR_PIERCE_WEAKEN_DURATION = 2.0
 STAR_PIERCE_WEAKEN_BONUS = 0.15
 STAR_PIERCE_HIT_MP = 3.0

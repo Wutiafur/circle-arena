@@ -2470,6 +2470,9 @@ class Character:
             multiplier /= 1.0 + self.design_rites_haste
         if self.attack_slow_timer > 0:
             multiplier *= 1.0 + ZASHIKI_WARDEN_AS_SLOW
+        # 151 星痕突骑【越星】：每次穿过敌人获得2秒15%攻速
+        if self.is_star_piercer() and self.design_star_haste_timer > 0:
+            multiplier /= 1.0 + STAR_MOMENTUM_HASTE
         return max(0.05, multiplier)
 
     def get_basic_attack_cooldown(self):
@@ -3971,6 +3974,8 @@ class Character:
 
     def update_star_mark(self, dt, game_state):
         """144 苍穹术士：星标到期清空。"""
+        if self.design_star_marks <= 0:
+            return
         if self.design_star_mark_timer <= 0:
             return
         self.design_star_mark_timer = max(0.0, self.design_star_mark_timer - dt)
@@ -6713,18 +6718,19 @@ class Character:
         return 1.0 + self.design_star_momentum * STAR_MOMENTUM_DAMAGE_PER
 
     def add_star_momentum(self, amount=1, game_state=None):
-        """【越星】：每穿过 1 名敌人叠 1 层星势；一次穿多个额外获得攻速。"""
+        """【越星】：每穿过1名敌人叠1层星势，并获得2秒15%攻速（刷新）。"""
         if not self.is_star_piercer() or amount <= 0:
             return
         self.design_star_momentum = min(STAR_MOMENTUM_MAX, self.design_star_momentum + int(amount))
         self.design_star_momentum_timer = STAR_MOMENTUM_DURATION
-        if amount >= STAR_MOMENTUM_MULTI_HITS:
-            self.design_star_haste_timer = max(self.design_star_haste_timer, STAR_MOMENTUM_HASTE_DURATION)
+        self.design_star_haste_timer = max(
+            self.design_star_haste_timer, STAR_MOMENTUM_HASTE_DURATION
+        )
         if game_state is not None:
             spawn_attack_impact(game_state, self.pos, STAR_PIERCER_COLOR, radius=12, thickness=2, burst_count=6)
 
     def apply_star_piercer_mark(self, target, game_state=None):
-        """【星痕】：叠层（上限 4）；已满 4 层时本次命中引爆 6% 已损失生命真伤并清空。"""
+        """【星痕】：叠层（上限4）；已满4层时本次命中引爆5%已损失生命真伤并清空。"""
         if target is None or not getattr(target, "alive", False):
             return 0.0
         if not hasattr(target, "design_star_mark"):
@@ -6782,7 +6788,11 @@ class Character:
                 continue
             if distance_point_to_segment(unit.pos, start, end) > getattr(unit, "radius", 0.0) + 14.0:
                 continue
-            damage = STAR_PIERCE_DAMAGE * self.star_momentum_multiplier()
+            damage = (
+                self.base_attack_damage
+                * STAR_PIERCE_ATTACK_RATIO
+                * self.star_momentum_multiplier()
+            )
             unit.take_damage(damage, source=self, damage_type="design_physical_star_pierce", game_state=game_state)
             if isinstance(unit, Character):
                 self.apply_star_piercer_mark(unit, game_state)
@@ -6811,9 +6821,14 @@ class Character:
         for unit in get_targetables(game_state):
             if not unit.alive or unit.owner_id == self.owner_id:
                 continue
-            if (unit.pos - center).length() > STAR_PIERCE_EXPLODE_RADIUS + getattr(unit, "radius", 0.0):
+            if (unit.pos - center).length() > STAR_PIERCE_EXPLODE_RADIUS:
                 continue
-            unit.take_damage(STAR_PIERCE_EXPLODE_DAMAGE, source=self, damage_type="design_physical_star_burst", game_state=game_state)
+            burst_damage = (
+                self.base_attack_damage
+                * STAR_PIERCE_EXPLODE_ATTACK_RATIO
+                * self.star_momentum_multiplier()
+            )
+            unit.take_damage(burst_damage, source=self, damage_type="design_physical_star_burst", game_state=game_state)
             if isinstance(unit, Character):
                 unit.design_star_weaken_timer = max(unit.design_star_weaken_timer, STAR_PIERCE_WEAKEN_DURATION)
         spawn_attack_impact(game_state, center, STAR_PIERCER_COLOR, radius=STAR_PIERCE_EXPLODE_RADIUS, thickness=4, burst_count=22)
@@ -6833,9 +6848,10 @@ class Character:
         """151 星痕突骑：星势衰减 + 五芒穿刺状态机。"""
         if self.design_star_weaken_timer > 0:
             self.design_star_weaken_timer = max(0.0, self.design_star_weaken_timer - dt)
-        if self.design_star_mark_timer > 0:
+        if self.design_star_mark > 0 and self.design_star_mark_timer > 0:
             self.design_star_mark_timer = max(0.0, self.design_star_mark_timer - dt)
-            if self.design_star_mark_timer == 0:
+            if self.design_star_mark_timer <= 1e-9:
+                self.design_star_mark_timer = 0.0
                 self.design_star_mark = 0
         if not self.is_star_piercer():
             return
@@ -6848,7 +6864,8 @@ class Character:
             self.design_star_flash = max(0.0, self.design_star_flash - dt)
         if self.design_star_momentum_timer > 0:
             self.design_star_momentum_timer = max(0.0, self.design_star_momentum_timer - dt)
-            if self.design_star_momentum_timer == 0:
+            if self.design_star_momentum_timer <= 1e-9:
+                self.design_star_momentum_timer = 0.0
                 self.design_star_momentum = 0
         if self.design_star_haste_timer > 0:
             self.design_star_haste_timer = max(0.0, self.design_star_haste_timer - dt)
@@ -11013,6 +11030,18 @@ class Character:
         # 152 碎墙力士【蛮力】：每层受到伤害 -4%
         if self.is_rampart_breaker() and self.design_rampart_rage > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - self.design_rampart_rage * RAMPART_RAGE_REDUCTION_PER)
+        # 151 星痕突骑【越星】：每层星势使受到伤害 -2%
+        if (
+            self.is_star_piercer()
+            and self.design_star_momentum > 0
+            and not is_true_damage
+        ):
+            damage *= max(
+                0.0,
+                1.0
+                - self.design_star_momentum
+                * STAR_MOMENTUM_REDUCTION_PER,
+            )
         # 151 星痕突骑【星痕】：每层使该目标受到星痕突骑的伤害 +5%
         if source_character is not None and source_character.is_star_piercer() and self.design_star_mark > 0 and not is_true_damage:
             damage *= 1.0 + STAR_MARK_TAKEN_PER * self.design_star_mark
@@ -12350,6 +12379,9 @@ class Character:
             modifier *= 1.0 + FLAME_DANCER_HASTE_BONUS
         if self.job_name == BLOODHUNTER_JOB_NAME and getattr(self, "_bloodhunter_scent_active", False):
             modifier *= 1.0 + BLOODHUNTER_SCENT_MOVE_BONUS
+        # 151 星痕突骑【越星】：每层星势 +4%移速
+        if self.is_star_piercer() and self.design_star_momentum > 0:
+            modifier *= 1.0 + self.design_star_momentum * STAR_MOMENTUM_MOVE_PER
         speed_bonus = self.design_bonus_speed
         if self.is_sentinel():
             speed_bonus = max(0.0, speed_bonus)
@@ -13870,6 +13902,9 @@ class Character:
         if not getattr(self, "_arcweaver_update_ran", False):
             self.update_arcweaver(dt, game_state)
         self._arcweaver_update_ran = False
+        if not getattr(self, "_star_update_ran", False):
+            self.update_star_piercer(dt, game_state)
+        self._star_update_ran = False
         # 139 虚蓝咒士：支持通过 process_effects 推进护体额度、封蓝、冷却与法抗削减
         if self.job_name == AETHER_JOB_NAME:
             if not getattr(self, "_aether_update_ran", False):
@@ -15167,6 +15202,7 @@ class Character:
         self.update_arc_current(dt, game_state)
         self._arcweaver_update_ran = True
         self.update_arcweaver(dt, game_state)
+        self._star_update_ran = True
         self.update_star_piercer(dt, game_state)
         self.update_rampart(dt, game_state)
         self.update_rampart_throw(dt, game_state)

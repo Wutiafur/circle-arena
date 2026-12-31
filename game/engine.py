@@ -8476,9 +8476,12 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, grab_target.pos, RAMPART_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "star_pierce":
         # 151 星痕突骑【五芒穿刺】：锁定最近敌人为星心，5 个方向依次穿刺，最后星心爆炸
+        if caster.mp + 1e-6 < caster.max_mp:
+            return False
         pierce_target = select_nearest_enemy(caster, game_state["characters"])
         if pierce_target is None:
             return False
+        caster.mp = 0.0
         caster.begin_star_pierce(pierce_target.pos)
         spawn_attack_impact(game_state, pierce_target.pos, STAR_PIERCER_COLOR, radius=24, thickness=3, burst_count=14)
     elif token == "voltaic_ring":
