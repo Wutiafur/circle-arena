@@ -881,6 +881,11 @@ class Character:
         self.design_rites_true_bonus = 0.0
         self.design_rites_reduction = 0.0
         self.design_rites_invuln_timer = 0.0
+        self.design_rites_base_max_hp = 0.0
+        self.design_rites_life_stacks = 0
+        self.design_rites_shield_hp = 0.0
+        self.design_rites_shield_timer = 0.0
+        self.design_rites_team_buff_timer = 0.0
         # 144 苍穹术士：星标（挂给任意角色）
         self.design_star_marks = 0
         self.design_star_mark_timer = 0.0
@@ -3931,6 +3936,7 @@ class Character:
             damage_type="true_verdict_damocles",
             game_state=game_state,
             ignore_shields=True,
+            ignore_damage_reductions=True,
         )
         # 悬剑正常落剑后：目标本场永久残留 5% 伤害加深。
         self.design_damocles_residual_bonus += VERDICT_RESIDUAL_DROP_BONUS
@@ -5114,16 +5120,98 @@ class Character:
                 self.design_twin_blade_marks = 0
                 self.design_twin_blade_mark_owner_id = None
 
+    def get_rites_base_max_hp(self):
+        """143 当前基础最大生命值（未叠生命增幅）；首次使用时以当前上限初始化。"""
+        if self.design_rites_base_max_hp <= 0:
+            self.design_rites_base_max_hp = float(self.max_hp)
+        return float(self.design_rites_base_max_hp)
+
+    def get_rites_life_bonus(self):
+        """143 生命增幅：每层+0.5%，全局最多+50%（主动最多40层=+20%）。"""
+        return min(
+            RESURGENT_MAX_LIFE_BONUS,
+            max(0, int(self.design_rites_life_stacks)) * RESURGENT_LIFE_STACK_RATIO,
+        )
+
+    def refresh_rites_max_hp(self):
+        """按当前基础最大生命与生命增幅重算上限；当前生命不因主动增幅额外回复。"""
+        base = max(1.0, math.floor(self.get_rites_base_max_hp()))
+        self.max_hp = max(
+            1.0,
+            float(
+                math.floor(
+                    base * (1.0 + self.get_rites_life_bonus()) + 1e-9
+                )
+            ),
+        )
+        if self.hp > self.max_hp:
+            self.hp = self.max_hp
+
+    def add_rites_shield(self, amount, duration=RESURGENT_SHIELD_DURATION):
+        """143 葬仪护盾：可叠加、重复获得刷新持续时间；到期全部消失。"""
+        if self.design_rites_shield_timer <= 0:
+            self.design_rites_shield_hp = 0.0
+        amount = float(math.floor(max(0.0, float(amount)) + 1e-9))
+        if amount <= 0:
+            return
+        self.design_rites_shield_hp += amount
+        self.true_shield = float(getattr(self, "true_shield", 0.0)) + amount
+        self.design_rites_shield_timer = max(
+            self.design_rites_shield_timer,
+            float(duration),
+        )
+
+    def apply_rites_team_support(self, game_state):
+        """143 复活团队辅助：90范围内其他友方恢复100%基础攻击力并+10%伤害3秒。"""
+        if game_state is None:
+            return
+        heal_amount = float(
+            math.floor(
+                float(self.base_attack_damage) * RESURGENT_TEAM_HEAL_RATIO
+                + 1e-9
+            )
+        )
+        for ally in list(get_targetables(game_state)):
+            if ally is self or not getattr(ally, "alive", False):
+                continue
+            if getattr(ally, "owner_id", None) != self.owner_id:
+                continue
+            ally_pos = getattr(ally, "pos", None)
+            if ally_pos is None:
+                continue
+            if (ally_pos - self.pos).length() > RESURGENT_BURST_RADIUS + getattr(ally, "radius", 0.0):
+                continue
+            if hasattr(ally, "heal"):
+                ally.heal(heal_amount)
+            ally.design_rites_team_buff_timer = max(
+                getattr(ally, "design_rites_team_buff_timer", 0.0),
+                RESURGENT_TEAM_BUFF_DURATION,
+            )
+
     def revive_as_rites(self, game_state=None):
-        """143 不死葬仪者：五次复活——最大生命减半、按新上限 70% 复活、清负面 + 1 秒无敌，
-        并依次解锁永久强化（攻击 / 攻速 / 吸血 / 普攻真伤 / 受伤 -80%）。"""
+        """143 不死葬仪者：五次复活——基础最大生命减半、按新上限70%复活、清负面+1秒无敌，
+        并依次解锁永久强化（攻击 / 攻速 / 吸血 / 普攻真伤 / 受伤-80%），同时辅助周围友方。"""
         self.design_rites_revives += 1
         stage = self.design_rites_revives
-        self.max_hp = max(1.0, self.max_hp * RESURGENT_HP_HALVE)
-        self.hp = max(1.0, self.max_hp * RESURGENT_REVIVE_HP_RATIO)
+        base = self.get_rites_base_max_hp()
+        self.design_rites_base_max_hp = float(
+            max(1.0, math.floor(base * RESURGENT_HP_HALVE + 1e-9))
+        )
+        self.refresh_rites_max_hp()
+        self.hp = float(
+            max(
+                1.0,
+                math.floor(
+                    self.max_hp * RESURGENT_REVIVE_HP_RATIO + 1e-9
+                ),
+            )
+        )
         self.alive = True
         self.clear_negative_states()
         self.design_rites_invuln_timer = RESURGENT_REVIVE_INVULN
+        self.control_immunity_timer = max(
+            self.control_immunity_timer, RESURGENT_REVIVE_INVULN
+        )
         if stage == 1:
             self.design_rites_attack_bonus = RESURGENT_ATK_BONUS
         elif stage == 2:
@@ -5140,11 +5228,27 @@ class Character:
             spawn_damage_text(game_state, self, 0.0, text=f"葬仪 {stage}", color=RESURGENT_COLOR)
             game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.16)
             game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 6.0)
+            self.apply_rites_team_support(game_state)
 
     def update_rites(self, dt, game_state):
         """143 不死葬仪者：复活无敌计时。"""
         if self.design_rites_invuln_timer > 0:
             self.design_rites_invuln_timer = max(0.0, self.design_rites_invuln_timer - dt)
+        if self.design_rites_shield_timer > 0:
+            self.design_rites_shield_timer = max(
+                0.0, self.design_rites_shield_timer - dt
+            )
+            if self.design_rites_shield_timer == 0:
+                self.true_shield = max(
+                    0.0,
+                    float(getattr(self, "true_shield", 0.0))
+                    - self.design_rites_shield_hp,
+                )
+                self.design_rites_shield_hp = 0.0
+        if self.design_rites_team_buff_timer > 0:
+            self.design_rites_team_buff_timer = max(
+                0.0, self.design_rites_team_buff_timer - dt
+            )
 
     def update_damocles(self, dt, game_state):
         """142 审判悬剑者：悬剑 15 秒计时，超时则该敌人本场不再被标记。"""
@@ -9441,6 +9545,7 @@ class Character:
         ignore_equilibrium_thresholds=False,
         ignore_physical_resistance=False,
         blood_extra_shape_base=0.0,
+        ignore_damage_reductions=False,
     ):
         if not self.alive or amount <= 0:
             return 0.0
@@ -9735,6 +9840,15 @@ class Character:
             source_character = source
         elif hasattr(source, "owner") and isinstance(source.owner, Character):
             source_character = source.owner
+        # 143 复活团队增伤：友方在复活辅助后3秒内造成的所有伤害 +10%。
+        if (
+            source_character is not None
+            and getattr(source_character, "design_rites_team_buff_timer", 0.0) > 0
+        ):
+            damage *= 1.0 + RESURGENT_TEAM_DAMAGE_BONUS
+        # 143 第五次复活后自身受到的所有伤害永久 -80%（含真实伤害、在护盾前结算）。
+        if self.design_rites_reduction > 0 and not ignore_damage_reductions:
+            damage *= max(0.0, 1.0 - self.design_rites_reduction)
         damage_kind = get_damage_kind(damage_type, source_character)
         if (
             source_character is not None
@@ -10072,6 +10186,17 @@ class Character:
             and getattr(source_character, "job_name", None) == VERDICT_JOB_NAME
         ):
             damage = float(math.floor(damage))
+        # 143 葬仪护盾：主动技能提供的可叠加限时护盾，优先于其他护盾吸收。
+        if self.design_rites_shield_hp > 0 and not ignore_shields:
+            absorbed = min(self.design_rites_shield_hp, damage)
+            self.design_rites_shield_hp -= absorbed
+            self.true_shield = max(
+                0.0,
+                float(getattr(self, "true_shield", 0.0)) - absorbed,
+            )
+            damage -= absorbed
+            if damage <= 0:
+                return 0.0
         if self.true_shield > 0 and not ignore_shields:
             if self.design_lich_deep_frozen and self.design_lich_deep_shield_hp > 0:
                 # 62 霜巫妖【命匣】：深度冰冻护盾优先吸收；护盾耗尽则队友立刻死亡
@@ -10143,9 +10268,6 @@ class Character:
             damage *= 1.0 - GLADIATOR_DAMAGE_REDUCTION
         if self.design_damage_reduction > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - self.design_damage_reduction)
-        # 143 不死葬仪者：第 5 次复活后受到伤害 -80%
-        if self.design_rites_reduction > 0 and not is_true_damage:
-            damage *= max(0.0, 1.0 - self.design_rites_reduction)
         # 127 充能师【能量过载】：激活期间自身受伤 -10%
         if self.job_name == CHARGE_MASTER_JOB_NAME and self.design_overload_timer > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - CHARGE_OVERLOAD_SELF_REDUCTION)
@@ -10502,6 +10624,7 @@ class Character:
                 AETHER_JOB_NAME,
                 EQUILIBRIUM_JOB_NAME,
                 VERDICT_JOB_NAME,
+                RESURGENT_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -12895,6 +13018,10 @@ class Character:
         if not getattr(self, "_verdict_update_ran", False):
             self.update_verdict(dt, game_state)
         self._verdict_update_ran = False
+        # 143 不死葬仪者：支持通过 process_effects 单独推进复活无敌、葬仪护盾与团队增伤
+        if not getattr(self, "_rites_update_ran", False):
+            self.update_rites(dt, game_state)
+        self._rites_update_ran = False
         # 139 虚蓝咒士：支持通过 process_effects 推进护体额度、封蓝、冷却与法抗削减
         if self.job_name == AETHER_JOB_NAME:
             if not getattr(self, "_aether_update_ran", False):
@@ -14157,6 +14284,7 @@ class Character:
         self.update_damocles(dt, game_state)
         self._verdict_update_ran = True
         self.update_verdict(dt, game_state)
+        self._rites_update_ran = True
         self.update_rites(dt, game_state)
         self.update_star_mark(dt, game_state)
         self.update_elementalist(dt, game_state)

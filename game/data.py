@@ -4511,8 +4511,14 @@ DAMAGE_FORMULA_LINES = [
 
 # 技能数值模板：key 为角色 skill_token，值中 {常量名} 会在运行时替换为真实常量值
 TOKEN_DAMAGE_ROWS = {
-    "rites_burst": [("爆发伤害", "{RESURGENT_BURST_DAMAGE:g}（真实伤害）"),
-                    ("作用半径", "{RESURGENT_BURST_RADIUS:g}")],
+    "rites_burst": [
+        ("爆发伤害", "120% 基础攻击力真实伤害"),
+        ("作用半径", "90"),
+        ("自身护盾", "每命中1名敌人 50% 基础攻击力，持续5秒，可叠加/刷新"),
+        ("生命增幅", "每命中1名敌人 +0.5%，最多40层（+20%）"),
+        ("团队护盾", "每命中1名敌人，范围内友方 25% 基础攻击力，持续5秒"),
+        ("复活团队辅助", "90范围内友方恢复100%基础攻击力并+10%伤害3秒"),
+    ],
     "accel_verdict": [
         ("悬剑阈值", "1200% 基础攻击力"),
         ("落剑伤害", "2500% 基础攻击力真实伤害（无视防御/减伤/护盾）"),
@@ -6796,9 +6802,21 @@ RESURGENT_LIFESTEAL = 0.15
 RESURGENT_TRUE_BONUS = 0.30
 RESURGENT_LAST_REDUCTION = 0.80
 RESURGENT_BURST_RADIUS = 90.0
-RESURGENT_BURST_DAMAGE = 30.0
-RESURGENT_BURST_HP_RATIO = 0.005
-RESURGENT_BURST_SHIELD = 50.0
+RESURGENT_BURST_DAMAGE = 30.0  # 旧固定伤害（仅兼容保留）
+RESURGENT_BURST_HP_RATIO = 0.005  # 旧按当前生命成长（仅兼容保留）
+RESURGENT_BURST_SHIELD = 50.0  # 旧固定护盾（仅兼容保留）
+RESURGENT_BURST_DAMAGE_RATIO = 1.20
+RESURGENT_SELF_SHIELD_RATIO = 0.50
+RESURGENT_TEAM_SHIELD_RATIO = 0.25
+RESURGENT_SHIELD_DURATION = 5.0
+RESURGENT_LIFE_STACK_RATIO = 0.005
+RESURGENT_LIFE_STACK_MAX = 40
+RESURGENT_MAX_LIFE_BONUS = 0.50
+RESURGENT_TEAM_HEAL_RATIO = 1.00
+RESURGENT_TEAM_DAMAGE_BONUS = 0.10
+RESURGENT_TEAM_BUFF_DURATION = 3.0
+RESURGENT_CHARGE_MAX = 100.0
+RESURGENT_CHARGE_PER_ATTACK = 8.0
 RESURGENT_COLOR = (182, 68, 52)
 # 144 苍穹术士（全屏星陨）：流星雨 / 星标 / 收尾全场爆发
 STAR_JOB_NAME = "DesignRole144_skyweaver"
@@ -7404,6 +7422,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole97_equilibrium_arbiter": 100.0,
     # 142 审判悬剑者：主动充能/MP上限100
     "DesignRole142_verdict_bearer": 100.0,
+    # 143 不死葬仪者：主动充能/MP上限100
+    "DesignRole143_undying_rites": 100.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
@@ -7446,6 +7466,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole97_equilibrium_arbiter": 10.0,
     # 142 审判悬剑者：每次普攻命中固定+10主动充能
     "DesignRole142_verdict_bearer": 10.0,
+    # 143 不死葬仪者：每次普攻命中固定+8主动充能
+    "DesignRole143_undying_rites": 8.0,
 }
 
 

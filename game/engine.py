@@ -6186,14 +6186,31 @@ def fire_design_basic_attack(attacker, target, game_state):
                         attacker.thunder_add_mark(target, game_state)
                 # 143 不死葬仪者：第 3 次复活普攻吸血 15%、第 4 次复活普攻附带 30% 真伤
                 if role_num == 143:
-                    if getattr(attacker, "design_rites_lifesteal", 0.0) > 0:
-                        attacker.heal(dealt * attacker.design_rites_lifesteal)
+                    true_dealt = 0.0
                     if getattr(attacker, "design_rites_true_bonus", 0.0) > 0:
-                        target.take_damage(
-                            damage * attacker.design_rites_true_bonus,
+                        true_damage = float(
+                            math.floor(
+                                float(attacker.base_attack_damage)
+                                * attacker.design_rites_true_bonus
+                                + 1e-9
+                            )
+                        )
+                        true_dealt = target.take_damage(
+                            true_damage,
                             source=attacker,
                             damage_type="true_rites_true",
                             game_state=game_state,
+                        )
+                    if getattr(attacker, "design_rites_lifesteal", 0.0) > 0:
+                        lifesteal_base = float(dealt) + float(true_dealt or 0.0)
+                        attacker.heal(
+                            float(
+                                math.floor(
+                                    lifesteal_base
+                                    * attacker.design_rites_lifesteal
+                                    + 1e-9
+                                )
+                            )
                         )
                 # 勇者满级：每次命中额外造成 50% 普攻伤害的真实伤害
                 if hero_twice:
@@ -6574,19 +6591,53 @@ def cast_design_skill(caster, game_state, token=None):
         # 146 誓盾守卫【誓盾共鸣】：链接最近 2 名同队队友，其受到伤害的 60% 转移给自己；无队友则自保
         return caster.begin_oath_ward(game_state)
     elif token == "rites_burst":
-        # 143 不死葬仪者【葬仪震荡】：90 半径内每个敌人 30 真伤；每命中 1 人最大生命 +0.5%、获得 50 护盾
+        # 143 不死葬仪者【葬仪震荡】：90范围120%基础攻击真伤；每命中1名敌人叠护盾/生命增幅
+        if caster.mp + 1e-6 < RESURGENT_CHARGE_MAX:
+            return False
+        caster.mp = 0.0
         burst_hits = 0
-        for unit in get_targetables(game_state):
+        burst_damage = float(
+            math.floor(
+                float(caster.base_attack_damage)
+                * RESURGENT_BURST_DAMAGE_RATIO
+                + 1e-9
+            )
+        )
+        for unit in list(get_targetables(game_state)):
             if not unit.alive or unit.owner_id == caster.owner_id:
                 continue
             if (unit.pos - caster.pos).length() > RESURGENT_BURST_RADIUS + getattr(unit, "radius", 0.0):
                 continue
-            unit.take_damage(RESURGENT_BURST_DAMAGE, source=caster, damage_type="true_rites_burst", game_state=game_state)
+            unit.take_damage(burst_damage, source=caster, damage_type="true_rites_burst", game_state=game_state)
             burst_hits += 1
-            grow = caster.max_hp * RESURGENT_BURST_HP_RATIO
-            caster.max_hp += grow
-            caster.hp = min(caster.max_hp, caster.hp + grow)
-            caster.add_true_shield(RESURGENT_BURST_SHIELD)
+        if burst_hits > 0:
+            base_attack = float(caster.base_attack_damage)
+            own_shield = float(
+                math.floor(
+                    base_attack * RESURGENT_SELF_SHIELD_RATIO + 1e-9
+                )
+            ) * burst_hits
+            caster.add_rites_shield(own_shield, RESURGENT_SHIELD_DURATION)
+            caster.design_rites_life_stacks = min(
+                RESURGENT_LIFE_STACK_MAX,
+                int(caster.design_rites_life_stacks) + burst_hits,
+            )
+            caster.refresh_rites_max_hp()
+            team_shield = float(
+                math.floor(
+                    base_attack * RESURGENT_TEAM_SHIELD_RATIO + 1e-9
+                )
+            ) * burst_hits
+            if team_shield > 0:
+                for ally in list(get_targetables(game_state)):
+                    if ally is caster or not getattr(ally, "alive", False):
+                        continue
+                    if getattr(ally, "owner_id", None) != caster.owner_id:
+                        continue
+                    if (ally.pos - caster.pos).length() > RESURGENT_BURST_RADIUS + getattr(ally, "radius", 0.0):
+                        continue
+                    if hasattr(ally, "add_rites_shield"):
+                        ally.add_rites_shield(team_shield, RESURGENT_SHIELD_DURATION)
         spawn_attack_impact(game_state, caster.pos, RESURGENT_COLOR, radius=RESURGENT_BURST_RADIUS * 0.6 + 10, thickness=3, burst_count=16)
         if burst_hits > 0:
             spawn_attack_impact(game_state, caster.pos, (255, 214, 170), radius=RESURGENT_BURST_RADIUS * 0.35, thickness=2, burst_count=10)

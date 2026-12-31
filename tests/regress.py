@@ -16843,6 +16843,462 @@ def check_verdict_rework():
     print("[verdict] 审判悬剑者重做 OK（1200%阈值 / 2500%落剑 / 残留易伤 / 加速审判优先与三阶）")
 
 
+def check_rites_rework():
+    """不死葬仪者：五度葬仪、生命增幅、葬仪护盾与葬仪震荡。"""
+    from game.character import Character
+
+    job = "DesignRole143_undying_rites"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "不死葬仪者"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 2400.0) < 1e-6
+    assert abs(data["attack_damage"] - 20.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 95.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 8.0) < 1e-6
+    assert game.RESURGENT_MAX_REVIVES == 5
+    assert abs(game.RESURGENT_HP_HALVE - 0.50) < 1e-6
+    assert abs(game.RESURGENT_REVIVE_HP_RATIO - 0.70) < 1e-6
+    assert abs(game.RESURGENT_REVIVE_INVULN - 1.0) < 1e-6
+    assert abs(game.RESURGENT_ATK_BONUS - 0.20) < 1e-6
+    assert abs(game.RESURGENT_HASTE - 0.12) < 1e-6
+    assert abs(game.RESURGENT_LIFESTEAL - 0.15) < 1e-6
+    assert abs(game.RESURGENT_TRUE_BONUS - 0.30) < 1e-6
+    assert abs(game.RESURGENT_LAST_REDUCTION - 0.80) < 1e-6
+    assert abs(game.RESURGENT_BURST_RADIUS - 90.0) < 1e-6
+    assert abs(game.RESURGENT_BURST_DAMAGE_RATIO - 1.20) < 1e-6
+    assert abs(game.RESURGENT_SELF_SHIELD_RATIO - 0.50) < 1e-6
+    assert abs(game.RESURGENT_TEAM_SHIELD_RATIO - 0.25) < 1e-6
+    assert abs(game.RESURGENT_SHIELD_DURATION - 5.0) < 1e-6
+    assert abs(game.RESURGENT_LIFE_STACK_RATIO - 0.005) < 1e-6
+    assert game.RESURGENT_LIFE_STACK_MAX == 40
+    assert abs(game.RESURGENT_MAX_LIFE_BONUS - 0.50) < 1e-6
+    assert abs(game.RESURGENT_TEAM_HEAL_RATIO - 1.0) < 1e-6
+    assert abs(game.RESURGENT_TEAM_DAMAGE_BONUS - 0.10) < 1e-6
+    assert abs(game.RESURGENT_TEAM_BUFF_DURATION - 3.0) < 1e-6
+    assert abs(game.RESURGENT_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.RESURGENT_CHARGE_PER_ATTACK - 8.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    assert "每次普攻命中" in charge_style and "8" in charge_style and "100" in charge_style
+    assert "8%" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "最多 5 次",
+        "第 5 次复活耗尽后再次归零则彻底死亡",
+        "基础最大生命值减半",
+        "2400→1200→600→300→150→75",
+        "以新上限的 70% 恢复生命",
+        "清空全部负面控制与减益",
+        "获得 1 秒无敌（免疫伤害与控制）",
+        "生命增幅",
+        "基础值的 +50%",
+        "90 半径内所有友方单位",
+        "恢复 100% 基础攻击力生命",
+        "附加 10% 伤害提升持续 3 秒",
+        "第 1 次攻击力 +20%",
+        "第 2 次攻速 +12%",
+        "第 3 次普攻命中回复本次伤害 15% 生命",
+        "第 4 次普攻额外附带 30% 基础攻击力真实伤害",
+        "第 5 次受到的所有伤害永久 -80%",
+        "每次普攻命中回复 8 点充能",
+        "上限 100，满充能释放并清零",
+        "90 半径内所有敌方单位造成 120% 基础攻击力真实伤害",
+        "自身获得 50% 基础攻击力护盾",
+        "持续 5 秒，可叠加、刷新持续时间",
+        "自身战斗内永久最大生命 +0.5%",
+        "最多 40 层（共 +20%）",
+        "为范围内每名友方单位提供 25% 基础攻击力护盾",
+    ):
+        assert phrase in description, "不死葬仪者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "爆发伤害 120% 基础攻击力真实伤害",
+        "作用半径 90",
+        "自身护盾 每命中1名敌人 50% 基础攻击力，持续5秒，可叠加/刷新",
+        "生命增幅 每命中1名敌人 +0.5%，最多40层（+20%）",
+        "团队护盾 每命中1名敌人，范围内友方 25% 基础攻击力，持续5秒",
+        "复活团队辅助 90范围内友方恢复100%基础攻击力并+10%伤害3秒",
+    ):
+        assert phrase in rows_text, "不死葬仪者技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, enemies=None, allies=None):
+        state = game.create_game_state(10, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 2400.0
+        caster.hp = 2400.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        enemy_units = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(1000.0, 1000.0, (330.0, 300.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw",
+                id_base + 10 + index,
+                pos,
+                owner_id=2,
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            enemy_units.append(target)
+        ally_units = []
+        for index, (hp, max_hp, pos) in enumerate(allies or []):
+            ally = Character(
+                "DesignRole79_outlaw",
+                id_base + 50 + index,
+                pos,
+                owner_id=1,
+            )
+            ally.spawn_fx_timer = 0.0
+            ally.max_hp = float(max_hp)
+            ally.hp = float(hp)
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.base_physical_resistance = 1.0
+            ally.base_spell_resistance = 1.0
+            units.append(ally)
+            ally_units.append(ally)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, enemy_units, ally_units
+
+    # 主动：2名敌人各吃24真实伤害；自身护盾20、2层增幅、只给近处友方护盾
+    state0, caster0, enemies0, allies0 = build(
+        143001,
+        mp=100.0,
+        enemies=[
+            (1000.0, 1000.0, (330.0, 300.0)),
+            (1000.0, 1000.0, (350.0, 300.0)),
+        ],
+        allies=[
+            (500.0, 1000.0, (320.0, 300.0)),
+            (500.0, 1000.0, (500.0, 300.0)),
+        ],
+    )
+    near0, far0 = allies0
+    caster0.cast_skill(state0)
+    assert abs(caster0.mp) < 1e-6
+    assert all(abs(unit.hp - 976.0) < 1e-6 for unit in enemies0)
+    assert abs(caster0.design_rites_shield_hp - 20.0) < 1e-6
+    assert abs(caster0.true_shield - 20.0) < 1e-6
+    assert abs(caster0.design_rites_shield_timer - 5.0) < 1e-6
+    assert caster0.design_rites_life_stacks == 2
+    assert abs(caster0.max_hp - 2424.0) < 1e-6, "2400×(1+2×0.5%)=2424"
+    assert abs(caster0.hp - 2400.0) < 1e-6, "最大生命提升不额外回血"
+    assert abs(near0.design_rites_shield_hp - 10.0) < 1e-6, "2次命中×25%×20"
+    assert abs(near0.true_shield - 10.0) < 1e-6
+    assert abs(near0.design_rites_shield_timer - 5.0) < 1e-6
+    assert abs(far0.design_rites_shield_hp) < 1e-6
+    assert abs(caster0.design_rites_team_buff_timer) < 1e-6
+    # 1层攻击+20%后：普攻24，但主动仍按基础攻击20计算（24真伤、护盾10/5）
+    state1, caster1, enemies1, allies1 = build(
+        143011,
+        mp=100.0,
+        enemies=[(1000.0, 1000.0, (330.0, 300.0))],
+        allies=[(500.0, 1000.0, (320.0, 300.0))],
+    )
+    caster1.design_rites_revives = 1
+    caster1.design_rites_attack_bonus = 0.2
+    caster1.cast_skill(state1)
+    assert abs(enemies1[0].hp - 976.0) < 1e-6
+    assert abs(caster1.design_rites_shield_hp - 10.0) < 1e-6
+    assert abs(caster1.true_shield - 10.0) < 1e-6
+    assert abs(allies1[0].design_rites_shield_hp - 5.0) < 1e-6
+    assert abs(allies1[0].true_shield - 5.0) < 1e-6
+    assert abs(caster1.get_current_basic_damage() - 24.0) < 1e-6, "攻击+20%只作用于普攻"
+    assert caster1.design_rites_life_stacks == 1
+    assert abs(caster1.max_hp - 2412.0) < 1e-6
+    assert abs(caster1.hp - 2400.0) < 1e-6
+    # 生命增幅最多40层（+20%）；额外命中不再叠加
+    state2, caster2, enemies2, allies2 = build(
+        143021,
+        mp=100.0,
+        enemies=[
+            (1000.0, 1000.0, (330.0, 300.0)),
+            (1000.0, 1000.0, (350.0, 300.0)),
+        ],
+    )
+    for _ in range(20):
+        caster2.mp = 100.0
+        caster2.cast_skill(state2)
+    assert caster2.design_rites_life_stacks == 40
+    assert abs(caster2.max_hp - 2880.0) < 1e-6, "2400×1.2"
+    assert abs(caster2.hp - 2400.0) < 1e-6
+    caster2.mp = 100.0
+    caster2.cast_skill(state2)
+    assert caster2.design_rites_life_stacks == 40
+    assert abs(caster2.max_hp - 2880.0) < 1e-6
+    # 护盾叠加/刷新/到期
+    state3, caster3, enemies3, allies3 = build(
+        143031,
+        mp=100.0,
+        enemies=[(1000.0, 1000.0, (330.0, 300.0))],
+        allies=[(500.0, 1000.0, (320.0, 300.0))],
+    )
+    near3 = allies3[0]
+    caster3.cast_skill(state3)
+    assert abs(caster3.design_rites_shield_hp - 10.0) < 1e-6
+    caster3.design_rites_shield_timer = 1.0
+    near3.design_rites_shield_timer = 1.0
+    caster3.mp = 100.0
+    caster3.cast_skill(state3)
+    assert abs(caster3.design_rites_shield_hp - 20.0) < 1e-6
+    assert abs(caster3.design_rites_shield_timer - 5.0) < 1e-6
+    assert abs(near3.design_rites_shield_hp - 10.0) < 1e-6
+    assert abs(near3.design_rites_shield_timer - 5.0) < 1e-6
+    caster3.process_effects(5.1, state3)
+    near3.process_effects(5.1, state3)
+    assert abs(caster3.design_rites_shield_hp) < 1e-6
+    assert abs(caster3.true_shield) < 1e-6
+    assert abs(caster3.design_rites_shield_timer) < 1e-6
+    assert abs(near3.design_rites_shield_hp) < 1e-6
+    # 护盾优先于true_shield，且吸收后不扣血
+    state4, caster4, enemies4, allies4 = build(143041)
+    caster4.design_rites_shield_hp = 20.0
+    caster4.design_rites_shield_timer = 5.0
+    caster4.true_shield = 120.0
+    caster4.take_damage(
+        50.0, source=None,
+        damage_type="design_physical_probe", game_state=state4,
+    )
+    assert abs(caster4.hp - 2400.0) < 1e-6
+    assert abs(caster4.design_rites_shield_hp) < 1e-6
+    assert abs(caster4.true_shield - 70.0) < 1e-6
+    # 主动无敌人也可释放（按优先级判定充能后清零），不产生护盾/增幅
+    state5, caster5, enemies5, allies5 = build(143051, mp=100.0, enemies=[])
+    caster5.cast_skill(state5)
+    assert abs(caster5.mp) < 1e-6
+    assert caster5.design_rites_life_stacks == 0
+    assert abs(caster5.design_rites_shield_hp) < 1e-6
+    # 99充能不可释放
+    state6, caster6, enemies6, allies6 = build(143061, mp=99.0)
+    caster6.cast_skill(state6)
+    assert abs(caster6.mp - 99.0) < 1e-6
+    assert abs(enemies6[0].hp - 1000.0) < 1e-6
+    assert caster6.design_rites_life_stacks == 0
+    # 每次普攻+8充能、间隔1.5；满充能自动施放
+    state7, caster7, enemies7, allies7 = build(
+        143071, mp=0.0, enemies=[(100000.0, 100000.0, (330.0, 300.0))]
+    )
+    caster7.fire_basic_attack(enemies7[0], state7)
+    assert abs(caster7.mp - 8.0) < 1e-6
+    assert abs(caster7.attack_cooldown - 1.5) < 1e-6
+    for _ in range(12):
+        caster7.fire_basic_attack(enemies7[0], state7)
+    assert abs(caster7.mp - 100.0) < 1e-6, "13次普攻充能封顶"
+    state8, caster8, enemies8, allies8 = build(143081, mp=100.0)
+    caster8.process_effects(0.1, state8)
+    assert abs(caster8.mp) < 1e-6
+    assert abs(enemies8[0].hp - 976.0) < 1e-6
+    assert abs(caster8.design_rites_shield_hp - 10.0) < 1e-6
+    assert caster8.design_rites_life_stacks == 1
+    # 第3层：普攻回复本次实际伤害15%；第4层：额外6真伤并计入吸血
+    state9, caster9, enemies9, allies9 = build(
+        143091, mp=0.0, enemies=[(5000.0, 5000.0, (330.0, 300.0))]
+    )
+    target9 = enemies9[0]
+    caster9.hp = 1000.0
+    caster9.design_rites_lifesteal = 0.15
+    caster9.design_rites_attack_bonus = 0.2
+    caster9.fire_basic_attack(target9, state9)
+    assert abs(target9.hp - 4976.0) < 1e-6, "物理24"
+    assert abs(caster9.hp - 1003.0) < 1e-6, "floor(24×0.15)=3"
+    assert abs(caster9.mp - 8.0) < 1e-6
+    state10, caster10, enemies10, allies10 = build(
+        143101, mp=0.0, enemies=[(5000.0, 5000.0, (330.0, 300.0))]
+    )
+    target10 = enemies10[0]
+    caster10.hp = 1000.0
+    caster10.design_rites_lifesteal = 0.15
+    caster10.design_rites_attack_bonus = 0.2
+    caster10.design_rites_true_bonus = 0.3
+    caster10.fire_basic_attack(target10, state10)
+    assert abs(target10.hp - 4970.0) < 1e-6, "物理24+30%基础攻击真伤6"
+    assert abs(caster10.hp - 1004.0) < 1e-6, "floor((24+6)×0.15)=4"
+    assert abs(caster10.mp - 8.0) < 1e-6
+
+    # 五度葬仪：基础最大值序列、70%复活、清负面/无敌/控免、团队辅助、逐层强化
+    state11, caster11, enemies11, allies11 = build(
+        143111,
+        enemies=[(1000.0, 1000.0, (330.0, 300.0))],
+        allies=[
+            (100.0, 1000.0, (320.0, 300.0)),
+            (100.0, 1000.0, (500.0, 300.0)),
+        ],
+    )
+    near11, far11 = allies11
+    caster11.hp = 1.0
+    caster11.design_rites_invuln_timer = 0.0
+    caster11.control_immunity_timer = 0.0
+    caster11.apply_stun(5.0)
+    caster11.apply_bleed(2)
+    caster11.take_damage(
+        1000.0, source=None,
+        damage_type="true_probe", game_state=state11,
+    )
+    assert caster11.alive and caster11.design_rites_revives == 1
+    assert abs(caster11.max_hp - 1200.0) < 1e-6
+    assert abs(caster11.hp - 840.0) < 1e-6, "1200×70%"
+    assert abs(caster11.design_rites_base_max_hp - 1200.0) < 1e-6
+    assert abs(caster11.design_rites_invuln_timer - 1.0) < 1e-6
+    assert abs(caster11.control_immunity_timer - 1.0) < 1e-6
+    assert caster11.stun_timer == 0.0 and caster11.bleed_stacks == 0
+    assert abs(caster11.design_rites_attack_bonus - 0.20) < 1e-6
+    assert abs(near11.hp - 120.0) < 1e-6, "团队治疗100%基础攻击力=20"
+    assert abs(near11.design_rites_team_buff_timer - 3.0) < 1e-6
+    assert abs(far11.hp - 100.0) < 1e-6
+    assert abs(far11.design_rites_team_buff_timer) < 1e-6
+    assert abs(caster11.design_rites_team_buff_timer) < 1e-6
+    assert abs(caster11.hp - 840.0) < 1e-6, "自身不重复吃团队治疗"
+    # 复活无敌期间免疫伤害与控制
+    caster11.take_damage(
+        1000.0, source=None,
+        damage_type="true_probe", game_state=state11,
+    )
+    assert abs(caster11.hp - 840.0) < 1e-6
+    assert caster11.design_rites_revives == 1
+    caster11.apply_stun(5.0)
+    assert caster11.stun_timer == 0.0
+    # 第2~5次复活与强化
+    for stage, base_hp, hp_after in (
+        (2, 600.0, 420.0),
+        (3, 300.0, 210.0),
+        (4, 150.0, 105.0),
+        (5, 75.0, 52.0),
+    ):
+        caster11.design_rites_invuln_timer = 0.0
+        caster11.control_immunity_timer = 0.0
+        caster11.hp = 1.0
+        caster11.take_damage(
+            1000.0, source=None,
+            damage_type="true_probe", game_state=state11,
+        )
+        assert caster11.design_rites_revives == stage
+        assert abs(caster11.design_rites_base_max_hp - base_hp) < 1e-6, \
+            "复活%d基础生命" % stage
+        assert abs(caster11.max_hp - base_hp) < 1e-6
+        assert abs(caster11.hp - hp_after) < 1e-6, \
+            "复活%d生命70%%向下取整" % stage
+    assert abs(caster11.design_rites_haste - 0.12) < 1e-6
+    assert abs(caster11.design_rites_lifesteal - 0.15) < 1e-6
+    assert abs(caster11.design_rites_true_bonus - 0.30) < 1e-6
+    assert abs(caster11.design_rites_reduction - 0.80) < 1e-6
+    assert abs(caster11.get_basic_attack_cooldown() - 1.5 / 1.12) < 1e-4
+    assert abs(near11.hp - 200.0) < 1e-6, "5次复活各+20团队治疗"
+    assert abs(far11.hp - 100.0) < 1e-6
+    # 第5次复活耗尽后再次归零彻底死亡
+    caster11.design_rites_invuln_timer = 0.0
+    caster11.control_immunity_timer = 0.0
+    caster11.hp = 1.0
+    caster11.take_damage(
+        1000.0, source=None,
+        damage_type="true_probe", game_state=state11,
+    )
+    assert not caster11.alive
+    assert caster11.design_rites_revives == 5
+
+    # 生命增幅跨复活保留；主动最大生命不额外回血
+    state12, caster12, enemies12, allies12 = build(
+        143121,
+        mp=100.0,
+        enemies=[(1000.0, 1000.0, (330.0, 300.0))],
+        allies=[(100.0, 1000.0, (320.0, 300.0))],
+    )
+    near12 = allies12[0]
+    caster12.cast_skill(state12)
+    assert abs(caster12.max_hp - 2412.0) < 1e-6
+    assert abs(caster12.hp - 2400.0) < 1e-6
+    caster12.hp = 1.0
+    caster12.design_rites_invuln_timer = 0.0
+    caster12.take_damage(
+        1000.0, source=None,
+        damage_type="true_probe", game_state=state12,
+    )
+    assert caster12.design_rites_revives == 1
+    assert abs(caster12.design_rites_base_max_hp - 1200.0) < 1e-6
+    assert abs(caster12.max_hp - 1206.0) < 1e-6, "1200×(1+0.5%)=1206"
+    assert abs(caster12.hp - 844.0) < 1e-6, "floor(1206×70%)"
+    assert caster12.design_rites_life_stacks == 1
+    assert abs(caster12.design_rites_attack_bonus - 0.20) < 1e-6
+    assert abs(near12.hp - 120.0) < 1e-6
+    # 团队增伤：近处友方3秒内所有伤害+10%
+    hp_before = enemies12[0].hp
+    enemies12[0].take_damage(
+        100.0, source=near12,
+        damage_type="design_physical_probe", game_state=state12,
+    )
+    assert abs(hp_before - enemies12[0].hp - 110.0) < 1e-6
+    hp_before = enemies12[0].hp
+    enemies12[0].take_damage(
+        100.0, source=near12,
+        damage_type="true_probe", game_state=state12,
+    )
+    assert abs(hp_before - enemies12[0].hp - 110.0) < 1e-6, "团队增伤也作用于真实伤害"
+    near12.process_effects(3.1, state12)
+    assert abs(near12.design_rites_team_buff_timer) < 1e-6
+    hp_before = enemies12[0].hp
+    enemies12[0].take_damage(
+        100.0, source=near12,
+        damage_type="true_probe", game_state=state12,
+    )
+    assert abs(hp_before - enemies12[0].hp - 100.0) < 1e-6
+
+    # 第5层减伤：所有伤害-80%（含真实），先于护盾结算
+    state13, caster13, enemies13, allies13 = build(143131)
+    caster13.design_rites_revives = 5
+    caster13.design_rites_reduction = 0.80
+    caster13.hp = 2400.0
+    caster13.design_rites_shield_hp = 20.0
+    caster13.design_rites_shield_timer = 5.0
+    caster13.true_shield = 120.0
+    caster13.take_damage(
+        100.0, source=None,
+        damage_type="design_physical_probe", game_state=state13,
+    )
+    assert abs(caster13.hp - 2400.0) < 1e-6, "100→20，由葬仪护盾完全吸收"
+    assert abs(caster13.design_rites_shield_hp) < 1e-6
+    assert abs(caster13.true_shield - 100.0) < 1e-6
+    caster13.design_rites_shield_hp = 0.0
+    caster13.true_shield = 0.0
+    caster13.take_damage(
+        100.0, source=None,
+        damage_type="true_probe", game_state=state13,
+    )
+    assert abs(caster13.hp - 2380.0) < 1e-6, "真实伤害也吃80%减伤"
+    caster13.design_rites_shield_hp = 10.0
+    caster13.design_rites_shield_timer = 5.0
+    caster13.true_shield = 110.0
+    caster13.hp = 2400.0
+    caster13.take_damage(
+        50.0, source=None,
+        damage_type="true_probe", game_state=state13,
+    )
+    assert abs(caster13.hp - 2400.0) < 1e-6, "50→10，护盾吸收"
+    assert abs(caster13.design_rites_shield_hp) < 1e-6
+    assert abs(caster13.true_shield - 100.0) < 1e-6
+
+    print("[rites] 不死葬仪者重做 OK（五次复活 / 生命增幅 / 葬仪护盾 / 团队辅助）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -16979,5 +17435,6 @@ if __name__ == "__main__":
     check_aether_rework()
     check_equilibrium_rework()
     check_verdict_rework()
+    check_rites_rework()
     check_boss_portraits()
     print("ALL PASS")
