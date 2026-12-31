@@ -18447,6 +18447,492 @@ def check_oathwarden_rework():
     print("[oathwarden] 誓盾守卫重做 OK（40%转盾 / 层数充能 / 链接承伤 / 单人自保 / 视觉）")
 
 
+def check_hymnweaver_rework():
+    """圣咏医师：仁心圣咏、合唱共鸣、余音回响与圣咏领域。"""
+    from game.character import Character
+
+    job = "DesignRole147_hymnweaver"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "圣咏医师"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1150.0) < 1e-6
+    assert abs(data["attack_damage"] - 14.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.8) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 8.0) < 1e-6
+    assert abs(game.HYMN_BASIC_HEAL_RATIO - 3.50) < 1e-6
+    assert abs(game.HYMN_ENEMY_DAMAGE_RATIO - 0.70) < 1e-6
+    assert abs(game.HYMN_CHORUS_PER_ALLY - 0.10) < 1e-6
+    assert game.HYMN_CHORUS_MAX_ALLY == 4
+    assert abs(game.HYMN_ECHO_DELAY - 2.5) < 1e-6
+    assert abs(game.HYMN_ECHO_RATIO - 0.50) < 1e-6
+    assert abs(game.HYMN_DOMAIN_DURATION - 8.0) < 1e-6
+    assert abs(game.HYMN_DOMAIN_HEAL_RATIO - 0.035) < 1e-6
+    assert abs(game.HYMN_DOMAIN_DELAY_RATIO - 0.30) < 1e-6
+    assert abs(game.HYMN_DOMAIN_DAMAGE_BONUS - 0.12) < 1e-6
+    assert abs(game.HYMN_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.HYMN_CHARGE_PER_ATTACK - 8.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻结算完成后",
+        "回复 8 点主动充能",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "圣咏医师充能文案缺少: %s" % phrase
+    assert "每治疗 70" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "生命值百分比最低且未满血的友方",
+        "治疗基础攻击力 350%（基础14→49，受合唱共鸣加成）",
+        "若全场友方均为满血，则改为对距离最近的敌人造成 70% 基础攻击力法术伤害",
+        "每有 1 名存活的同队友方（含自身），自身治疗量与法术伤害 +10%（最多 +40%）",
+        "每次对友方完成直接治疗结算后",
+        "按登记时的增益快照",
+        "在 2.5 秒后再治疗本次原始治疗量的 50%（向下取整）",
+        "每笔独立计时、可叠加；余音治疗不触发新的余音",
+        "每次普攻结算完成回复 8 点主动充能，上限 100，满充能释放并清零",
+        "展开全屏领域 8 秒，覆盖所有同队友方（含自身）",
+        "每秒回复 3.5% 最大生命（受合唱加成）",
+        "受到的伤害 30% 记入各自余音池、70% 正常即时结算，伤害类型保留",
+        "真实伤害延迟部分结算时仍无视防御与护盾",
+        "物理/法术按对应类型结算",
+        "期间全体友方造成所有伤害 +12%",
+        "领域结束时所有存活目标的余音池一次性结算，先扣对应护盾再扣生命",
+        "死亡目标的余音池作废",
+        "重复释放仅刷新持续时长、每秒回血计时与余音池结算时间",
+    ):
+        assert phrase in description, "圣咏医师技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "仁心圣咏 普攻治疗最低血%友方：350%基础攻击力（14→49）；满血则70%法伤（14→9.8）",
+        "合唱共鸣 存活同队友方含自身每名+10%治疗/法伤，最多4层+40%",
+        "余音回响 直接治疗后2.5秒再治疗原始量50%；独立排期/可叠加/快照/不连锁",
+        "圣咏领域 8秒；每秒回复3.5%最大生命（受合唱加成）",
+        "伤害延迟 30%按类型入余音池，70%即时；真伤延迟仍穿盾，领域结束先盾后血",
+        "全员增伤 领域内全体友方所有伤害+12%",
+        "主动充能 每次普攻结算完成+8，上限100，满充能释放清零",
+    ):
+        assert phrase in rows_text, "圣咏医师技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, allies=None, enemies=None):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1150.0
+        caster.hp = 1150.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        ally_units = []
+        enemy_units = []
+        for index, (hp, max_hp, pos) in enumerate(allies or []):
+            ally = Character(
+                "DesignRole79_outlaw", id_base + 20 + index, pos, owner_id=1
+            )
+            ally.spawn_fx_timer = 0.0
+            ally.max_hp = float(max_hp)
+            ally.hp = float(hp)
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.base_physical_resistance = 1.0
+            ally.base_spell_resistance = 1.0
+            units.append(ally)
+            ally_units.append(ally)
+        for index, pos in enumerate(enemies or [(340.0, 300.0)]):
+            enemy = Character(
+                "DesignRole79_outlaw", id_base + 40 + index, pos, owner_id=2
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.max_hp = 5000.0
+            enemy.hp = 5000.0
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.base_physical_resistance = 1.0
+            enemy.base_spell_resistance = 1.0
+            units.append(enemy)
+            enemy_units.append(enemy)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, ally_units, enemy_units
+
+    def fire_until_hit(state, caster, target, limit=60):
+        before = target.hp
+        caster.fire_basic_attack(target, state)
+        for _ in range(limit):
+            state["elapsed_time"] += 0.05
+            game.update_world_lists(state, 0.05)
+            if target.hp < before - 1e-6:
+                break
+        return before - target.hp
+
+    # 普攻目标：最低血%的未满血友方；自愈；全满则最近敌人
+    state0, caster0, allies0, enemies0 = build(
+        147001,
+        allies=[
+            (1000.0, 2000.0, (340.0, 300.0)),
+            (600.0, 1000.0, (500.0, 300.0)),
+        ],
+        enemies=[(330.0, 300.0), (700.0, 300.0)],
+    )
+    assert caster0.get_target(state0) is allies0[0], "50%血优先于60%血"
+    caster0.hp = 500.0
+    assert caster0.get_target(state0) is caster0, "自身43%血成为最低"
+    caster0.hp = 1150.0
+    allies0[0].hp = 2000.0
+    allies0[1].hp = 1000.0
+    assert caster0.get_target(state0) is enemies0[0], "全满时攻击最近敌人"
+    assert caster0.hymn_choir_stacks(state0) == 3
+
+    # 普攻治疗：基础14×350%=49，2名友方(含自身)合唱+20%→58.8→58；余音29；充能8
+    state1, caster1, allies1, enemies1 = build(
+        147011,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(420.0, 300.0)],
+    )
+    ally1 = allies1[0]
+    target1 = caster1.get_target(state1)
+    assert target1 is ally1
+    caster1.fire_basic_attack(target1, state1)
+    assert abs(ally1.hp - 1058.0) < 1e-6
+    assert ally1.design_hymn_echo_queue == [[2.5, 29.0, 2.5]]
+    assert abs(caster1.mp - 8.0) < 1e-6
+    assert abs(caster1.attack_cooldown - 1.8) < 1e-6
+    assert caster1.design_hymn_choir_stacks == 2
+    assert state1["beam_events"], "治疗圣光"
+    ally1.process_effects(2.5, state1)
+    assert abs(ally1.hp - 1087.0) < 1e-6
+    assert not ally1.design_hymn_echo_queue
+    assert abs(caster1.mp - 8.0) < 1e-6, "余音治疗不充能"
+
+    # 余音按原始治疗量（过量治疗也按原始量50%）：58→29，即使只实际回复10
+    state2, caster2, allies2, enemies2 = build(
+        147021,
+        allies=[(1990.0, 2000.0, (340.0, 300.0))],
+        enemies=[(420.0, 300.0)],
+    )
+    ally2 = allies2[0]
+    caster2.fire_basic_attack(ally2, state2)
+    assert abs(ally2.hp - 2000.0) < 1e-6
+    assert ally2.design_hymn_echo_queue[0][1] == 29.0, "过量治疗仍按原始58的50%"
+    ally2.hp = 1900.0
+    ally2.process_effects(2.5, state2)
+    assert abs(ally2.hp - 1929.0) < 1e-6
+
+    # 余音独立排期、可叠加、不触发新余音、不充能
+    state3, caster3, allies3, _enemies3 = build(
+        147031,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(420.0, 300.0)],
+    )
+    ally3 = allies3[0]
+    caster3.fire_basic_attack(ally3, state3)
+    caster3.fire_basic_attack(ally3, state3)
+    assert len(ally3.design_hymn_echo_queue) == 2
+    assert abs(caster3.mp - 16.0) < 1e-6
+    hp_before_echo = ally3.hp
+    ally3.process_effects(2.5, state3)
+    assert abs(ally3.hp - (hp_before_echo + 58.0)) < 1e-6
+    assert not ally3.design_hymn_echo_queue, "余音不触发新余音"
+    assert abs(caster3.mp - 16.0) < 1e-6
+
+    # 增益快照：独处时53→余音26；登记后新增队友改变合唱，余音仍按26结算
+    state4, caster4, _allies4, _enemies4 = build(147041, enemies=[(420.0, 300.0)])
+    caster4.hp = 500.0
+    caster4.fire_basic_attack(caster4, state4)
+    assert abs(caster4.hp - 553.0) < 1e-6
+    assert caster4.design_hymn_echo_queue[0][1] == 26.0
+    extra = Character("DesignRole79_outlaw", 147049, (600.0, 300.0), owner_id=1)
+    extra.spawn_fx_timer = 0.0
+    extra.max_hp = 2000.0
+    extra.hp = 2000.0
+    state4["characters"].append(extra)
+    caster4.process_effects(2.5, state4)
+    assert abs(caster4.hp - 579.0) < 1e-6, "余音按登记时快照26，而非新合唱"
+
+    # 合唱最多4层：4名友方（含自身）治疗49×1.4=68.6→68；第5人不增加
+    state5, caster5, allies5, _enemies5 = build(
+        147051,
+        allies=[
+            (1000.0, 2000.0, (340.0, 300.0)),
+            (2000.0, 2000.0, (500.0, 300.0)),
+            (2000.0, 2000.0, (650.0, 300.0)),
+        ],
+        enemies=[(420.0, 300.0)],
+    )
+    assert caster5.hymn_choir_stacks(state5) == 4
+    target5 = caster5.get_target(state5)
+    caster5.fire_basic_attack(target5, state5)
+    assert abs(target5.hp - 1068.0) < 1e-6
+    assert target5.design_hymn_echo_queue[0][1] == 34.0
+    fifth = Character("DesignRole79_outlaw", 147059, (700.0, 300.0), owner_id=1)
+    fifth.spawn_fx_timer = 0.0
+    fifth.max_hp = 2000.0
+    fifth.hp = 2000.0
+    state5["characters"].append(fifth)
+    assert caster5.hymn_choir_stacks(state5) == 4, "第5名友方不再加层"
+    fifth.alive = False
+    allies5[0].alive = False
+    assert caster5.hymn_choir_stacks(state5) == 3, "存活队友减少实时掉层"
+
+    # 全员满血替代攻击：70%基础=9.8；2人合唱×1.2=11.76→11；最近敌人；充能8
+    state6, caster6, _allies6, enemies6 = build(
+        147061,
+        allies=[(2000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(330.0, 300.0), (700.0, 300.0)],
+    )
+    target6 = caster6.get_target(state6)
+    assert target6 is enemies6[0]
+    dealt6 = fire_until_hit(state6, caster6, target6)
+    assert abs(dealt6 - 11.0) < 1e-6, "普攻替代法伤向下取整"
+    assert abs(caster6.mp - 8.0) < 1e-6
+    assert not target6.design_hymn_echo_queue
+    # 4层合唱：9.8×1.4=13.72→13
+    state7, caster7, _allies7, enemies7 = build(
+        147071,
+        allies=[
+            (2000.0, 2000.0, (340.0, 300.0)),
+            (2000.0, 2000.0, (500.0, 300.0)),
+            (2000.0, 2000.0, (650.0, 300.0)),
+        ],
+        enemies=[(330.0, 300.0)],
+    )
+    dealt7 = fire_until_hit(state7, caster7, enemies7[0])
+    assert abs(dealt7 - 13.0) < 1e-6
+    # 4层合唱+领域：9.8×1.52=14.896→14（加法叠加）
+    state8, caster8, _allies8, enemies8 = build(
+        147081,
+        mp=100.0,
+        allies=[
+            (2000.0, 2000.0, (340.0, 300.0)),
+            (2000.0, 2000.0, (500.0, 300.0)),
+            (2000.0, 2000.0, (650.0, 300.0)),
+        ],
+        enemies=[(330.0, 300.0)],
+    )
+    caster8.cast_skill(state8)
+    assert abs(caster8.mp) < 1e-6
+    dealt8 = fire_until_hit(state8, caster8, enemies8[0])
+    assert abs(dealt8 - 14.0) < 1e-6, "合唱+40%与领域+12%加法"
+    assert abs(caster8.mp - 8.0) < 1e-6
+
+    # 充能：普攻+8、上限100；99不可释放；满充能自动展开
+    state9, caster9, allies9, _enemies9 = build(
+        147091,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(420.0, 300.0)],
+    )
+    caster9.mp = 95.0
+    caster9.fire_basic_attack(allies9[0], state9)
+    assert abs(caster9.mp - 100.0) < 1e-6
+    state10, caster10, _allies10, _enemies10 = build(147101, mp=99.0)
+    caster10.cast_skill(state10)
+    assert abs(caster10.mp - 99.0) < 1e-6
+    assert abs(caster10.design_hymn_domain_timer) < 1e-6
+    state11, caster11, _allies11, _enemies11 = build(147111, mp=100.0)
+    caster11.process_effects(0.05, state11)
+    assert abs(caster11.mp) < 1e-6
+    assert caster11.design_hymn_domain_timer > 0
+    # 无敌人也可展开
+    state12, caster12, _allies12, _enemies12 = build(
+        147121, mp=100.0, enemies=[]
+    )
+    caster12.cast_skill(state12)
+    assert abs(caster12.mp) < 1e-6
+    assert abs(caster12.design_hymn_domain_timer - 8.0) < 1e-6
+
+    # 领域：8秒、全体队友、每秒回血3.5%最大生命×合唱；余音由领域回血触发；不充能
+    state13, caster13, allies13, _enemies13 = build(
+        147131,
+        mp=100.0,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(420.0, 300.0)],
+    )
+    ally13 = allies13[0]
+    caster13.hp = 1000.0
+    caster13.cast_skill(state13)
+    assert abs(caster13.design_hymn_domain_timer - 8.0) < 1e-6
+    assert abs(ally13.design_hymn_ally_timer - 8.0) < 1e-6
+    assert abs(caster13.mp) < 1e-6
+    assert state13["beam_events"]
+    caster13.update_hymn(1.0, state13)
+    assert abs(caster13.hp - 1048.0) < 1e-6, "1150×3.5%×1.2=48.3→48"
+    assert abs(ally13.hp - 1084.0) < 1e-6, "2000×3.5%×1.2=84"
+    assert caster13.design_hymn_echo_queue == [[2.5, 24.0, 2.5]]
+    assert ally13.design_hymn_echo_queue == [[2.5, 42.0, 2.5]]
+    assert abs(caster13.mp) < 1e-6, "领域回血不充能"
+
+    # 领域延迟：30%入池、70%即时；护盾在即时部分前；真伤保留类型并穿盾
+    state14, caster14, allies14, enemies14 = build(
+        147141,
+        mp=100.0,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(420.0, 300.0)],
+    )
+    ally14 = allies14[0]
+    caster14.cast_skill(state14)
+    ally14.true_shield = 100.0
+    ally14.hp = 1000.0
+    ally14.take_damage(100.0, source=enemies14[0], damage_type="design_physical_probe", game_state=state14)
+    assert abs(ally14.hp - 1000.0) < 1e-6, "即时70被100盾吸收"
+    assert abs(ally14.true_shield - 30.0) < 1e-6
+    assert abs(ally14.design_hymn_pool - 30.0) < 1e-6
+    assert ally14.design_hymn_pool_by_type == {"design_physical_probe": 30.0}
+    assert ally14.design_hymn_pool_flash > 0
+    ally14.take_damage(
+        100.0, source=enemies14[0], damage_type="true_probe",
+        game_state=state14, ignore_shields=True,
+    )
+    assert abs(ally14.hp - 930.0) < 1e-6, "真伤即时70穿盾"
+    assert abs(ally14.true_shield - 30.0) < 1e-6, "真伤不动盾"
+    assert abs(ally14.design_hymn_pool - 60.0) < 1e-6
+    assert ally14.design_hymn_pool_by_type == {
+        "design_physical_probe": 30.0,
+        "true_probe": 30.0,
+    }
+    caster14.true_shield = 0.0
+    caster14.hp = 1000.0
+    caster14.take_damage(100.0, source=enemies14[0], damage_type="design_physical_probe", game_state=state14)
+    assert abs(caster14.hp - 930.0) < 1e-6
+    assert abs(caster14.design_hymn_pool - 30.0) < 1e-6
+
+    # 余音池结算：物伤先扣盾再扣血；真伤穿盾；物理抗性0.5后向下取整
+    state15, caster15, allies15, _enemies15 = build(
+        147151, mp=100.0, allies=[(1000.0, 2000.0, (340.0, 300.0))]
+    )
+    ally15 = allies15[0]
+    caster15.cast_skill(state15)
+    ally15.hp = 1000.0
+    ally15.true_shield = 20.0
+    ally15.design_hymn_pool = 30.0
+    ally15.design_hymn_pool_by_type = {"design_physical_probe": 30.0}
+    ally15.settle_hymn_pool(state15)
+    assert abs(ally15.hp - 990.0) < 1e-6, "物伤30：盾20后扣血10"
+    assert abs(ally15.true_shield) < 1e-6
+    assert abs(ally15.design_hymn_pool) < 1e-6
+    ally15.hp = 1000.0
+    ally15.true_shield = 20.0
+    ally15.design_hymn_pool = 30.0
+    ally15.design_hymn_pool_by_type = {"true_probe": 30.0}
+    ally15.settle_hymn_pool(state15)
+    assert abs(ally15.hp - 970.0) < 1e-6, "真伤30穿盾"
+    assert abs(ally15.true_shield - 20.0) < 1e-6
+    ally15.hp = 1000.0
+    ally15.true_shield = 0.0
+    ally15.physical_resistance = 0.5
+    ally15.design_hymn_pool = 30.0
+    ally15.design_hymn_pool_by_type = {"design_physical_probe": 30.0}
+    ally15.settle_hymn_pool(state15)
+    assert abs(ally15.hp - 985.0) < 1e-6, "30×0.5=15，向下取整"
+    ally15.physical_resistance = 1.0
+
+    # 领域结束：发起者更新8秒→全体回血、余音池结算、buff移除
+    state16, caster16, allies16, enemies16 = build(
+        147161,
+        mp=100.0,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(420.0, 300.0)],
+    )
+    ally16 = allies16[0]
+    caster16.cast_skill(state16)
+    ally16.true_shield = 10.0
+    ally16.design_hymn_pool = 30.0
+    ally16.design_hymn_pool_by_type = {"design_physical_probe": 30.0}
+    caster16.update_hymn(8.0, state16)
+    assert abs(ally16.hp - 1652.0) < 1e-6, "1000+8×84-20(盾10后余20)"
+    assert abs(ally16.design_hymn_pool) < 1e-6
+    assert abs(ally16.design_hymn_ally_timer) < 1e-6
+    assert abs(caster16.design_hymn_domain_timer) < 1e-6
+    assert abs(caster16.design_hymn_ally_timer) < 1e-6
+    # 领域增伤+12%在结束后移除
+    enemy16 = enemies16[0]
+    hp16 = enemy16.hp
+    enemy16.take_damage(100.0, source=ally16, damage_type="design_physical_probe", game_state=state16)
+    assert abs((hp16 - enemy16.hp) - 100.0) < 1e-6, "领域结束后+12%移除"
+
+    # 领域内其他友方伤害+12%
+    state17, caster17, allies17, enemies17 = build(
+        147171,
+        mp=100.0,
+        allies=[(2000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(420.0, 300.0)],
+    )
+    caster17.cast_skill(state17)
+    enemy17 = enemies17[0]
+    hp17 = enemy17.hp
+    enemy17.take_damage(100.0, source=allies17[0], damage_type="design_physical_probe", game_state=state17)
+    assert abs((hp17 - enemy17.hp) - 112.0) < 1e-6
+
+    # 重复释放：保留余音池/余音，只刷新时长与回血计时，不叠加
+    state18, caster18, allies18, enemies18 = build(
+        147181,
+        mp=100.0,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(420.0, 300.0)],
+    )
+    ally18 = allies18[0]
+    caster18.cast_skill(state18)
+    ally18.take_damage(100.0, source=enemies18[0], damage_type="design_physical_probe", game_state=state18)
+    assert abs(ally18.design_hymn_pool - 30.0) < 1e-6
+    caster18.update_hymn(1.0, state18)
+    caster18.mp = 100.0
+    caster18.cast_skill(state18)
+    assert abs(caster18.design_hymn_domain_timer - 8.0) < 1e-6
+    assert abs(ally18.design_hymn_ally_timer - 8.0) < 1e-6
+    assert abs(ally18.design_hymn_pool - 30.0) < 1e-6, "重复释放保留余音池"
+    assert abs(caster18.mp) < 1e-6
+
+    # 领域期间死亡：余音池与未触发余音作废，不结算
+    state19, caster19, allies19, enemies19 = build(
+        147191,
+        mp=100.0,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(420.0, 300.0)],
+    )
+    ally19 = allies19[0]
+    caster19.cast_skill(state19)
+    ally19.design_hymn_pool = 30.0
+    ally19.design_hymn_pool_by_type = {"design_physical_probe": 30.0}
+    ally19.design_hymn_echo_queue = [[2.0, 26.0, 2.5]]
+    ally19.hp = 100.0
+    ally19.take_damage(
+        1000.0, source=enemies19[0], damage_type="true_probe",
+        game_state=state19, ignore_shields=True,
+    )
+    assert not ally19.alive
+    assert abs(ally19.design_hymn_pool) < 1e-6
+    assert not ally19.design_hymn_pool_by_type
+    assert not ally19.design_hymn_echo_queue, "死亡清空余音"
+
+    # process_effects 可单独推进余音/领域/池结算
+    state20, caster20, allies20, enemies20 = build(
+        147201,
+        mp=100.0,
+        allies=[(1000.0, 2000.0, (340.0, 300.0))],
+        enemies=[(420.0, 300.0)],
+    )
+    ally20 = allies20[0]
+    caster20.cast_skill(state20)
+    ally20.design_hymn_pool = 30.0
+    ally20.design_hymn_pool_by_type = {"design_physical_probe": 30.0}
+    caster20.mp = 0.0
+    caster20.process_effects(8.0, state20)
+    assert abs(ally20.design_hymn_pool) < 1e-6
+    assert abs(ally20.design_hymn_ally_timer) < 1e-6
+
+    print("[hymnweaver] 圣咏医师重做 OK（350%治疗 / 合唱4层 / 余音快照 / 30%延迟池 / 领域结算）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -18587,5 +19073,6 @@ if __name__ == "__main__":
     check_starfall_rework()
     check_riftblade_rework()
     check_oathwarden_rework()
+    check_hymnweaver_rework()
     check_boss_portraits()
     print("ALL PASS")

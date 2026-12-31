@@ -5243,11 +5243,19 @@ def fire_design_basic_attack(attacker, target, game_state):
         return
     if role_num == 147 and getattr(target, "owner_id", None) == attacker.owner_id:
         # 147 圣咏医师【仁心圣咏】：普攻目标为友方 → 治疗（普攻伤害 350%，吃【合唱共鸣】加成）
-        heal_amount = attacker.get_current_basic_damage() * HYMN_BASIC_HEAL_RATIO * attacker.hymn_heal_multiplier(game_state)
+        heal_amount = float(
+            math.floor(
+                float(attacker.base_attack_damage)
+                * HYMN_BASIC_HEAL_RATIO
+                * attacker.hymn_heal_multiplier(game_state)
+                + 1e-9
+            )
+        )
         healed = target.heal(heal_amount) if hasattr(target, "heal") else 0.0
         attacker.hymn_apply_heal(target, healed, game_state, nominal=heal_amount)
         game_state["beam_events"].append(BeamEvent(attacker.pos, target.pos, HYMN_HILITE_COLOR))
-        spawn_attack_impact(game_state, target.pos, HYMN_COLOR, radius=12, thickness=2, burst_count=6)
+        spawn_attack_impact(game_state, target.pos, HYMN_COLOR, radius=14, thickness=2, burst_count=8)
+        spawn_attack_impact(game_state, target.pos, (255, 248, 226), radius=22, thickness=1, burst_count=6)
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
@@ -5379,9 +5387,12 @@ def fire_design_basic_attack(attacker, target, game_state):
                 * RAINMENDER_ENEMY_DAMAGE_RATIO
             )
         )
-    elif role_num == 134 or role_num == 147:
-        # 134/147 治疗型：没有可治疗的友方时对敌人只造成衰减普攻伤害
-        damage *= RAINMENDER_ENEMY_DAMAGE_RATIO if role_num != 147 else HYMN_ENEMY_DAMAGE_RATIO
+    elif role_num == 147:
+        # 147 圣咏医师：无可治疗友方时，替代攻击为70%基础攻击力法术伤害
+        damage = float(attacker.base_attack_damage) * HYMN_ENEMY_DAMAGE_RATIO
+    elif role_num == 134:
+        # 134 曦光祭司：没有可治疗的友方时对敌人只造成衰减普攻伤害
+        damage *= RAINMENDER_ENEMY_DAMAGE_RATIO
     if role_num == 59 and isinstance(target, Character) and attacker.design_ranger_lock_timer > 0 and attacker.design_ranger_lock_target_id == target.id:
         damage *= RANGER_LOCK_DAMAGE_MULTIPLIER
     if role_num == 57:
@@ -6565,7 +6576,7 @@ def cast_design_skill(caster, game_state, token=None):
         caster.sunfire_fire_timer = SUNFIRE_FIRE_DURATION
     elif token == "crimson_frenzy":
         # 133 赤刃血姬【狂血二连】：10 秒内普攻变二连击、攻击力+80%、75% 物理闪避
-        if caster.mp + 1e-6 < caster.max_mp:
+        if caster.mp + 1e-6 < HYMN_CHARGE_MAX:
             return False
         caster.design_crimson_frenzy_timer = CRIMSON_FRENZY_DURATION
         caster.design_crimson_frenzy_pulse = 0.0
@@ -6598,7 +6609,12 @@ def cast_design_skill(caster, game_state, token=None):
         return caster.begin_twin_pose(game_state)
     elif token == "hymn_domain":
         # 147 圣咏医师【圣咏领域】：全体同队友方 8 秒回血 + 30% 受伤延迟清算 + 伤害 +12%
-        return caster.begin_hymn_domain(game_state)
+        if caster.mp + 1e-6 < caster.max_mp:
+            return False
+        if not caster.begin_hymn_domain(game_state):
+            return False
+        caster.mp = 0.0
+        return True
     elif token == "oath_ward":
         # 146 誓盾守卫【誓盾共鸣】：链接最近 2 名同队队友，其受到伤害的 60% 转移给自己；无队友则自保
         if caster.mp + 1e-6 < OATH_CHARGE_MAX:

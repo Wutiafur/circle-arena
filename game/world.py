@@ -600,11 +600,46 @@ def draw_world(surface, game_state, label_font):
     # 近战命中火花：盖在角色之上，短促迸溅
     for spark in game_state.get("melee_sparks", []):
         spark.draw(surface)
-    # 147 圣咏医师【圣咏领域】：满场上升的金色音符 + 柔和金色底光
-    if any(getattr(c, "design_hymn_domain_timer", 0.0) > 0 for c in game_state.get("characters", [])):
+    # 147 圣咏医师【圣咏领域】：圣咏符文/五线谱、金色音波、满场上升的音符
+    hymn_casters = [
+        c for c in game_state.get("characters", [])
+        if getattr(c, "design_hymn_domain_timer", 0.0) > 0
+    ]
+    if hymn_casters:
         hymn_elapsed = float(game_state.get("elapsed_time", 0.0))
         hymn_overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
         hymn_overlay.fill((236, 214, 150, 14))
+        hymn_max_radius = int(math.hypot(SCREEN_WIDTH, SCREEN_HEIGHT) * 0.52)
+        for hymn_caster in hymn_casters:
+            hymn_center = (round(hymn_caster.pos.x), round(hymn_caster.pos.y))
+            domain_age = max(0.0, HYMN_DOMAIN_DURATION - float(hymn_caster.design_hymn_domain_timer))
+            # 地面五线谱纹路
+            for staff_offset in (-24, -12, 0, 12, 24):
+                pygame.draw.line(
+                    hymn_overlay, (*HYMN_COLOR, 34),
+                    (ARENA_RECT.left, hymn_center[1] + staff_offset),
+                    (ARENA_RECT.right, hymn_center[1] + staff_offset), 1,
+                )
+            # 领域边界与圣咏符文
+            boundary_radius = min(hymn_max_radius, int(ARENA_RECT.width * 0.44))
+            pygame.draw.circle(hymn_overlay, (*HYMN_HILITE_COLOR, 76), hymn_center, boundary_radius, 3)
+            pygame.draw.circle(hymn_overlay, (*HYMN_COLOR, 46), hymn_center, boundary_radius - 8, 1)
+            rune_count = 12
+            for rune_index in range(rune_count):
+                rune_angle = math.tau * rune_index / rune_count + domain_age * 0.35
+                rune_pos = (
+                    round(hymn_center[0] + math.cos(rune_angle) * (boundary_radius - 3)),
+                    round(hymn_center[1] + math.sin(rune_angle) * (boundary_radius - 3)),
+                )
+                pygame.draw.circle(hymn_overlay, (*HYMN_HILITE_COLOR, 128), rune_pos, 3, 0)
+                pygame.draw.circle(hymn_overlay, (*HYMN_COLOR, 180), rune_pos, 5, 1)
+            # 每秒金色音波从中心向外扩散
+            wave_phase = domain_age % 1.0
+            wave_radius = int(wave_phase * hymn_max_radius)
+            wave_alpha = int(112 * (1.0 - wave_phase))
+            if wave_alpha > 0:
+                pygame.draw.circle(hymn_overlay, (*HYMN_HILITE_COLOR, wave_alpha), hymn_center, max(4, wave_radius), 3)
+                pygame.draw.circle(hymn_overlay, (*HYMN_COLOR, wave_alpha // 2), hymn_center, max(6, wave_radius + 6), 2)
         for index in range(HYMN_NOTE_COUNT):
             note_base_x = ARENA_RECT.left + (((index * 137) % 991) / 991.0) * ARENA_RECT.width
             note_phase = ((index * 53) % 100) / 100.0

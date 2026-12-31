@@ -305,7 +305,7 @@ ROLE_CONFIG_OVERRIDES = {
     144: {"skill_token": "starfall", "basic_damage_kind": "spell", "mp_mode": "attack_count", "mp_rate": 10.0},
     145: {"skill_token": "tenfold_rift", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 10.0},
     146: {"skill_token": "oath_ward", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 8.0},
-    147: {"skill_token": "hymn_domain", "basic_damage_kind": "spell", "mp_mode": "healing_scaled", "mp_rate": 10.0 / 70.0},
+    147: {"skill_token": "hymn_domain", "basic_damage_kind": "spell", "mp_mode": "attack_count", "mp_rate": 8.0},
     148: {"skill_token": "twin_pose", "basic_damage_kind": "physical", "mp_mode": "attack_count", "mp_rate": 7.0},
     149: {
         "skill_token": "resonance_drain",
