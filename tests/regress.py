@@ -18933,6 +18933,370 @@ def check_hymnweaver_rework():
     print("[hymnweaver] 圣咏医师重做 OK（350%治疗 / 合唱4层 / 余音快照 / 30%延迟池 / 领域结算）")
 
 
+def check_twinshade_rework():
+    """双相刺影：影/刃姿态、刃痕物理增伤与双相轮舞。"""
+    from game.character import Character
+
+    job = "DesignRole148_twinshade"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "双相刺影"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1400.0) < 1e-6
+    assert abs(data["attack_damage"] - 21.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.9) < 1e-6
+    assert abs(data["move_speed"] - 115.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert abs(game.TWINSHADE_SHADOW_MOVE_BONUS - 0.18) < 1e-6
+    assert abs(game.TWINSHADE_SHADOW_TRUE_RATIO - 0.03) < 1e-6
+    assert abs(game.TWINSHADE_SHADOW_TRUE_CAP_RATIO - 5.50) < 1e-6
+    assert abs(game.TWINSHADE_SHADOW_DAMAGE_TAKEN - 0.06) < 1e-6
+    assert abs(game.TWINSHADE_BLADE_HASTE - 0.25) < 1e-6
+    assert game.TWINSHADE_MARK_MAX == 5
+    assert abs(game.TWINSHADE_MARK_DURATION - 5.0) < 1e-6
+    assert abs(game.TWINSHADE_MARK_BONUS_PER_STACK - 0.04) < 1e-6
+    assert abs(game.TWINSHADE_RESONANCE_DURATION - 6.0) < 1e-6
+    assert game.TWINSHADE_DASH_HITS == 3
+    assert abs(game.TWINSHADE_DASH_RATIO - 0.50) < 1e-6
+    assert abs(game.TWINSHADE_DASH_DISTANCE - 40.0) < 1e-6
+    assert abs(game.TWINSHADE_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.TWINSHADE_CHARGE_PER_ATTACK - 10.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in ("每次普攻命中敌方目标回复 10 点主动充能", "上限 100"):
+        assert phrase in charge_style, "双相刺影充能文案缺少: %s" % phrase
+    assert "7%" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "初始为【影相】",
+        "移速 +18%",
+        "目标当前生命 3% 的真实伤害",
+        "单次上限 550% 基础攻击力，基础21→上限115",
+        "自身受到的所有伤害 +6%",
+        "攻速 +25%",
+        "最多 5 层、每层持续 5 秒、再次命中刷新全部层数",
+        "每层使自身对该目标的物理伤害 +4%（5 层 +20%，加法叠加；影相非共振不生效）",
+        "每次普攻命中敌方回复 10 点主动充能，上限 100，满充能释放并清零",
+        "立即锁定最近敌方目标，向目标突进最多 40 距离",
+        "3 段斩击，每段造成 50% 基础攻击力物理伤害",
+        "影相/共振时每段斩击后额外结算 3% 目标当前生命真伤（上限550%基础攻击，穿盾）",
+        "刃相不触发真伤",
+        "斩击不叠加新刃痕",
+        "切换当前姿态（影相↔刃相）",
+        "【双相共振】6 秒",
+        "同时享受影相与刃相全部正面效果，免疫影相受伤+6%负面",
+        "共振不可叠加，重复释放仅刷新6秒并切换姿态",
+    ):
+        assert phrase in description, "双相刺影技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "影相 移速+18%；命中追加3%当前生命真伤（上限550%基础攻击，21→115）；受伤+6%",
+        "刃相 攻速+25%；普攻叠刃痕最多5层/5秒；每层物理伤害+4%（5层+20%）",
+        "双相共振 6秒；同时享影/刃正面效果；免疫影相+6%负面；不可叠加",
+        "双相轮舞 最近敌人；突进≤40；3段×50%基础攻击力物理（21→10.5，最终取整）",
+        "主动真伤 影相/共振每段后追加3%当前生命真伤（上限115、穿盾）；刃相不触发",
+        "刃痕联动 仅刃相/共振的物理伤害吃刃痕+4%/层；轮舞不叠新刃痕",
+        "主动充能 每次普攻命中+10，上限100，满充能释放清零",
+    ):
+        assert phrase in rows_text, "双相刺影技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, pose="shadow", resonance=0.0, enemies=None):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1400.0
+        caster.hp = 1400.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        caster.design_twin_pose = pose
+        caster.design_twin_resonance_timer = float(resonance)
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(6000.0, 6000.0, (350.0, 300.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 30 + index, pos, owner_id=2
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, targets
+
+    # 初始影相：移速+18%、攻速不变；普攻=21物伤+3%当前生命真伤（上限115）
+    state0, caster0, targets0 = build(148001)
+    target0 = targets0[0]
+    assert caster0.design_twin_pose == "shadow"
+    assert abs(caster0.move_speed * caster0.get_speed_modifier() - 135.7) < 1e-6
+    assert abs(caster0.get_basic_attack_cooldown() - 0.9) < 1e-6
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(target0.hp - 5864.0) < 1e-6, "6000-21-115"
+    assert target0.design_twin_blade_marks == 0
+    assert abs(caster0.mp - 10.0) < 1e-6
+    assert abs(caster0.attack_cooldown - 0.9) < 1e-6
+    # 真伤无视护盾：物理21被盾吸收、115真伤穿盾
+    state1, caster1, targets1 = build(148011)
+    target1 = targets1[0]
+    target1.true_shield = 10000.0
+    caster1.fire_basic_attack(target1, state1)
+    assert abs(target1.hp - 5885.0) < 1e-6, "仅115真伤扣血"
+    assert abs(target1.true_shield - 9979.0) < 1e-6, "仅21物伤被盾吸收"
+    assert target1.design_twin_blade_marks == 0
+    assert abs(caster1.mp - 10.0) < 1e-6
+    # 3%向下取整与当前生命：3000→89；1000→29
+    state2, caster2, targets2 = build(
+        148021, enemies=[(3000.0, 3000.0, (350.0, 300.0))]
+    )
+    target2 = targets2[0]
+    caster2.fire_basic_attack(target2, state2)
+    assert abs(target2.hp - 2890.0) < 1e-6, "3000-21-floor(89.37)"
+    state3, caster3, targets3 = build(
+        148031, enemies=[(1000.0, 1000.0, (350.0, 300.0))]
+    )
+    target3 = targets3[0]
+    caster3.fire_basic_attack(target3, state3)
+    assert abs(target3.hp - 950.0) < 1e-6, "1000-21-floor(29.37)"
+    # 上限动态：基础攻击30→550%=165；3%当前生命被截断
+    state4, caster4, targets4 = build(148041)
+    caster4.base_attack_damage = 30.0
+    target4 = targets4[0]
+    caster4.fire_basic_attack(target4, state4)
+    assert abs(target4.hp - 5805.0) < 1e-6, "30物伤+165真伤（上限）"
+    # 真伤无视防御：物抗0.5→物理10，真伤仍115
+    state5, caster5, targets5 = build(148051)
+    target5 = targets5[0]
+    target5.physical_resistance = 0.5
+    caster5.fire_basic_attack(target5, state5)
+    assert abs(target5.hp - 5875.0) < 1e-6
+    # 影相已有刃痕：不追加层、不刷新、不享受物理增伤
+    state6, caster6, targets6 = build(148061)
+    target6 = targets6[0]
+    target6.design_twin_blade_marks = 5
+    target6.design_twin_blade_mark_timer = 3.0
+    target6.design_twin_blade_mark_owner_id = 1
+    caster6.fire_basic_attack(target6, state6)
+    assert abs(target6.hp - 5864.0) < 1e-6, "影相非共振无刃痕物理增伤"
+    assert target6.design_twin_blade_marks == 5
+    assert abs(target6.design_twin_blade_mark_timer - 3.0) < 1e-6, "影相不刷新刃痕"
+
+    # 刃相：攻速+25%、移速不加速；普攻无真伤、叠1层刃痕（5秒）
+    state7, caster7, targets7 = build(148071, pose="blade")
+    target7 = targets7[0]
+    assert abs(caster7.get_basic_attack_cooldown() - 0.72) < 1e-6
+    assert abs(caster7.move_speed * caster7.get_speed_modifier() - 115.0) < 1e-6
+    caster7.fire_basic_attack(target7, state7)
+    assert abs(target7.hp - 5979.0) < 1e-6, "刃相不触发真伤"
+    assert target7.design_twin_blade_marks == 1
+    assert abs(target7.design_twin_blade_mark_timer - 5.0) < 1e-6
+    assert target7.design_twin_blade_mark_owner_id == 1
+    assert abs(caster7.mp - 10.0) < 1e-6
+    assert abs(caster7.attack_cooldown - 0.72) < 1e-6
+    # 连续6次：每层+4%物理，逐次增伤；第5层封顶；总伤害136
+    for _ in range(5):
+        caster7.fire_basic_attack(target7, state7)
+    assert abs(target7.hp - 5864.0) < 1e-6, "6次刃相普攻总伤害136"
+    assert target7.design_twin_blade_marks == 5
+    assert abs(target7.design_twin_blade_mark_timer - 5.0) < 1e-6
+    assert abs(caster7.mp - 60.0) < 1e-6
+    # 5层刃痕：物理21×1.2=25.2→25；无真伤
+    state8, caster8, targets8 = build(148081, pose="blade")
+    target8 = targets8[0]
+    target8.design_twin_blade_marks = 5
+    target8.design_twin_blade_mark_timer = 5.0
+    target8.design_twin_blade_mark_owner_id = 1
+    caster8.fire_basic_attack(target8, state8)
+    assert abs(target8.hp - 5975.0) < 1e-6
+    assert target8.design_twin_blade_marks == 5
+    # 刷新全部层数；到期清空
+    target8.design_twin_blade_mark_timer = 1.0
+    caster8.fire_basic_attack(target8, state8)
+    assert abs(target8.design_twin_blade_mark_timer - 5.0) < 1e-6
+    target8.process_effects(5.1, state8)
+    assert target8.design_twin_blade_marks == 0
+    assert abs(target8.design_twin_blade_mark_timer) < 1e-6
+    assert target8.design_twin_blade_mark_owner_id is None
+    # 刃痕只加成物理：影相真伤固定115，不随刃痕提高
+    state9, caster9, targets9 = build(148091)
+    target9 = targets9[0]
+    target9.design_twin_blade_marks = 5
+    target9.design_twin_blade_mark_timer = 5.0
+    target9.design_twin_blade_mark_owner_id = 1
+    caster9.fire_basic_attack(target9, state9)
+    assert abs(target9.hp - 5864.0) < 1e-6, "真伤仍115，物理仍21"
+
+    # 影相负面：受到所有伤害+6%（含真伤）；刃相/共振免疫
+    for pose, resonance, expected in (
+        ("shadow", 0.0, 106.0),
+        ("blade", 0.0, 100.0),
+        ("shadow", 2.0, 100.0),
+        ("blade", 2.0, 100.0),
+    ):
+        state_d, caster_d, _targets_d = build(
+            148101, pose=pose, resonance=resonance
+        )
+        before = caster_d.hp
+        caster_d.take_damage(100.0, damage_type="design_physical_probe", game_state=state_d)
+        assert abs((before - caster_d.hp) - expected) < 1e-6, (pose, resonance, "物理")
+        state_t, caster_t, _targets_t = build(
+            148111, pose=pose, resonance=resonance
+        )
+        before = caster_t.hp
+        caster_t.take_damage(100.0, damage_type="true_probe", game_state=state_t)
+        assert abs((before - caster_t.hp) - expected) < 1e-6, (pose, resonance, "真伤")
+    # 共振同时享受两相：影相姿态+共振也获得刃相攻速/刃痕物理增伤，且仍附真伤
+    state10, caster10, targets10 = build(148121, pose="shadow", resonance=2.0)
+    target10 = targets10[0]
+    target10.design_twin_blade_marks = 5
+    target10.design_twin_blade_mark_timer = 5.0
+    target10.design_twin_blade_mark_owner_id = 1
+    assert abs(caster10.get_basic_attack_cooldown() - 0.72) < 1e-6
+    assert abs(caster10.move_speed * caster10.get_speed_modifier() - 135.7) < 1e-6
+    caster10.fire_basic_attack(target10, state10)
+    assert abs(target10.hp - 5860.0) < 1e-6, "25物伤+115真伤"
+    assert target10.design_twin_blade_marks == 5
+    # 刃相姿态+共振：同样真伤+物理，并刷新刃痕
+    state11, caster11, targets11 = build(148131, pose="blade", resonance=2.0)
+    target11 = targets11[0]
+    caster11.fire_basic_attack(target11, state11)
+    assert abs(target11.hp - 5864.0) < 1e-6, "21物伤+115真伤"
+    assert target11.design_twin_blade_marks == 1
+
+    # 主动影相：3段50%基础=10.5→10物伤，每段后115真伤；总375；切刃相+共振6
+    state12, caster12, targets12 = build(148141, mp=100.0)
+    target12 = targets12[0]
+    caster12.cast_skill(state12)
+    assert abs(target12.hp - 5625.0) < 1e-6, "3×10物伤+3×115真伤"
+    assert caster12.design_twin_pose == "blade"
+    assert abs(caster12.design_twin_resonance_timer - 6.0) < 1e-6
+    assert abs(caster12.mp) < 1e-6
+    assert target12.design_twin_blade_marks == 0, "轮舞不叠新刃痕"
+    caster_start = pygame.Vector2(300.0, 300.0)
+    assert (caster12.pos - caster_start).length() <= 40.0 + 1e-6
+    assert caster12.design_twin_afterimage_timer > 0
+    assert state12["beam_events"] and state12["melee_effects"]
+    # 主动真伤穿盾：3段物理30被盾吸收，真伤345穿盾
+    state13, caster13, targets13 = build(148151, mp=100.0)
+    target13 = targets13[0]
+    target13.true_shield = 10000.0
+    caster13.cast_skill(state13)
+    assert abs(target13.hp - 5655.0) < 1e-6
+    assert abs(target13.true_shield - 9970.0) < 1e-6
+    # 主动刃相、5层刃痕：每段10.5×1.2=12.6→12，共36；不触发真伤、不叠新层
+    state14, caster14, targets14 = build(148161, mp=100.0, pose="blade")
+    target14 = targets14[0]
+    target14.design_twin_blade_marks = 5
+    target14.design_twin_blade_mark_timer = 5.0
+    target14.design_twin_blade_mark_owner_id = 1
+    caster14.cast_skill(state14)
+    assert abs(target14.hp - 5964.0) < 1e-6
+    assert target14.design_twin_blade_marks == 5
+    assert caster14.design_twin_pose == "shadow"
+    assert abs(caster14.design_twin_resonance_timer - 6.0) < 1e-6
+    # 释放前已是共振：两相加成同时作用于3段（12物伤+115真伤）×3；随后切换并刷新6秒
+    state15, caster15, targets15 = build(
+        148171, mp=100.0, pose="blade", resonance=2.0
+    )
+    target15 = targets15[0]
+    target15.design_twin_blade_marks = 5
+    target15.design_twin_blade_mark_timer = 5.0
+    target15.design_twin_blade_mark_owner_id = 1
+    caster15.cast_skill(state15)
+    assert abs(target15.hp - 5619.0) < 1e-6, "3×12物伤+3×115真伤"
+    assert caster15.design_twin_pose == "shadow"
+    assert abs(caster15.design_twin_resonance_timer - 6.0) < 1e-6
+    assert target15.design_twin_blade_marks == 5
+    # 最近敌人：锁定近者，远者不受伤害
+    state16, caster16, targets16 = build(
+        148181,
+        mp=100.0,
+        enemies=[
+            (6000.0, 6000.0, (350.0, 300.0)),
+            (6000.0, 6000.0, (700.0, 300.0)),
+        ],
+    )
+    caster16.cast_skill(state16)
+    assert abs(targets16[0].hp - 5625.0) < 1e-6
+    assert abs(targets16[1].hp - 6000.0) < 1e-6
+    # 最大突进距离40
+    state17, caster17, _targets17 = build(
+        148191,
+        mp=100.0,
+        enemies=[(6000.0, 6000.0, (700.0, 300.0))],
+    )
+    caster17.cast_skill(state17)
+    assert (caster17.pos - pygame.Vector2(300.0, 300.0)).length() <= 40.0 + 1e-6
+
+    # 普攻充能+10、上限100；99不可释放；无敌人不消耗；满充能自动施放
+    state18, caster18, targets18 = build(148201, mp=95.0)
+    caster18.fire_basic_attack(targets18[0], state18)
+    assert abs(caster18.mp - 100.0) < 1e-6
+    state19, caster19, _targets19 = build(148211, mp=99.0)
+    caster19.cast_skill(state19)
+    assert abs(caster19.mp - 99.0) < 1e-6
+    assert caster19.design_twin_pose == "shadow"
+    assert abs(caster19.design_twin_resonance_timer) < 1e-6
+    state20, caster20, _targets20 = build(148221, mp=100.0, enemies=[])
+    caster20.cast_skill(state20)
+    assert abs(caster20.mp - 100.0) < 1e-6
+    state21, caster21, targets21 = build(148231, mp=100.0)
+    caster21.process_effects(0.05, state21)
+    assert abs(caster21.mp) < 1e-6
+    assert caster21.design_twin_resonance_timer > 0
+    assert caster21.design_twin_pose == "blade"
+
+    # 重复释放：切换姿态并刷新6秒，不叠加；旧刃痕保留
+    state22, caster22, targets22 = build(148241, mp=100.0)
+    target22 = targets22[0]
+    target22.design_twin_blade_marks = 5
+    target22.design_twin_blade_mark_timer = 5.0
+    target22.design_twin_blade_mark_owner_id = 1
+    caster22.cast_skill(state22)
+    assert caster22.design_twin_pose == "blade"
+    assert abs(target22.hp - 5625.0) < 1e-6, "影相非共振释放：刃痕不加物伤"
+    caster22.mp = 100.0
+    caster22.cast_skill(state22)
+    assert caster22.design_twin_pose == "shadow"
+    assert abs(caster22.design_twin_resonance_timer - 6.0) < 1e-6
+    assert abs(target22.hp - 5244.0) < 1e-6, "第二次释放前已共振+刃相+5层：381"
+    assert target22.design_twin_blade_marks == 5
+    # 共振结束：保留当前姿态；再次受击恢复影相+6%负面
+    caster22.update_twin(8.0, state22)
+    assert abs(caster22.design_twin_resonance_timer) < 1e-6
+    assert caster22.design_twin_pose == "shadow"
+    before = caster22.hp
+    caster22.take_damage(100.0, damage_type="design_physical_probe", game_state=state22)
+    assert abs((before - caster22.hp) - 106.0) < 1e-6
+    # process_effects 可推进共振/刃痕计时
+    state23, caster23, targets23 = build(148251, pose="blade", resonance=1.0)
+    target23 = targets23[0]
+    target23.design_twin_blade_marks = 1
+    target23.design_twin_blade_mark_timer = 1.0
+    target23.design_twin_blade_mark_owner_id = 1
+    caster23.process_effects(1.5, state23)
+    target23.process_effects(1.5, state23)
+    assert abs(caster23.design_twin_resonance_timer) < 1e-6
+    assert target23.design_twin_blade_marks == 0
+
+    print("[twinshade] 双相刺影重做 OK（影相真伤上限 / 刃相5层 / 共振双相 / 轮舞3段 / 切换刷新）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -19074,5 +19438,6 @@ if __name__ == "__main__":
     check_riftblade_rework()
     check_oathwarden_rework()
     check_hymnweaver_rework()
+    check_twinshade_rework()
     check_boss_portraits()
     print("ALL PASS")

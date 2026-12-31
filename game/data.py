@@ -4554,6 +4554,15 @@ TOKEN_DAMAGE_ROWS = {
         ("全员增伤", "领域内全体友方所有伤害+12%"),
         ("主动充能", "每次普攻结算完成+8，上限100，满充能释放清零"),
     ],
+    "twin_pose": [
+        ("影相", "移速+18%；命中追加3%当前生命真伤（上限550%基础攻击，21→115）；受伤+6%"),
+        ("刃相", "攻速+25%；普攻叠刃痕最多5层/5秒；每层物理伤害+4%（5层+20%）"),
+        ("双相共振", "6秒；同时享影/刃正面效果；免疫影相+6%负面；不可叠加"),
+        ("双相轮舞", "最近敌人；突进≤40；3段×50%基础攻击力物理（21→10.5，最终取整）"),
+        ("主动真伤", "影相/共振每段后追加3%当前生命真伤（上限115、穿盾）；刃相不触发"),
+        ("刃痕联动", "仅刃相/共振的物理伤害吃刃痕+4%/层；轮舞不叠新刃痕"),
+        ("主动充能", "每次普攻命中+10，上限100，满充能释放清零"),
+    ],
     "accel_verdict": [
         ("悬剑阈值", "1200% 基础攻击力"),
         ("落剑伤害", "2500% 基础攻击力真实伤害（无视防御/减伤/护盾）"),
@@ -6988,16 +6997,19 @@ HYMN_POOL_COLOR = (246, 214, 128)
 TWINSHADE_JOB_NAME = "DesignRole148_twinshade"
 TWINSHADE_SHADOW_MOVE_BONUS = 0.18
 TWINSHADE_SHADOW_TRUE_RATIO = 0.03
-TWINSHADE_SHADOW_TRUE_CAP = 120.0
+TWINSHADE_SHADOW_TRUE_CAP_RATIO = 5.50
+TWINSHADE_SHADOW_TRUE_CAP = 115.5
 TWINSHADE_SHADOW_DAMAGE_TAKEN = 0.06
 TWINSHADE_BLADE_HASTE = 0.25
 TWINSHADE_MARK_MAX = 5
-TWINSHADE_MARK_DURATION = 6.0
+TWINSHADE_MARK_DURATION = 5.0
 TWINSHADE_MARK_BONUS_PER_STACK = 0.04
 TWINSHADE_RESONANCE_DURATION = 6.0
 TWINSHADE_DASH_HITS = 3
 TWINSHADE_DASH_RATIO = 0.50
 TWINSHADE_DASH_DISTANCE = 40.0
+TWINSHADE_CHARGE_MAX = 100.0
+TWINSHADE_CHARGE_PER_ATTACK = 10.0
 TWINSHADE_SHADOW_COLOR = (140, 116, 204)
 TWINSHADE_BLADE_COLOR = (222, 228, 238)
 # 近战命中火花（克制档）：重击大粒少 / 轻灵细粒多，其余标准
@@ -7492,6 +7504,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole146_oathwarden": 100.0,
     # 147 圣咏医师：主动充能/MP上限100
     "DesignRole147_hymnweaver": 100.0,
+    # 148 双相刺影：主动充能/MP上限100
+    "DesignRole148_twinshade": 100.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
@@ -7544,6 +7558,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole146_oathwarden": 8.0,
     # 147 圣咏医师：每次普攻结算完成固定+8主动充能
     "DesignRole147_hymnweaver": 8.0,
+    # 148 双相刺影：每次普攻命中敌方固定+10主动充能
+    "DesignRole148_twinshade": 10.0,
 }
 
 

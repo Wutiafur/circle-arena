@@ -5594,24 +5594,27 @@ def fire_design_basic_attack(attacker, target, game_state):
             direction = random_unit_vector()
         direction = direction.normalize()
         twin_damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target)
-        game_state["melee_effects"].append(
-            MeleeSwingEffect(
-                attacker.pos + direction * (attacker.radius + 2),
-                attacker.pos + direction * (attacker.get_current_attack_range() + 10),
-                attacker.get_visual_color(),
+        if attacker.twin_shadow_active():
+            game_state["melee_effects"].append(
+                MeleeSwingEffect(
+                    attacker.pos + direction * (attacker.radius + 2),
+                    attacker.pos + direction * (attacker.get_current_attack_range() + 10),
+                    TWINSHADE_SHADOW_COLOR,
+                )
             )
-        )
-        if attacker.design_twin_pose == "blade" or attacker.design_twin_resonance_timer > 0:
+        if attacker.twin_blade_active():
             game_state["melee_effects"].append(
                 MeleeSwingEffect(
                     attacker.pos + direction.rotate(20.0) * (attacker.radius + 2),
                     attacker.pos + direction.rotate(20.0) * (attacker.get_current_attack_range() + 12),
-                    TWINSHADE_SHADOW_COLOR,
+                    TWINSHADE_BLADE_COLOR,
                 )
             )
         dealt = target.take_damage(twin_damage, source=attacker, damage_type="design_physical_twin_slash", game_state=game_state)
         if dealt > 0:
             apply_design_hit_effects(attacker, target, game_state, True)
+        if target.alive:
+            # 命中即触发姿态被动；即使物理伤害被护盾完全吸收，真伤/刃痕仍生效
             attacker.twin_apply_pose_on_hit(target, game_state)
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
@@ -6606,7 +6609,12 @@ def cast_design_skill(caster, game_state, token=None):
         return True
     elif token == "twin_pose":
         # 148 双相刺影【双相轮舞】：突进三连击 + 切换形态 + 双相共振 6 秒
-        return caster.begin_twin_pose(game_state)
+        if caster.mp + 1e-6 < TWINSHADE_CHARGE_MAX:
+            return False
+        if not caster.begin_twin_pose(game_state):
+            return False
+        caster.mp = 0.0
+        return True
     elif token == "hymn_domain":
         # 147 圣咏医师【圣咏领域】：全体同队友方 8 秒回血 + 30% 受伤延迟清算 + 伤害 +12%
         if caster.mp + 1e-6 < caster.max_mp:
