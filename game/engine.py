@@ -6452,6 +6452,8 @@ def fire_design_basic_attack(attacker, target, game_state):
                         ranger_basic_on_hit if role_num == 59
                         else (lambda proj, tgt, dealt, hgs: apply_design_hit_effects(attacker, tgt, hgs, False))
                         if role_num in {103, 104, 106, 108} else None
+                        if role_num != 150
+                        else (lambda proj, tgt, dealt, hgs: attacker.arc_gain_mp(ARC_CHARGE_PER_ATTACK, "arc_basic"))
                     ),
                 )
         attacker.design_sentinel_lock = False
@@ -8482,6 +8484,9 @@ def cast_design_skill(caster, game_state, token=None):
     elif token == "voltaic_ring":
         # 150 电弧织者【电能环】：原地展开半径 200 跟随自身的电能环（无位移）
         # 每秒 40 法术伤害 + 偷 3 MP + 减速 25%；同一敌人累计被命中 4 次 → 击晕 + 【电流】
+        if caster.mp + 1e-6 < ARC_CHARGE_MAX:
+            return False
+        caster.mp = 0.0
         caster.begin_voltaic_ring()
         spawn_attack_impact(game_state, caster.pos, ARC_COLOR, radius=ARC_RING_RADIUS, thickness=3, burst_count=18)
         game_state["beam_events"].append(BeamEvent(caster.pos, caster.pos + pygame.Vector2(1, 0), ARC_COLOR_DEEP))

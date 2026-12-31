@@ -717,8 +717,12 @@ class Character:
         self.design_arc_ring_timer = 0.0
         self.design_arc_ring_tick = 0.0
         self.design_arc_ring_hits = {}
+        self.design_arc_ring_stun_done = {}
+        self.design_arc_ring_pulses = 0
         self.design_arc_current_timer = 0.0
         self.design_arc_current_tick = 0.0
+        self.design_arc_current_source_id = None
+        self.design_arc_current_damage = ARC_CURRENT_DAMAGE
         self.design_arc_spell_penalty_timer = 0.0
         # 151 星痕突骑：星势 / 星痕 / 星痕弱化 / 五芒穿刺状态机
         self.design_star_momentum = 0
@@ -6612,33 +6616,95 @@ class Character:
         self.design_arc_ring_timer = ARC_RING_DURATION
         self.design_arc_ring_tick = 0.0
         self.design_arc_ring_hits = {}
+        self.design_arc_ring_stun_done = {}
+        self.design_arc_ring_pulses = 0
 
-    def apply_arc_current(self, duration=ARC_CURRENT_DURATION):
-        """施加【电流】：不可叠加，只刷新持续时间。"""
-        self.design_arc_current_timer = max(self.design_arc_current_timer, duration)
-        self.design_arc_current_tick = 0.0
+    def apply_arc_current(
+        self,
+        duration=ARC_CURRENT_DURATION,
+        source=None,
+        damage=None,
+    ):
+        """施加【电流】：不可叠加，只刷新持续时间；连锁伤害按施加者基础攻击快照。"""
+        was_active = self.design_arc_current_timer > 0
+        self.design_arc_current_timer = max(
+            self.design_arc_current_timer, float(duration)
+        )
+        if not was_active:
+            self.design_arc_current_tick = 0.0
+        if source is not None:
+            source_id = getattr(source, "id", None)
+            if source_id is not None:
+                self.design_arc_current_source_id = source_id
+            if damage is None:
+                damage = float(
+                    math.floor(
+                        float(getattr(source, "base_attack_damage", 0.0))
+                        * ARC_CURRENT_ATTACK_RATIO
+                        + 1e-9
+                    )
+                )
+        if damage is not None:
+            self.design_arc_current_damage = float(
+                math.floor(max(0.0, float(damage)) + 1e-9)
+            )
+        elif not was_active:
+            self.design_arc_current_damage = float(ARC_CURRENT_DAMAGE)
 
     def arcweaver_steal_mp(self, game_state):
         """被动-窃电：半径 100 内每个敌人失去 5 点 MP，自身获得流失量的 60%（单次上限 10）。"""
         if not self.is_arcweaver() or game_state is None:
             return 0.0
+        if self.design_arc_ring_timer > 0:
+            return 0.0
         drained = 0.0
         for unit in get_targetables(game_state):
             if not unit.alive or unit.owner_id == self.owner_id or not isinstance(unit, Character):
                 continue
-            if (unit.pos - self.pos).length() > ARC_STEAL_RADIUS + getattr(unit, "radius", 0.0):
+            if (unit.pos - self.pos).length() > ARC_STEAL_RADIUS:
                 continue
-            loss = min(ARC_STEAL_MP_PER_ENEMY, max(0.0, float(getattr(unit, "mp", 0.0))))
+            loss = min(
+                float(ARC_STEAL_MP_PER_ENEMY),
+                float(
+                    math.floor(
+                        max(0.0, float(getattr(unit, "mp", 0.0))) + 1e-9
+                    )
+                ),
+            )
             if loss <= 0:
                 continue
-            unit.mp = max(0.0, unit.mp - loss)
+            unit.mp = float(
+                math.floor(max(0.0, float(unit.mp) - loss) + 1e-9)
+            )
             drained += loss
             game_state["beam_events"].append(BeamEvent(unit.pos, self.pos, ARC_COLOR))
+            spawn_attack_impact(
+                game_state, unit.pos, (206, 180, 255),
+                radius=8, thickness=2, burst_count=5,
+            )
         if drained <= 0:
             return 0.0
-        gain = min(ARC_STEAL_MAX_GAIN, drained * ARC_STEAL_GAIN_RATIO)
-        self.gain_mp(gain, "arc_steal")
+        gain = float(
+            math.floor(
+                min(
+                    float(ARC_STEAL_MAX_GAIN),
+                    drained * ARC_STEAL_GAIN_RATIO,
+                )
+                + 1e-9
+            )
+        )
+        self.arc_gain_mp(gain, "arc_steal")
+        spawn_attack_impact(
+            game_state, self.pos, ARC_COLOR,
+            radius=14, thickness=2, burst_count=7,
+        )
         return gain
+
+    def arc_gain_mp(self, amount, reason="arc_gain"):
+        """电弧织者获得MP后按通用规则向下取整；仍走禁蓝/蓝律/电能环封禁。"""
+        self.gain_mp(amount, reason)
+        if self.alive:
+            self.mp = float(math.floor(max(0.0, self.mp) + 1e-9))
 
     def is_star_piercer(self):
         return self.job_name == STARPIERCER_JOB_NAME
@@ -8577,31 +8643,103 @@ class Character:
                 self.hp = self.max_hp
 
     def update_arc_current(self, dt, game_state):
-        """【电流】：每 0.5 秒结算，与半径 20 内最近的一名敌方队友互相受 24 法术伤害。"""
+        """【电流】：每0.5秒向20内最近同阵营敌人连锁；最多6跳，每目标单次连锁只受伤一次。"""
         if self.design_arc_spell_penalty_timer > 0:
             self.design_arc_spell_penalty_timer = max(0.0, self.design_arc_spell_penalty_timer - dt)
         if self.design_arc_current_timer <= 0:
             return
+        previous_timer = self.design_arc_current_timer
         self.design_arc_current_timer = max(0.0, self.design_arc_current_timer - dt)
-        self.design_arc_current_tick += dt
-        while self.design_arc_current_tick >= ARC_CURRENT_INTERVAL and self.design_arc_current_timer > 0:
+        active_dt = min(dt, previous_timer)
+        self.design_arc_current_tick += active_dt
+        while self.design_arc_current_tick >= ARC_CURRENT_INTERVAL - 1e-9:
             self.design_arc_current_tick -= ARC_CURRENT_INTERVAL
             if game_state is None:
                 continue
-            partners = [
-                unit
-                for unit in game_state.get("characters", [])
-                if unit.alive
-                and unit is not self
-                and unit.owner_id == self.owner_id
-                and (unit.pos - self.pos).length() <= ARC_CURRENT_RADIUS + getattr(unit, "radius", 0.0)
-            ]
-            if not partners:
+            if not self.alive:
                 continue
-            partner = min(partners, key=lambda unit: (unit.pos - self.pos).length_squared())
-            game_state["beam_events"].append(BeamEvent(self.pos, partner.pos, ARC_COLOR))
-            partner.take_damage(ARC_CURRENT_DAMAGE, source=None, damage_type="design_spell_arc_current", game_state=game_state)
-            self.take_damage(ARC_CURRENT_DAMAGE, source=None, damage_type="design_spell_arc_current", game_state=game_state)
+            source_character = None
+            if self.design_arc_current_source_id is not None:
+                source_character = next(
+                    (
+                        unit
+                        for unit in game_state.get("characters", [])
+                        if getattr(unit, "id", None)
+                        == self.design_arc_current_source_id
+                    ),
+                    None,
+                )
+            chain_damage = float(
+                math.floor(
+                    max(
+                        0.0,
+                        float(
+                            self.design_arc_current_damage
+                            or ARC_CURRENT_DAMAGE
+                        ),
+                    )
+                    + 1e-9
+                )
+            )
+            if chain_damage <= 0:
+                continue
+            visited = {id(self)}
+            current = self
+            jumps = 0
+            first_link = True
+            while jumps < ARC_CURRENT_MAX_JUMPS and current is not None and current.alive:
+                partners = [
+                    unit
+                    for unit in game_state.get("characters", [])
+                    if unit.alive
+                    and unit is not current
+                    and id(unit) not in visited
+                    and unit.owner_id == current.owner_id
+                    and (unit.pos - current.pos).length() <= ARC_CURRENT_RADIUS
+                ]
+                if not partners:
+                    break
+                partner = min(
+                    partners,
+                    key=lambda unit: (
+                        (unit.pos - current.pos).length_squared(),
+                        getattr(unit, "id", 0),
+                    ),
+                )
+                visited.add(id(partner))
+                jumps += 1
+                # 电弧随跳数变细变暗
+                if jumps <= 3:
+                    arc_color = ARC_COLOR
+                elif jumps <= 5:
+                    arc_color = ARC_COLOR_DEEP
+                else:
+                    arc_color = (154, 184, 218)
+                game_state["beam_events"].append(
+                    BeamEvent(current.pos, partner.pos, arc_color)
+                )
+                # 首跳双方互伤；后续跳只结算新目标，避免同一次连锁重复命中
+                if first_link:
+                    self.take_damage(
+                        chain_damage,
+                        source=source_character,
+                        damage_type="design_spell_arc_current",
+                        game_state=game_state,
+                        force_floor=True,
+                    )
+                    first_link = False
+                partner.take_damage(
+                    chain_damage,
+                    source=source_character,
+                    damage_type="design_spell_arc_current",
+                    game_state=game_state,
+                    force_floor=True,
+                )
+                spawn_attack_impact(
+                    game_state, partner.pos, arc_color,
+                    radius=10, thickness=2, burst_count=6,
+                )
+                current = partner
         if self.design_arc_current_timer == 0:
             self.design_arc_current_tick = 0.0
 
@@ -8609,43 +8747,97 @@ class Character:
         """130 电弧织者：被动窃电 + 电能环结算。"""
         if not self.is_arcweaver() or game_state is None:
             return
-        self.design_arc_steal_timer -= dt
-        if self.design_arc_steal_timer <= 0:
-            self.design_arc_steal_timer += ARC_STEAL_INTERVAL
-            self.arcweaver_steal_mp(game_state)
+        # 电能环持续期间：窃电暂停（计时不走），且不能获得任何MP（gain_mp封禁）
         if self.design_arc_ring_timer <= 0:
+            self.design_arc_steal_timer -= dt
+            while self.design_arc_steal_timer <= 0:
+                self.design_arc_steal_timer += ARC_STEAL_INTERVAL
+                self.arcweaver_steal_mp(game_state)
             return
+        previous_timer = self.design_arc_ring_timer
         self.design_arc_ring_timer = max(0.0, self.design_arc_ring_timer - dt)
-        self.design_arc_ring_tick += dt
-        while self.design_arc_ring_tick >= ARC_RING_TICK_INTERVAL and self.design_arc_ring_timer > 0:
+        active_dt = min(dt, previous_timer)
+        self.design_arc_ring_tick += active_dt
+        max_pulses = int(round(ARC_RING_DURATION / ARC_RING_TICK_INTERVAL))
+        ring_damage = float(
+            math.floor(
+                float(self.base_attack_damage) * ARC_RING_ATTACK_RATIO
+                + float(self.max_hp) * ARC_RING_HP_RATIO
+                + 1e-9
+            )
+        )
+        while (
+            self.design_arc_ring_tick >= ARC_RING_TICK_INTERVAL - 1e-9
+            and self.design_arc_ring_pulses < max_pulses
+        ):
             self.design_arc_ring_tick -= ARC_RING_TICK_INTERVAL
+            self.design_arc_ring_pulses += 1
             for unit in get_targetables(game_state):
                 if not unit.alive or unit.owner_id == self.owner_id:
                     continue
-                if (unit.pos - self.pos).length() > ARC_RING_RADIUS + getattr(unit, "radius", 0.0):
+                if (unit.pos - self.pos).length() > ARC_RING_RADIUS:
                     continue
                 unit.take_damage(
-                    ARC_RING_DAMAGE + self.max_hp * ARC_RING_HP_RATIO,
+                    ring_damage,
                     source=self,
                     damage_type="design_spell_arc_ring",
                     game_state=game_state,
+                    force_floor=True,
                 )
                 if hasattr(unit, "apply_slow"):
                     unit.apply_slow(ARC_RING_SLOW, ARC_RING_SLOW_DURATION)
                 if isinstance(unit, Character):
                     unit.design_arc_spell_penalty_timer = max(
-                        unit.design_arc_spell_penalty_timer, ARC_RING_SPELL_PENALTY_DURATION
+                        unit.design_arc_spell_penalty_timer,
+                        ARC_RING_SPELL_PENALTY_DURATION,
                     )
-                    unit.mp = max(0.0, float(getattr(unit, "mp", 0.0)) - ARC_RING_MP_DRAIN)
+                    loss = min(
+                        float(ARC_RING_MP_DRAIN),
+                        float(
+                            math.floor(
+                                max(0.0, float(getattr(unit, "mp", 0.0)))
+                                + 1e-9
+                            )
+                        ),
+                    )
+                    unit.mp = float(
+                        math.floor(
+                            max(0.0, float(unit.mp) - loss) + 1e-9
+                        )
+                    )
+                    spawn_attack_impact(
+                        game_state, unit.pos, ARC_COLOR,
+                        radius=12, thickness=2, burst_count=7,
+                    )
                     hits = int(self.design_arc_ring_hits.get(id(unit), 0)) + 1
                     self.design_arc_ring_hits[id(unit)] = hits
-                    if hits >= ARC_RING_STUN_HITS:
+                    stunned_before = bool(
+                        self.design_arc_ring_stun_done.get(id(unit), False)
+                    )
+                    if hits >= ARC_RING_STUN_HITS and not stunned_before:
+                        self.design_arc_ring_stun_done[id(unit)] = True
                         if hasattr(unit, "apply_stun"):
                             unit.apply_stun(ARC_RING_STUN_DURATION)
-                        unit.apply_arc_current(ARC_CURRENT_DURATION)
-                        spawn_attack_impact(game_state, unit.pos, ARC_COLOR, radius=26, thickness=3, burst_count=16)
+                        unit.apply_arc_current(
+                            ARC_CURRENT_DURATION,
+                            source=self,
+                            damage=float(
+                                math.floor(
+                                    float(self.base_attack_damage)
+                                    * ARC_CURRENT_ATTACK_RATIO
+                                    + 1e-9
+                                )
+                            ),
+                        )
+                        spawn_attack_impact(
+                            game_state, unit.pos, (246, 250, 255),
+                            radius=30, thickness=4, burst_count=22,
+                        )
         if self.design_arc_ring_timer == 0:
             self.design_arc_ring_hits = {}
+            self.design_arc_ring_stun_done = {}
+            self.design_arc_ring_pulses = 0
+            self.design_arc_ring_tick = 0.0
 
     def update_ronin(self, dt, game_state):
         """61 浪人【心眼】：每 5 秒获得 1 秒免疫（此前该被动从未实现）。"""
@@ -9424,6 +9616,7 @@ class Character:
             self.config["mp_mode"] == "attack_count"
             and self.job_name != STAR_JOB_NAME
             and self.job_name != RESONANCE_JOB_NAME
+            and self.job_name != ARCAVER_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -10842,8 +11035,8 @@ class Character:
         # 153 圣拳战医：圣战姿态期间受到伤害 -25%
         if self.is_battle_medic() and self.design_medic_stance and not is_true_damage:
             damage *= max(0.0, 1.0 - MEDIC_STANCE_REDUCTION)
-        # 150 电弧织者：电能环持续期间自身受到伤害 -40%
-        if self.is_arcweaver() and self.design_arc_ring_timer > 0 and not is_true_damage:
+        # 150 电弧织者：电能环持续期间自身受到的所有伤害 -40%
+        if self.is_arcweaver() and self.design_arc_ring_timer > 0:
             damage *= max(0.0, 1.0 - ARC_RING_SELF_REDUCTION)
         if self.faction_bonus.get("reduction", 0.0) > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - self.faction_bonus["reduction"])
@@ -10901,8 +11094,12 @@ class Character:
             # 冻结：冻结期间内法术减伤 -50%（受到的法术伤害 +50%）
             if self.freeze_timer > 0:
                 damage *= FREEZE_SPELL_DAMAGE_TAKEN_MULT
-            # 150 电弧织者【电能环】：被环命中的敌人法术抗性 -20%（受伤 ×1.2）
-            if self.design_arc_spell_penalty_timer > 0:
+            # 150 电弧织者【电能环】：被环命中的敌人法术抗性 -20%（仅法术伤害受伤×1.2）
+            if (
+                self.design_arc_spell_penalty_timer > 0
+                and not is_true_damage
+                and "spell" in str(damage_type)
+            ):
                 damage *= 1.0 + ARC_RING_SPELL_PENALTY
             # 追击阵营【脆弱】：受到伤害 +15%
         if self.design_vulnerable_timer > 0 and not is_true_damage:
@@ -11166,6 +11363,7 @@ class Character:
                 OATHWARDEN_JOB_NAME,
                 HYMN_JOB_NAME,
                 TWINSHADE_JOB_NAME,
+                ARCAVER_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -11757,6 +11955,13 @@ class Character:
                 self.design_hymn_pool_by_type = {}
                 self.design_hymn_pool_flash = 0.0
                 self.design_hymn_echo_queue = []
+            # 150 电弧织者：自身阵亡时电能环立即消失
+            if self.job_name == ARCAVER_JOB_NAME:
+                self.design_arc_ring_timer = 0.0
+                self.design_arc_ring_tick = 0.0
+                self.design_arc_ring_hits = {}
+                self.design_arc_ring_stun_done = {}
+                self.design_arc_ring_pulses = 0
             if self.job_name == BASTION_JOB_NAME:
                 self.set_bastion_charge(0.0)
             if self.job_name == COLOSSUS_JOB_NAME:
@@ -13658,6 +13863,13 @@ class Character:
         if not getattr(self, "_resonance_update_ran", False):
             self.update_resonance(dt, game_state)
         self._resonance_update_ran = False
+        # 150 电弧织者：支持通过 process_effects 单独推进电流/电能环/窃电
+        if not getattr(self, "_arc_current_update_ran", False):
+            self.update_arc_current(dt, game_state)
+        self._arc_current_update_ran = False
+        if not getattr(self, "_arcweaver_update_ran", False):
+            self.update_arcweaver(dt, game_state)
+        self._arcweaver_update_ran = False
         # 139 虚蓝咒士：支持通过 process_effects 推进护体额度、封蓝、冷却与法抗削减
         if self.job_name == AETHER_JOB_NAME:
             if not getattr(self, "_aether_update_ran", False):
@@ -14951,7 +15163,9 @@ class Character:
         self.update_shadow_status(dt, game_state)
         self._resonance_update_ran = True
         self.update_resonance(dt, game_state)
+        self._arc_current_update_ran = True
         self.update_arc_current(dt, game_state)
+        self._arcweaver_update_ran = True
         self.update_arcweaver(dt, game_state)
         self.update_star_piercer(dt, game_state)
         self.update_rampart(dt, game_state)
@@ -16054,13 +16268,25 @@ class Character:
             arc_center = (round(self.pos.x), round(self.pos.y))
             pygame.draw.circle(surface, (*ARC_COLOR, 80), arc_center, round(ARC_RING_RADIUS), 2)
             pygame.draw.circle(surface, (*ARC_COLOR_DEEP, 60), arc_center, round(ARC_RING_RADIUS - 4 + ring_pulse * 2), 1)
-            for index in range(8):
-                angle = math.radians(self.design_arc_ring_timer * 180.0 + index * 45.0)
+            # 蓝紫外环与从环心向外扫过的脉冲波纹
+            pygame.draw.circle(surface, (150, 106, 216), arc_center, round(ARC_RING_RADIUS - 8), 1)
+            wave_phase = clamp(self.design_arc_ring_tick, 0.0, 1.0)
+            wave_radius = max(8, round(ARC_RING_RADIUS * wave_phase))
+            pygame.draw.circle(surface, (188, 154, 255), arc_center, wave_radius, max(1, round(3 - wave_phase * 2)))
+            for index in range(12):
+                angle = math.radians(self.design_arc_ring_timer * 180.0 + index * 30.0)
                 tip_x = self.pos.x + math.cos(angle) * ARC_RING_RADIUS
                 tip_y = self.pos.y + math.sin(angle) * ARC_RING_RADIUS
                 inner_x = self.pos.x + math.cos(angle) * (ARC_RING_RADIUS - 9)
                 inner_y = self.pos.y + math.sin(angle) * (ARC_RING_RADIUS - 9)
-                pygame.draw.line(surface, ARC_COLOR, (inner_x, inner_y), (tip_x, tip_y), 2)
+                mid_angle = angle + 0.035 * math.sin(self.design_arc_ring_timer * 31.0 + index)
+                mid_x = self.pos.x + math.cos(mid_angle) * (ARC_RING_RADIUS + 3 * ring_pulse)
+                mid_y = self.pos.y + math.sin(mid_angle) * (ARC_RING_RADIUS + 3 * ring_pulse)
+                edge_color = (206, 184, 255) if index % 3 == 0 else ARC_COLOR
+                pygame.draw.lines(
+                    surface, edge_color, False,
+                    [(inner_x, inner_y), (mid_x, mid_y), (tip_x, tip_y)], 2,
+                )
         # 150 电弧织者【电流】：脚下电弧环
         if self.design_arc_current_timer > 0:
             spark_pulse = 0.5 + 0.5 * math.sin(self.design_arc_current_timer * 26.0)

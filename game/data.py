@@ -4572,6 +4572,14 @@ TOKEN_DAMAGE_ROWS = {
         ("护盾分配", "总抽取量×150%→自身盾（上限60%）；×50%均分被抽友方；持续10秒"),
         ("主动充能", "普攻命中+8；空场额外+6；上限100，满充能释放清零"),
     ],
+    "voltaic_ring": [
+        ("窃电", "每2.5秒抽100内敌人各5MP；自身得60%（上限10）；环期间暂停"),
+        ("电能环", "半径200/6秒跟随；自身全伤害-40%；期间无法获得任何MP；阵亡消失"),
+        ("每秒脉冲", "共6次；200%基础攻击+2%最大生命法伤（14→28+25=53）；失3MP；减速25%/法抗-20%各2秒"),
+        ("叠层击晕", "环内累计4次命中→击晕1.2秒+3秒电流；单次释放每敌一次；离环计数保留"),
+        ("电流连锁", "3秒/每0.5秒；20半径最近同阵营；首跳双方170%基础法伤（14→23）；最多6跳；不重复"),
+        ("主动充能", "普攻命中+10，上限100，满充能释放清零"),
+    ],
     "accel_verdict": [
         ("悬剑阈值", "1200% 基础攻击力"),
         ("落剑伤害", "2500% 基础攻击力真实伤害（无视防御/减伤/护盾）"),
@@ -7430,6 +7438,7 @@ ARC_RING_RADIUS = 200.0
 ARC_RING_DURATION = 6.0
 ARC_RING_TICK_INTERVAL = 1.0
 ARC_RING_DAMAGE = 55.0
+ARC_RING_ATTACK_RATIO = 2.00
 ARC_RING_HP_RATIO = 0.02
 ARC_RING_SPELL_PENALTY = 0.20
 ARC_RING_SPELL_PENALTY_DURATION = 2.0
@@ -7437,12 +7446,16 @@ ARC_RING_MP_DRAIN = 3.0
 ARC_RING_STUN_HITS = 4
 ARC_RING_STUN_DURATION = 1.2
 ARC_RING_SLOW = 0.25
-ARC_RING_SLOW_DURATION = 1.2
+ARC_RING_SLOW_DURATION = 2.0
 ARC_RING_SELF_REDUCTION = 0.40
 ARC_CURRENT_DURATION = 3.0
 ARC_CURRENT_INTERVAL = 0.5
 ARC_CURRENT_RADIUS = 20.0
-ARC_CURRENT_DAMAGE = 24.0
+ARC_CURRENT_ATTACK_RATIO = 1.70
+ARC_CURRENT_DAMAGE = 23.0
+ARC_CURRENT_MAX_JUMPS = 6
+ARC_CHARGE_MAX = 100.0
+ARC_CHARGE_PER_ATTACK = 10.0
 ARC_COLOR = (110, 220, 255)
 ARC_COLOR_DEEP = (58, 140, 210)
 
@@ -7575,6 +7588,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole148_twinshade": 10.0,
     # 149 共鸣咏者：每次普攻命中敌方固定+8主动充能（空场额外+6）
     "DesignRole149_resonance_chanter": 8.0,
+    # 150 电弧织者：每次普攻命中敌方固定+10主动充能
+    "DesignRole150_arcweaver": 10.0,
 }
 
 

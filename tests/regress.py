@@ -19762,6 +19762,487 @@ def check_resonance_rework():
     print("[resonance] 共鸣咏者重做 OK（实际治疗共鸣 / 护盾10秒 / 盾耗转血 / 空场兜底 / 30半径汲取）")
 
 
+def check_arcweaver_rework():
+    """电弧织者：窃电、电能环与电流连锁。"""
+    from game.character import Character
+
+    job = "DesignRole150_arcweaver"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "电弧织者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1250.0) < 1e-6
+    assert abs(data["attack_damage"] - 14.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 105.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert abs(game.ARC_STEAL_INTERVAL - 2.5) < 1e-6
+    assert abs(game.ARC_STEAL_RADIUS - 100.0) < 1e-6
+    assert abs(game.ARC_STEAL_MP_PER_ENEMY - 5.0) < 1e-6
+    assert abs(game.ARC_STEAL_GAIN_RATIO - 0.60) < 1e-6
+    assert abs(game.ARC_STEAL_MAX_GAIN - 10.0) < 1e-6
+    assert abs(game.ARC_RING_RADIUS - 200.0) < 1e-6
+    assert abs(game.ARC_RING_DURATION - 6.0) < 1e-6
+    assert abs(game.ARC_RING_TICK_INTERVAL - 1.0) < 1e-6
+    assert abs(game.ARC_RING_ATTACK_RATIO - 2.0) < 1e-6
+    assert abs(game.ARC_RING_HP_RATIO - 0.02) < 1e-6
+    assert abs(game.ARC_RING_SPELL_PENALTY - 0.20) < 1e-6
+    assert abs(game.ARC_RING_SPELL_PENALTY_DURATION - 2.0) < 1e-6
+    assert abs(game.ARC_RING_MP_DRAIN - 3.0) < 1e-6
+    assert game.ARC_RING_STUN_HITS == 4
+    assert abs(game.ARC_RING_STUN_DURATION - 1.2) < 1e-6
+    assert abs(game.ARC_RING_SLOW - 0.25) < 1e-6
+    assert abs(game.ARC_RING_SLOW_DURATION - 2.0) < 1e-6
+    assert abs(game.ARC_RING_SELF_REDUCTION - 0.40) < 1e-6
+    assert abs(game.ARC_CURRENT_DURATION - 3.0) < 1e-6
+    assert abs(game.ARC_CURRENT_INTERVAL - 0.5) < 1e-6
+    assert abs(game.ARC_CURRENT_RADIUS - 20.0) < 1e-6
+    assert abs(game.ARC_CURRENT_ATTACK_RATIO - 1.70) < 1e-6
+    assert abs(game.ARC_CURRENT_DAMAGE - 23.0) < 1e-6
+    assert game.ARC_CURRENT_MAX_JUMPS == 6
+    assert abs(game.ARC_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.ARC_CHARGE_PER_ATTACK - 10.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻命中敌方目标回复 10 点主动充能",
+        "上限100",
+        "窃电",
+    ):
+        assert phrase in charge_style, "电弧织者充能文案缺少: %s" % phrase
+    assert "造成伤害(每造成10伤害" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "每 2.5 秒抽取自身半径 100 内所有敌方单位各 5 点 MP",
+        "自身获得本次流失总量的 60%（逐次向下取整，单次上限 10 点）",
+        "【禁蓝】【蓝律】等 MP 获取减益影响",
+        "电能环持续期间本被动暂停（计时不走、不抽蓝）",
+        "自身受到的所有伤害降低 40%",
+        "无法通过任何途径获得 MP",
+        "自身阵亡时环立即消失",
+        "200% 基础攻击力 + 自身最大生命 2%",
+        "基础14→28 + 1250×2%→25 = 53",
+        "扣除 3 点 MP",
+        "减速 25%、法术抗性降低 20%，各持续 2 秒并刷新",
+        "累计被脉冲命中 4 次时击晕 1.2 秒并附加 3 秒【电流】",
+        "每次释放对每名敌人仅触发一次击晕",
+        "离开环后累计命中保留，环结束时清空",
+        "持续 3 秒，每 0.5 秒判定一次，共 6 次",
+        "半径 20 内最近的同阵营敌方单位",
+        "首跳双方各受 170% 基础攻击力法术伤害（基础14→23",
+        "后续每次跳跃仅新目标受该伤害",
+        "最多跳跃 6 次，同一目标在同一次连锁中只受伤一次",
+        "无配对目标时不结算",
+        "重复施加只刷新持续时间，不叠加",
+    ):
+        assert phrase in description, "电弧织者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "窃电 每2.5秒抽100内敌人各5MP；自身得60%（上限10）；环期间暂停",
+        "电能环 半径200/6秒跟随；自身全伤害-40%；期间无法获得任何MP；阵亡消失",
+        "每秒脉冲 共6次；200%基础攻击+2%最大生命法伤（14→28+25=53）；失3MP；减速25%/法抗-20%各2秒",
+        "叠层击晕 环内累计4次命中→击晕1.2秒+3秒电流；单次释放每敌一次；离环计数保留",
+        "电流连锁 3秒/每0.5秒；20半径最近同阵营；首跳双方170%基础法伤（14→23）；最多6跳；不重复",
+        "主动充能 普攻命中+10，上限100，满充能释放清零",
+    ):
+        assert phrase in rows_text, "电弧织者技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, enemies=None):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1250.0
+        caster.hp = 1250.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, target_mp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, 100.0, (350.0, 300.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 30 + index, pos, owner_id=2
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.max_mp = 100.0
+            target.mp = float(target_mp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, targets
+
+    def fire_until_hit(state, caster, target, limit=60):
+        before = target.hp
+        caster.fire_basic_attack(target, state)
+        for _ in range(limit):
+            state["elapsed_time"] += 0.05
+            game.update_world_lists(state, 0.05)
+            if target.hp < before - 1e-6:
+                break
+        return before - target.hp
+
+    # 普攻命中+10充能，命中前不充能
+    state0, caster0, targets0 = build(
+        150001, enemies=[(5000.0, 5000.0, 100.0, (400.0, 300.0))]
+    )
+    target0 = targets0[0]
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(caster0.mp) < 1e-6
+    for _ in range(60):
+        state0["elapsed_time"] += 0.05
+        game.update_world_lists(state0, 0.05)
+        if target0.hp < 5000.0 - 1e-6:
+            break
+    assert abs(target0.hp - 4986.0) < 1e-6
+    assert abs(caster0.mp - 10.0) < 1e-6
+    assert abs(caster0.attack_cooldown - 1.0) < 1e-6
+    # 充能封顶100
+    state1, caster1, targets1 = build(
+        150011, mp=95.0, enemies=[(5000.0, 5000.0, 100.0, (400.0, 300.0))]
+    )
+    fire_until_hit(state1, caster1, targets1[0])
+    assert abs(caster1.mp - 100.0) < 1e-6
+
+    # 窃电：每2.5秒，100内敌人各失5MP；自身获得60%（单次上限10），向下取整
+    state2, caster2, enemies2 = build(
+        150021,
+        enemies=[
+            (5000.0, 5000.0, 100.0, (350.0, 300.0)),
+            (5000.0, 5000.0, 100.0, (380.0, 320.0)),
+        ],
+    )
+    caster2.update_arcweaver(2.5, state2)
+    assert abs(enemies2[0].mp - 95.0) < 1e-6
+    assert abs(enemies2[1].mp - 95.0) < 1e-6
+    assert abs(caster2.mp - 6.0) < 1e-6, "10×60%=6"
+    assert abs(caster2.design_arc_steal_timer - 2.5) < 1e-6
+    # 4名敌人：总20→12，上限10
+    state3, caster3, enemies3 = build(
+        150031,
+        enemies=[
+            (5000.0, 5000.0, 100.0, (350.0, 300.0)),
+            (5000.0, 5000.0, 100.0, (360.0, 320.0)),
+            (5000.0, 5000.0, 100.0, (370.0, 300.0)),
+            (5000.0, 5000.0, 100.0, (380.0, 320.0)),
+        ],
+    )
+    caster3.update_arcweaver(2.5, state3)
+    assert abs(caster3.mp - 10.0) < 1e-6
+    assert all(abs(unit.mp - 95.0) < 1e-6 for unit in enemies3)
+    # MP不足：实际剩余
+    state4, caster4, enemies4 = build(
+        150041, enemies=[(5000.0, 5000.0, 3.0, (350.0, 300.0))]
+    )
+    caster4.update_arcweaver(2.5, state4)
+    assert abs(enemies4[0].mp) < 1e-6
+    assert abs(caster4.mp - 1.0) < 1e-6, "3×60%=1.8→1"
+    # 半径：100内抽、>100不抽
+    state5, caster5, enemies5 = build(
+        150051,
+        enemies=[
+            (5000.0, 5000.0, 100.0, (400.0, 300.0)),
+            (5000.0, 5000.0, 100.0, (401.0, 300.0)),
+        ],
+    )
+    caster5.update_arcweaver(2.5, state5)
+    assert abs(enemies5[0].mp - 95.0) < 1e-6
+    assert abs(enemies5[1].mp - 100.0) < 1e-6
+    # 禁蓝：目标仍流失、自身不获得
+    state6, caster6, enemies6 = build(
+        150061,
+        enemies=[
+            (5000.0, 5000.0, 100.0, (350.0, 300.0)),
+            (5000.0, 5000.0, 100.0, (380.0, 320.0)),
+        ],
+    )
+    caster6.design_jurist_ban_timer = 5.0
+    caster6.update_arcweaver(2.5, state6)
+    assert all(abs(unit.mp - 95.0) < 1e-6 for unit in enemies6)
+    assert abs(caster6.mp) < 1e-6
+    # 蓝律：获取50%? 1层-12%，6×88%=5.28→5
+    state7, caster7, enemies7 = build(
+        150071,
+        enemies=[
+            (5000.0, 5000.0, 100.0, (350.0, 300.0)),
+            (5000.0, 5000.0, 100.0, (380.0, 320.0)),
+        ],
+    )
+    caster7.design_jurist_stacks = 1
+    caster7.update_arcweaver(2.5, state7)
+    assert all(abs(unit.mp - 95.0) < 1e-6 for unit in enemies7)
+    assert abs(caster7.mp - 5.0) < 1e-6, "6×0.88=5.28→5"
+
+    # 电能环：6秒、每秒脉冲共6次；6次后计时归零
+    state8, caster8, enemies8 = build(
+        150081, mp=100.0, enemies=[(5000.0, 5000.0, 100.0, (350.0, 300.0))]
+    )
+    target8 = enemies8[0]
+    caster8.cast_skill(state8)
+    assert abs(caster8.mp) < 1e-6
+    assert abs(caster8.design_arc_ring_timer - 6.0) < 1e-6
+    assert caster8.design_arc_ring_pulses == 0
+    caster8.update_arcweaver(1.0, state8)
+    assert abs(target8.hp - 4947.0) < 1e-6, "200%×14+2%×1250=53"
+    assert abs(target8.mp - 97.0) < 1e-6
+    assert abs(target8.slow_timer - 2.0) < 1e-6
+    assert abs(target8.design_arc_spell_penalty_timer - 2.0) < 1e-6
+    assert caster8.design_arc_ring_hits.get(id(target8)) == 1
+    # 后续脉冲吃20%法抗削减：53×1.2=63.6→63
+    for _ in range(5):
+        caster8.update_arcweaver(1.0, state8)
+    assert abs(target8.hp - 4632.0) < 1e-6, "53 + 5×63"
+    assert caster8.design_arc_ring_timer == 0.0
+    assert caster8.design_arc_ring_pulses == 0
+    assert not caster8.design_arc_ring_hits
+    assert abs(target8.mp - 82.0) < 1e-6
+    assert abs(caster8.mp) < 1e-6, "环期间无法获得MP"
+
+    # 4次命中→击晕1.2+电流3；单次释放只触发一次；离环计数保留
+    state9, caster9, enemies9 = build(
+        150091, mp=100.0, enemies=[(5000.0, 5000.0, 100.0, (350.0, 300.0))]
+    )
+    target9 = enemies9[0]
+    caster9.cast_skill(state9)
+    for _ in range(3):
+        caster9.update_arcweaver(1.0, state9)
+    assert target9.stun_timer == 0.0
+    caster9.update_arcweaver(1.0, state9)
+    assert caster9.design_arc_ring_hits.get(id(target9)) == 4
+    assert abs(target9.stun_timer - 1.2) < 1e-6
+    assert abs(target9.design_arc_current_timer - 3.0) < 1e-6
+    assert target9.design_arc_current_damage == 23.0
+    target9.stun_timer = 0.0
+    caster9.update_arcweaver(1.0, state9)
+    assert target9.stun_timer == 0.0, "单次释放只击晕一次"
+    assert caster9.design_arc_ring_hits.get(id(target9)) == 5
+    # 离开环后计数保留，再次进入继续累计
+    state9b, caster9b, enemies9b = build(
+        150092, mp=100.0, enemies=[(5000.0, 5000.0, 100.0, (350.0, 300.0))]
+    )
+    target9b = enemies9b[0]
+    caster9b.cast_skill(state9b)
+    for _ in range(3):
+        caster9b.update_arcweaver(1.0, state9b)
+    assert caster9b.design_arc_ring_hits.get(id(target9b)) == 3
+    target9b.pos = pygame.Vector2(600.0, 300.0)
+    caster9b.update_arcweaver(1.0, state9b)
+    assert caster9b.design_arc_ring_hits.get(id(target9b)) == 3
+    target9b.pos = pygame.Vector2(350.0, 300.0)
+    caster9b.update_arcweaver(1.0, state9b)
+    assert caster9b.design_arc_ring_hits.get(id(target9b)) == 4
+    assert abs(target9b.stun_timer - 1.2) < 1e-6
+
+    # 电能环跟随自身：移动后以新位置覆盖；环外目标不受影响
+    state10, caster10, enemies10 = build(
+        150101, mp=100.0, enemies=[(5000.0, 5000.0, 100.0, (600.0, 300.0))]
+    )
+    caster10.cast_skill(state10)
+    caster10.update_arcweaver(1.0, state10)
+    assert abs(enemies10[0].hp - 5000.0) < 1e-6, "初始环在300，目标600在200外"
+    caster10.pos = pygame.Vector2(500.0, 300.0)
+    caster10.update_rect()
+    caster10.update_arcweaver(1.0, state10)
+    assert abs(enemies10[0].hp - 4947.0) < 1e-6, "环跟随至500后覆盖600"
+
+    # 自毁/阵亡：阵亡时电能环立即消失
+    state11, caster11, _enemies11 = build(150111, mp=100.0)
+    caster11.cast_skill(state11)
+    assert caster11.design_arc_ring_timer > 0
+    caster11.hp = 100.0
+    caster11.true_shield = 0.0
+    caster11.take_damage(
+        1000.0, source=_enemies11[0], damage_type="true_probe",
+        game_state=state11, ignore_shields=True,
+    )
+    assert not caster11.alive
+    assert abs(caster11.design_arc_ring_timer) < 1e-6
+
+    # 环期间自身全伤害-40%（含真伤）；结束后恢复
+    state12, caster12, _enemies12 = build(150121, mp=100.0)
+    caster12.cast_skill(state12)
+    caster12.hp = 1000.0
+    before = caster12.hp
+    caster12.take_damage(100.0, damage_type="design_physical_probe", game_state=state12)
+    assert abs((before - caster12.hp) - 60.0) < 1e-6
+    before = caster12.hp
+    caster12.take_damage(100.0, damage_type="true_probe", game_state=state12)
+    assert abs((before - caster12.hp) - 60.0) < 1e-6, "真伤也减40%"
+    caster12.design_arc_ring_timer = 0.0
+    before = caster12.hp
+    caster12.take_damage(100.0, damage_type="design_physical_probe", game_state=state12)
+    assert abs((before - caster12.hp) - 100.0) < 1e-6
+
+    # 法力抗性削减只影响法术伤害
+    state13, caster13, enemies13 = build(150131)
+    target13 = enemies13[0]
+    target13.design_arc_spell_penalty_timer = 2.0
+    target13.hp = 5000.0
+    target13.take_damage(100.0, source=caster13, damage_type="design_physical_probe", game_state=state13, force_floor=True)
+    assert abs(target13.hp - 4900.0) < 1e-6
+    target13.take_damage(100.0, source=caster13, damage_type="design_spell_probe", game_state=state13, force_floor=True)
+    assert abs(target13.hp - 4780.0) < 1e-6
+    target13.take_damage(100.0, source=caster13, damage_type="true_probe", game_state=state13, force_floor=True)
+    assert abs(target13.hp - 4680.0) < 1e-6
+
+    # 环期间MP封禁：所有途径；窃电暂停（计时不走）
+    state14, caster14, enemies14 = build(
+        150141, mp=100.0, enemies=[(5000.0, 5000.0, 100.0, (350.0, 300.0))]
+    )
+    caster14.cast_skill(state14)
+    caster14.design_arc_steal_timer = 0.5
+    caster14.gain_mp(50.0, "test_block")
+    assert abs(caster14.mp) < 1e-6
+    assert caster14.arcweaver_steal_mp(state14) == 0.0
+    before_mp = enemies14[0].mp
+    caster14.update_arcweaver(1.0, state14)
+    assert abs(caster14.mp) < 1e-6
+    assert abs(caster14.design_arc_steal_timer - 0.5) < 1e-6, "环期间窃电计时暂停"
+    assert abs(enemies14[0].mp - (before_mp - 3.0)) < 1e-6, "只有环脉冲扣MP"
+
+    # 99充能不可释放；满充能自动展开；无敌人仍可展开
+    state14a, caster14a, _enemies14a = build(150142, mp=99.0)
+    caster14a.cast_skill(state14a)
+    assert abs(caster14a.mp - 99.0) < 1e-6
+    assert abs(caster14a.design_arc_ring_timer) < 1e-6
+    state14b, caster14b, _enemies14b = build(150143, mp=100.0)
+    caster14b.process_effects(0.05, state14b)
+    assert abs(caster14b.mp) < 1e-6
+    assert caster14b.design_arc_ring_timer > 0
+    state14c, caster14c, _enemies14c = build(150144, mp=100.0, enemies=[])
+    caster14c.cast_skill(state14c)
+    assert abs(caster14c.mp) < 1e-6
+    assert abs(caster14c.design_arc_ring_timer - 6.0) < 1e-6
+    # 环期间普攻命中也不充能
+    state14d, caster14d, enemies14d = build(
+        150145, mp=100.0, enemies=[(5000.0, 5000.0, 100.0, (100.0, 300.0))]
+    )
+    caster14d.cast_skill(state14d)
+    fire_until_hit(state14d, caster14d, enemies14d[0])
+    assert abs(caster14d.mp) < 1e-6, "环期间普攻充能也被封禁"
+    # 重复释放重置环与命中计数，不叠加
+    state14e, caster14e, enemies14e = build(150146, mp=100.0)
+    caster14e.cast_skill(state14e)
+    caster14e.update_arcweaver(1.0, state14e)
+    assert caster14e.design_arc_ring_pulses == 1
+    assert caster14e.design_arc_ring_hits
+    caster14e.mp = 100.0
+    caster14e.cast_skill(state14e)
+    assert abs(caster14e.design_arc_ring_timer - 6.0) < 1e-6
+    assert caster14e.design_arc_ring_pulses == 0
+    assert not caster14e.design_arc_ring_hits
+    assert abs(caster14e.mp) < 1e-6
+    # 动态最大生命：2000×2%=40，28+40=68
+    state14f, caster14f, enemies14f = build(150147, mp=100.0)
+    caster14f.max_hp = 2000.0
+    caster14f.cast_skill(state14f)
+    caster14f.update_arcweaver(1.0, state14f)
+    assert abs(enemies14f[0].hp - 4932.0) < 1e-6
+
+    # 电流：每0.5秒；首跳A-B互伤，后续仅新目标；同目标不重复；最多6跳
+    state15, caster15, enemies15 = build(
+        150151,
+        enemies=[
+            (5000.0, 5000.0, 0.0, (100.0, 300.0)),
+            (5000.0, 5000.0, 0.0, (110.0, 300.0)),
+            (5000.0, 5000.0, 0.0, (120.0, 300.0)),
+        ],
+    )
+    a15, b15, c15 = enemies15
+    a15.apply_arc_current(3.0, source=caster15)
+    assert abs(a15.design_arc_current_damage - 23.0) < 1e-6
+    a15.update_arc_current(0.5, state15)
+    assert abs(a15.hp - 4977.0) < 1e-6
+    assert abs(b15.hp - 4977.0) < 1e-6
+    assert abs(c15.hp - 4977.0) < 1e-6
+    assert abs(b15.design_arc_current_timer) < 1e-6, "连锁不传播电流"
+    # 无配对目标不结算
+    state16, caster16, enemies16 = build(
+        150161, enemies=[(5000.0, 5000.0, 0.0, (100.0, 300.0))]
+    )
+    enemies16[0].apply_arc_current(3.0, source=caster16)
+    enemies16[0].update_arc_current(0.5, state16)
+    assert abs(enemies16[0].hp - 5000.0) < 1e-6
+    # 最多6跳：8个敌人，A..G受伤，H不受伤
+    state17, caster17, enemies17 = build(
+        150171,
+        enemies=[
+            (5000.0, 5000.0, 0.0, (100.0 + index * 10.0, 300.0))
+            for index in range(8)
+        ],
+    )
+    enemies17[0].apply_arc_current(3.0, source=caster17)
+    enemies17[0].update_arc_current(0.5, state17)
+    assert all(abs(unit.hp - 4977.0) < 1e-6 for unit in enemies17[:7])
+    assert abs(enemies17[7].hp - 5000.0) < 1e-6
+    # 各自结算护盾/法抗：B盾100吸收首伤；C法抗0.5→23×0.5=11
+    state18, caster18, enemies18 = build(
+        150181,
+        enemies=[
+            (5000.0, 5000.0, 0.0, (100.0, 300.0)),
+            (5000.0, 5000.0, 0.0, (110.0, 300.0)),
+            (5000.0, 5000.0, 0.0, (120.0, 300.0)),
+        ],
+    )
+    a18, b18, c18 = enemies18
+    b18.true_shield = 100.0
+    c18.spell_resistance = 0.5
+    a18.apply_arc_current(3.0, source=caster18)
+    a18.update_arc_current(0.5, state18)
+    assert abs(a18.hp - 4977.0) < 1e-6
+    assert abs(b18.hp - 5000.0) < 1e-6
+    assert abs(b18.true_shield - 77.0) < 1e-6
+    assert abs(c18.hp - 4989.0) < 1e-6, "23×0.5=11.5→11"
+    # 3秒共6次判定，伤害按施加时快照；每0.5秒一次
+    state19, caster19, enemies19 = build(
+        150191,
+        enemies=[
+            (5000.0, 5000.0, 0.0, (100.0, 300.0)),
+            (5000.0, 5000.0, 0.0, (110.0, 300.0)),
+        ],
+    )
+    a19, b19 = enemies19
+    a19.apply_arc_current(3.0, source=caster19)
+    a19.update_arc_current(3.0, state19)
+    assert abs(a19.hp - 4862.0) < 1e-6, "6×23"
+    assert abs(b19.hp - 4862.0) < 1e-6
+    assert abs(a19.design_arc_current_timer) < 1e-6
+    # 重复施加只刷新持续时间，不重置0.5秒节拍
+    state20, caster20, enemies20 = build(
+        150201,
+        enemies=[
+            (5000.0, 5000.0, 0.0, (100.0, 300.0)),
+            (5000.0, 5000.0, 0.0, (110.0, 300.0)),
+        ],
+    )
+    a20, b20 = enemies20
+    a20.apply_arc_current(3.0, source=caster20)
+    a20.update_arc_current(0.3, state20)
+    assert abs(a20.hp - 5000.0) < 1e-6
+    a20.apply_arc_current(3.0, source=caster20)
+    assert abs(a20.design_arc_current_timer - 3.0) < 1e-6
+    a20.update_arc_current(0.2, state20)
+    assert abs(a20.hp - 4977.0) < 1e-6, "原0.3秒节拍保留，0.5秒触发"
+    assert abs(b20.hp - 4977.0) < 1e-6
+
+    print("[arcweaver] 电弧织者重做 OK（窃电 / 六次脉冲 / 单次击晕 / 电流六跳连锁 / MP封禁）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -19905,5 +20386,6 @@ if __name__ == "__main__":
     check_hymnweaver_rework()
     check_twinshade_rework()
     check_resonance_rework()
+    check_arcweaver_rework()
     check_boss_portraits()
     print("ALL PASS")
