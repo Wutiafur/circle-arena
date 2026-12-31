@@ -4513,8 +4513,17 @@ DAMAGE_FORMULA_LINES = [
 TOKEN_DAMAGE_ROWS = {
     "rites_burst": [("爆发伤害", "{RESURGENT_BURST_DAMAGE:g}（真实伤害）"),
                     ("作用半径", "{RESURGENT_BURST_RADIUS:g}")],
-    "accel_verdict": [("裁决落空伤害", "{VERDICT_FALLBACK_DAMAGE:g}"),
-                      ("加速持续", "{VERDICT_HASTE_DURATION:g} 秒")],
+    "accel_verdict": [
+        ("悬剑阈值", "1200% 基础攻击力"),
+        ("落剑伤害", "2500% 基础攻击力真实伤害（无视防御/减伤/护盾）"),
+        ("悬剑易伤", "+10%（加法叠加）"),
+        ("审判残留", "落剑后+5% / 超时后+2%（永久）"),
+        ("阈值进度", "自身1.5倍 / 其他1倍；仅计实际扣血"),
+        ("加速审判-悬剑中", "剩余所需阈值-30%（下限原阈值70%）；自身伤害+30%持续3秒"),
+        ("加速审判-已触发", "220% 基础攻击力物理伤害"),
+        ("加速审判-未标记", "召唤悬剑 + 300% 基础攻击力初始进度"),
+        ("主动充能", "每次普攻命中+10，上限100"),
+    ],
     "charge_dash": [("冲锋伤害", "30（固定）")],
     "plague_mark": [("瘟疫伤害", "{PLAGUE_SKILL_DAMAGE:g}（法术）"),
                     ("扩散半径", "{PLAGUE_SPREAD_RADIUS:g}")],
@@ -6755,16 +6764,25 @@ JURIST_BAN_STUN = 1.0
 JURIST_BAN_HP_RATIO = 0.08
 JURIST_COLOR = (58, 48, 78)
 JURIST_HILITE_COLOR = (150, 120, 210)
-# 142 审判悬剑者：达摩克利斯之剑（每个敌人 1 次 / 800 阈值 / 1888 真伤）
+# 142 审判悬剑者：达摩克利斯之剑（1200%攻击阈值 / 2500%攻击真伤 / 5%或2%永久残留）
 VERDICT_JOB_NAME = "DesignRole142_verdict_bearer"
-VERDICT_THRESHOLD = 800.0
+VERDICT_THRESHOLD = 800.0  # 旧固定阈值（仅兼容保留，不再作为新悬剑阈值）
 VERDICT_WINDOW = 15.0
-VERDICT_SWORD_DAMAGE = 1888.0
-VERDICT_MARK_VULN = 1.10
+VERDICT_SWORD_DAMAGE = 1888.0  # 旧固定落剑伤害（仅兼容保留）
+VERDICT_MARK_VULN = 1.10  # 旧乘算易伤（仅兼容保留）
+VERDICT_THRESHOLD_ATTACK_RATIO = 12.0
+VERDICT_SWORD_ATTACK_RATIO = 25.0
+VERDICT_MARK_VULN_BONUS = 0.10
+VERDICT_RESIDUAL_DROP_BONUS = 0.05
+VERDICT_RESIDUAL_TIMEOUT_BONUS = 0.02
 VERDICT_THRESHOLD_RATIO = 0.70
 VERDICT_HASTE_DURATION = 3.0
 VERDICT_HASTE_DAMAGE_BONUS = 0.30
 VERDICT_FALLBACK_DAMAGE = 120.0
+VERDICT_ACTIVE_DAMAGE_RATIO = 2.20
+VERDICT_ACTIVE_INITIAL_PROGRESS_RATIO = 3.00
+VERDICT_CHARGE_MAX = 100.0
+VERDICT_CHARGE_PER_ATTACK = 10.0
 VERDICT_SELF_ACCUM_MULT = 1.5
 # 143 不死葬仪者：五次复活（每次最大生命减半 + 阶梯强化）
 RESURGENT_JOB_NAME = "DesignRole143_undying_rites"
@@ -7384,6 +7402,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole139_aether_savant": 120.0,
     # 97 均衡判官：主动充能/MP上限100
     "DesignRole97_equilibrium_arbiter": 100.0,
+    # 142 审判悬剑者：主动充能/MP上限100
+    "DesignRole142_verdict_bearer": 100.0,
     # 149 共鸣咏者：靠「被治疗」充能，来源密集，池子略收
     "DesignRole149_resonance_chanter": 110.0,
     # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
@@ -7424,6 +7444,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole139_aether_savant": 6.0,
     # 97 均衡判官：每次普攻命中固定+10主动充能
     "DesignRole97_equilibrium_arbiter": 10.0,
+    # 142 审判悬剑者：每次普攻命中固定+10主动充能
+    "DesignRole142_verdict_bearer": 10.0,
 }
 
 

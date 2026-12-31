@@ -863,7 +863,10 @@ class Character:
         # 142 审判悬剑者【达摩克利斯之剑】：每名敌人整场一次
         self.design_damocles_timer = 0.0
         self.design_damocles_accum = 0.0
-        self.design_damocles_threshold = VERDICT_THRESHOLD
+        self.design_damocles_threshold = 0.0
+        self.design_damocles_original_threshold = 0.0
+        self.design_damocles_threshold_reduced = False
+        self.design_damocles_residual_bonus = 0.0
         self.design_damocles_armed = False
         self.design_damocles_failed = False
         self.design_damocles_owner_id = None
@@ -2497,6 +2500,7 @@ class Character:
 
     def get_target_attack_bonus(self, target):
         # 142 审判悬剑者【加速审判】：3 秒内对被审判目标伤害 +30%
+        # 实际伤害统一在 take_damage 中叠加；此处保留旧查询接口返回值。
         if (
             self.job_name == VERDICT_JOB_NAME
             and self.design_verdict_timer > 0
@@ -3877,37 +3881,59 @@ class Character:
         """142 审判悬剑者：首次对某敌人造成伤害时，为其挂上达摩克利斯之剑（每名敌人整场一次）。"""
         if self.design_damocles_armed or self.design_damocles_failed or self.design_damocles_timer > 0:
             return
+        base_attack = float(getattr(source_character, "base_attack_damage", 26.0))
+        threshold = float(
+            math.floor(base_attack * VERDICT_THRESHOLD_ATTACK_RATIO)
+        )
         self.design_damocles_timer = VERDICT_WINDOW
         self.design_damocles_accum = 0.0
-        self.design_damocles_threshold = VERDICT_THRESHOLD
+        self.design_damocles_threshold = threshold
+        self.design_damocles_original_threshold = threshold
+        self.design_damocles_threshold_reduced = False
         self.design_damocles_owner_id = getattr(source_character, "owner_id", None)
         if game_state is not None:
             spawn_attack_impact(game_state, self.pos, VERDICT_HILITE_COLOR, radius=16, thickness=2, burst_count=10)
 
     def trigger_damocles(self, game_state=None, source_character=None):
-        """142 审判悬剑者：阈值达成 → 落剑，造成 1888 真实伤害。"""
+        """142 审判悬剑者：阈值达成 → 落剑，造成 2500% 基础攻击力真实伤害。"""
         if self.design_damocles_timer <= 0:
             return
         self.design_damocles_armed = True
         self.design_damocles_timer = 0.0
         self.design_damocles_accum = 0.0
-        owner = source_character
-        if owner is None and game_state is not None and self.design_damocles_owner_id is not None:
+        owner = None
+        if game_state is not None and self.design_damocles_owner_id is not None:
             for unit in game_state.get("characters", []):
-                if unit.alive and unit.owner_id == self.design_damocles_owner_id and unit.job_name == VERDICT_JOB_NAME:
+                if (
+                    unit.owner_id == self.design_damocles_owner_id
+                    and unit.job_name == VERDICT_JOB_NAME
+                    and (unit.alive or owner is None)
+                ):
                     owner = unit
-                    break
+                    if unit.alive:
+                        break
+        if owner is None and source_character is not None and getattr(source_character, "job_name", None) == VERDICT_JOB_NAME:
+            owner = source_character
+        if owner is None:
+            owner = source_character
+        base_attack = float(getattr(owner, "base_attack_damage", 26.0))
+        sword_damage = float(
+            math.floor(base_attack * VERDICT_SWORD_ATTACK_RATIO)
+        )
         if game_state is not None:
             game_state["beam_events"].append(BeamEvent(self.pos + pygame.Vector2(0, -60), self.pos, VERDICT_HILITE_COLOR))
             spawn_attack_impact(game_state, self.pos, VERDICT_COLOR, radius=26, thickness=4, burst_count=22)
             game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.18)
             game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 7.0)
         self.take_damage(
-            VERDICT_SWORD_DAMAGE,
+            sword_damage,
             source=owner,
             damage_type="true_verdict_damocles",
             game_state=game_state,
+            ignore_shields=True,
         )
+        # 悬剑正常落剑后：目标本场永久残留 5% 伤害加深。
+        self.design_damocles_residual_bonus += VERDICT_RESIDUAL_DROP_BONUS
 
     def apply_star_mark(self, target, game_state=None):
         """144 苍穹术士【星标】：普攻命中挂 1 层（最多 3 层，6 秒刷新）。"""
@@ -5128,11 +5154,15 @@ class Character:
         if self.design_damocles_timer == 0 and not self.design_damocles_armed:
             self.design_damocles_failed = True
             self.design_damocles_accum = 0.0
+            # 超时消失：目标本场永久残留 2% 伤害加深。
+            self.design_damocles_residual_bonus += VERDICT_RESIDUAL_TIMEOUT_BONUS
 
     def update_verdict(self, dt, game_state):
         """142 审判悬剑者：加速审判的增伤窗口计时。"""
         if self.design_verdict_timer > 0:
             self.design_verdict_timer = max(0.0, self.design_verdict_timer - dt)
+            if self.design_verdict_timer == 0:
+                self.design_verdict_target_id = None
             if self.design_verdict_timer == 0:
                 self.design_verdict_target_id = None
 
@@ -10006,6 +10036,42 @@ class Character:
                 - float(self.design_golem_armor_stacks)
                 * GOLEM_ARMOR_DAMAGE_REDUCTION_PER_STACK,
             )
+        # 142 审判悬剑者：悬剑/审判残留易伤（加法叠加），以及加速审判的自身增伤。
+        # 易伤在护盾吸收前结算；首次命中时悬剑尚未挂上，因此首击不吃悬剑10%。
+        verdict_vuln_bonus = float(
+            getattr(self, "design_damocles_residual_bonus", 0.0)
+        )
+        if self.design_damocles_timer > 0:
+            verdict_vuln_bonus += VERDICT_MARK_VULN_BONUS
+        verdict_damage_modified = verdict_vuln_bonus > 0
+        if verdict_vuln_bonus > 0:
+            damage *= 1.0 + verdict_vuln_bonus
+        if (
+            source_character is not None
+            and getattr(source_character, "job_name", None) == VERDICT_JOB_NAME
+            and getattr(source_character, "design_verdict_timer", 0.0) > 0
+            and getattr(source_character, "design_verdict_target_id", None) == self.id
+        ):
+            damage *= 1.0 + VERDICT_HASTE_DAMAGE_BONUS
+            verdict_damage_modified = True
+        if (
+            damage > 0
+            and source_character is not None
+            and getattr(source_character, "job_name", None) == VERDICT_JOB_NAME
+            and getattr(source_character, "owner_id", None) != self.owner_id
+            and self.design_damocles_timer <= 0
+            and not self.design_damocles_armed
+            and not self.design_damocles_failed
+        ):
+            # 首次造成伤害即挂剑；此时尚未挂剑，所以本次伤害不吃悬剑10%。
+            # 若本次伤害被护盾完全吸收，剑仍会挂上，但不会产生阈值进度。
+            self.arm_damocles(source_character, game_state)
+        # 142 的伤害向下取整需在护盾吸收前完成，避免护盾吃掉小数伤害。
+        if verdict_damage_modified or (
+            source_character is not None
+            and getattr(source_character, "job_name", None) == VERDICT_JOB_NAME
+        ):
+            damage = float(math.floor(damage))
         if self.true_shield > 0 and not ignore_shields:
             if self.design_lich_deep_frozen and self.design_lich_deep_shield_hp > 0:
                 # 62 霜巫妖【命匣】：深度冰冻护盾优先吸收；护盾耗尽则队友立刻死亡
@@ -10344,21 +10410,6 @@ class Character:
                 self.design_aether_absorb_second += float(mp_use)
                 damage -= absorbed
                 self.design_aether_regen_lock = AETHER_MP_REGEN_LOCK
-        # 142 审判悬剑者【达摩克利斯之剑】：标记 / 悬剑期间受伤 +10% / 累计阈值 / 落剑
-        if self.design_damocles_timer > 0:
-            damage *= VERDICT_MARK_VULN
-        if damage > 0 and source_character is not None and source_character.job_name == VERDICT_JOB_NAME:
-            self.arm_damocles(source_character, game_state)
-        if self.design_damocles_timer > 0 and damage > 0:
-            # 悬剑持有者本人造成的伤害按 2 倍计入阈值，其余来源按 1 倍
-            from_bearer = (
-                source_character is not None
-                and source_character.job_name == VERDICT_JOB_NAME
-                and source_character.owner_id == self.design_damocles_owner_id
-            )
-            self.design_damocles_accum += damage * (VERDICT_SELF_ACCUM_MULT if from_bearer else 1.0)
-            if self.design_damocles_accum >= self.design_damocles_threshold:
-                self.trigger_damocles(game_state, source_character)
         # 146 誓盾守卫【誓约链接】：被保护的队友本次伤害的 60% 转移给守卫（守卫按自身抗性结算）
         if self.design_oath_protect_timer > 0 and self.design_oath_guard_id is not None and not self._oath_transfer_incoming and damage > 0 and game_state is not None:
             oath_guard = next(
@@ -10450,6 +10501,7 @@ class Character:
                 COLOSSUS_JOB_NAME,
                 AETHER_JOB_NAME,
                 EQUILIBRIUM_JOB_NAME,
+                VERDICT_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -10490,6 +10542,32 @@ class Character:
                     self.design_damage_contributors = contributors
                 contributors[id(source_character)] = source_character
             # 53 哨兵【巩固】：每受到一次实际伤害消耗 1 层，并获得 10 秒的 1% 最大生命值护盾
+        # 142 审判悬剑者：实际扣血后才计入悬剑阈值（护盾吸收不计），首击挂剑后本次扣血也计入。
+        if actual_damage_taken > 0 and self.hp > 0:
+            actual_hp_loss = max(
+                0.0,
+                min(float(pre_damage_hp), float(actual_damage_taken)),
+            )
+            if actual_hp_loss > 0:
+                if self.design_damocles_timer > 0:
+                    from_bearer = (
+                        source_character is not None
+                        and getattr(source_character, "job_name", None) == VERDICT_JOB_NAME
+                        and source_character.owner_id == self.design_damocles_owner_id
+                    )
+                    progress_gain = float(
+                        math.floor(
+                            actual_hp_loss
+                            * (
+                                VERDICT_SELF_ACCUM_MULT
+                                if from_bearer
+                                else 1.0
+                            )
+                        )
+                    )
+                    self.design_damocles_accum += progress_gain
+                    if self.design_damocles_accum >= self.design_damocles_threshold:
+                        self.trigger_damocles(game_state, source_character)
         # 玄血武者：受到伤害后，将本次实际损伤的100%转化为玄血
         if (
             self.job_name == BLOODARTIST_JOB_NAME
@@ -12810,6 +12888,13 @@ class Character:
             if not getattr(self, "_volley_update_ran", False):
                 self.update_volley(dt, game_state)
             self._volley_update_ran = False
+        # 142 审判悬剑者：支持通过 process_effects 单独推进悬剑与加速审判计时
+        if not getattr(self, "_damocles_update_ran", False):
+            self.update_damocles(dt, game_state)
+        self._damocles_update_ran = False
+        if not getattr(self, "_verdict_update_ran", False):
+            self.update_verdict(dt, game_state)
+        self._verdict_update_ran = False
         # 139 虚蓝咒士：支持通过 process_effects 推进护体额度、封蓝、冷却与法抗削减
         if self.job_name == AETHER_JOB_NAME:
             if not getattr(self, "_aether_update_ran", False):
@@ -14068,7 +14153,9 @@ class Character:
         self.update_aether(dt, game_state)
         self.update_conduit(dt, game_state)
         self.update_jurist(dt, game_state)
+        self._damocles_update_ran = True
         self.update_damocles(dt, game_state)
+        self._verdict_update_ran = True
         self.update_verdict(dt, game_state)
         self.update_rites(dt, game_state)
         self.update_star_mark(dt, game_state)

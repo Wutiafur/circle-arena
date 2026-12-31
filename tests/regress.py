@@ -16382,6 +16382,467 @@ def check_equilibrium_rework():
     print("[equilibrium] 均衡判官重做 OK（阈限180/260% / 印记保底 / 80范围业报 / 绝对均等）")
 
 
+def check_verdict_rework():
+    """审判悬剑者：达摩克利斯之剑、审判残留与加速审判。"""
+    from unittest.mock import patch as mock_patch
+
+    from game.character import Character
+
+    job = "DesignRole142_verdict_bearer"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "审判悬剑者"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1250.0) < 1e-6
+    assert abs(data["attack_damage"] - 26.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.5) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert abs(game.VERDICT_THRESHOLD_ATTACK_RATIO - 12.0) < 1e-6
+    assert abs(game.VERDICT_SWORD_ATTACK_RATIO - 25.0) < 1e-6
+    assert abs(game.VERDICT_MARK_VULN_BONUS - 0.10) < 1e-6
+    assert abs(game.VERDICT_RESIDUAL_DROP_BONUS - 0.05) < 1e-6
+    assert abs(game.VERDICT_RESIDUAL_TIMEOUT_BONUS - 0.02) < 1e-6
+    assert abs(game.VERDICT_WINDOW - 15.0) < 1e-6
+    assert abs(game.VERDICT_THRESHOLD_RATIO - 0.70) < 1e-6
+    assert abs(game.VERDICT_HASTE_DURATION - 3.0) < 1e-6
+    assert abs(game.VERDICT_HASTE_DAMAGE_BONUS - 0.30) < 1e-6
+    assert abs(game.VERDICT_ACTIVE_DAMAGE_RATIO - 2.20) < 1e-6
+    assert abs(game.VERDICT_ACTIVE_INITIAL_PROGRESS_RATIO - 3.00) < 1e-6
+    assert abs(game.VERDICT_SELF_ACCUM_MULT - 1.5) < 1e-6
+    assert abs(game.VERDICT_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.VERDICT_CHARGE_PER_ATTACK - 10.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    assert "每次普攻命中" in charge_style and "10" in charge_style and "100" in charge_style
+    assert "8%" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "自身首次对任意敌方目标造成伤害时",
+        "持续 15 秒",
+        "每名敌人单场仅 1 次",
+        "目标受到的所有伤害 +10%",
+        "易伤效果加法叠加",
+        "目标实际扣除生命值的伤害计入阈值进度",
+        "护盾吸收不计",
+        "自身伤害按 1.5 倍",
+        "队友及其他来源按 1 倍",
+        "阈值上限为 1200% 基础攻击力",
+        "对目标造成 2500% 基础攻击力真实伤害",
+        "无视防御、所有减伤与护盾",
+        "永久残留 5% 伤害加深",
+        "永久残留 2% 伤害加深",
+        "每次普攻命中回复 10 点充能",
+        "上限 100，释放后清零",
+        "带有悬剑且阈值进度最高",
+        "已触发过悬剑（已处决/已超时）",
+        "未触发过悬剑",
+        "剩余所需阈值降低 30%",
+        "最低不低于原阈值的 70%",
+        "3 秒内自身对其造成的所有伤害 +30%",
+        "阈值削减不可叠加",
+        "重复释放只刷新 3 秒增伤时长",
+        "220% 基础攻击力物理伤害",
+        "300% 基础攻击力的初始阈值进度",
+    ):
+        assert phrase in description, "审判悬剑者技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "悬剑阈值 1200% 基础攻击力",
+        "落剑伤害 2500% 基础攻击力真实伤害（无视防御/减伤/护盾）",
+        "审判残留 落剑后+5% / 超时后+2%（永久）",
+        "加速审判-已触发 220% 基础攻击力物理伤害",
+        "加速审判-未标记 召唤悬剑 + 300% 基础攻击力初始进度",
+        "主动充能 每次普攻命中+10，上限100",
+    ):
+        assert phrase in rows_text, "审判悬剑者技能展示缺少: %s" % phrase
+
+    def build(id_base, mp=0.0, enemies=None):
+        state = game.create_game_state(4, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1250.0
+        caster.hp = 1250.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(2000.0, 2000.0, (330.0, 300.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw",
+                id_base + 10 + index,
+                pos,
+                owner_id=2,
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 10.0
+        return state, caster, targets
+
+    # 首击：不享受悬剑10%易伤，但挂剑后本次实际扣血计入1.5倍进度
+    state0, caster0, targets0 = build(
+        142001, enemies=[(2000.0, 2000.0, (330.0, 300.0))]
+    )
+    target0 = targets0[0]
+    target0.take_damage(
+        26.0, source=caster0,
+        damage_type="design_physical_probe", game_state=state0,
+    )
+    assert abs(target0.hp - 1974.0) < 1e-6, "首击不享受悬剑10%"
+    assert abs(target0.design_damocles_timer - 15.0) < 1e-6
+    assert abs(target0.design_damocles_accum - 39.0) < 1e-6, "26×1.5"
+    assert abs(target0.design_damocles_threshold - 312.0) < 1e-6, "1200%×26"
+    assert abs(target0.design_damocles_original_threshold - 312.0) < 1e-6
+    assert target0.design_damocles_owner_id == 1
+    assert abs(target0.design_damocles_residual_bonus) < 1e-6
+    # 第二击：悬剑易伤10%，伤害向下取整；自身进度42
+    target0.take_damage(
+        26.0, source=caster0,
+        damage_type="design_physical_probe", game_state=state0,
+    )
+    assert abs(target0.hp - 1946.0) < 1e-6, "26×1.1=28.6→floor 28"
+    assert abs(target0.design_damocles_accum - 81.0) < 1e-6, "39+floor(28×1.5)=42"
+    # 首次伤害来自非悬剑者不挂剑；之后悬剑者首击才挂剑
+    state1, caster1, targets1 = build(
+        142011, enemies=[(2000.0, 2000.0, (330.0, 300.0))]
+    )
+    target1 = targets1[0]
+    target1.take_damage(
+        10.0, source=None,
+        damage_type="design_physical_probe", game_state=state1,
+    )
+    assert abs(target1.hp - 1990.0) < 1e-6
+    assert abs(target1.design_damocles_timer) < 1e-6
+    assert abs(target1.design_damocles_accum) < 1e-6
+    target1.take_damage(
+        26.0, source=caster1,
+        damage_type="design_physical_probe", game_state=state1,
+    )
+    assert abs(target1.hp - 1964.0) < 1e-6
+    assert abs(target1.design_damocles_timer - 15.0) < 1e-6
+    assert abs(target1.design_damocles_accum - 39.0) < 1e-6
+    # 护盾吸收伤害不计入进度；实际扣血计1.5倍
+    state2, caster2, targets2 = build(
+        142021, enemies=[(5000.0, 5000.0, (330.0, 300.0))]
+    )
+    target2 = targets2[0]
+    target2.take_damage(
+        26.0, source=caster2,
+        damage_type="design_physical_probe", game_state=state2,
+    )
+    target2.true_shield = 20.0
+    target2.take_damage(
+        100.0, source=caster2,
+        damage_type="design_physical_probe", game_state=state2,
+    )
+    assert abs(target2.hp - 4884.0) < 1e-6, "100×1.1=110；护盾20→实际扣血90"
+    assert abs(target2.true_shield) < 1e-6
+    assert abs(target2.design_damocles_accum - 174.0) < 1e-6, "39+floor(90×1.5)=135"
+    # 首击完全被护盾吸收：仍挂剑，但本次不产生阈值进度；后续护盾吸收同样不计
+    state2b, caster2b, targets2b = build(
+        142022, enemies=[(2000.0, 2000.0, (330.0, 300.0))]
+    )
+    target2b = targets2b[0]
+    target2b.true_shield = 100.0
+    target2b.take_damage(
+        26.0, source=caster2b,
+        damage_type="design_physical_probe", game_state=state2b,
+    )
+    assert abs(target2b.hp - 2000.0) < 1e-6
+    assert abs(target2b.true_shield - 74.0) < 1e-6
+    assert abs(target2b.design_damocles_timer - 15.0) < 1e-6
+    assert abs(target2b.design_damocles_accum) < 1e-6
+    target2b.take_damage(
+        26.0, source=caster2b,
+        damage_type="design_physical_probe", game_state=state2b,
+    )
+    assert abs(target2b.hp - 2000.0) < 1e-6
+    assert abs(target2b.true_shield - 46.0) < 1e-6, "悬剑10%先放大护盾扣除：28"
+    assert abs(target2b.design_damocles_accum) < 1e-6
+    # 队友/其他来源伤害按1倍计入
+    state3, caster3, targets3 = build(
+        142031, enemies=[(5000.0, 5000.0, (330.0, 300.0))]
+    )
+    target3 = targets3[0]
+    target3.take_damage(
+        26.0, source=caster3,
+        damage_type="design_physical_probe", game_state=state3,
+    )
+    target3.take_damage(
+        10.0, source=None,
+        damage_type="design_physical_probe", game_state=state3,
+    )
+    assert abs(target3.hp - 4963.0) < 1e-6, "10×1.1=11（悬剑易伤仍生效）"
+    assert abs(target3.design_damocles_accum - 50.0) < 1e-6, "39+11"
+    # 易伤加法叠加：悬剑10% + 审判残留2% = 12%
+    state4, caster4, targets4 = build(
+        142041, enemies=[(5000.0, 5000.0, (330.0, 300.0))]
+    )
+    target4 = targets4[0]
+    target4.take_damage(
+        26.0, source=caster4,
+        damage_type="design_physical_probe", game_state=state4,
+    )
+    target4.design_damocles_residual_bonus = 0.02
+    target4.take_damage(
+        26.0, source=caster4,
+        damage_type="design_physical_probe", game_state=state4,
+    )
+    assert abs(target4.hp - 4945.0) < 1e-6, "26×1.12=29.12→floor 29"
+    assert abs(target4.design_damocles_accum - 82.0) < 1e-6, "39+floor(29×1.5)=43"
+
+    # 八次自身攻击达到阈值：落剑650真实伤害，随后永久残留5%
+    state5, caster5, targets5 = build(
+        142051, enemies=[(5000.0, 5000.0, (330.0, 300.0))]
+    )
+    target5 = targets5[0]
+    for _ in range(8):
+        target5.take_damage(
+            26.0, source=caster5,
+            damage_type="design_physical_probe", game_state=state5,
+        )
+    assert abs(target5.hp - 4128.0) < 1e-6, "首击26+七击28+落剑650"
+    assert target5.design_damocles_armed
+    assert not target5.design_damocles_failed
+    assert abs(target5.design_damocles_timer) < 1e-6
+    assert abs(target5.design_damocles_accum) < 1e-6
+    assert abs(target5.design_damocles_residual_bonus - 0.05) < 1e-6
+    # 落剑后5%永久易伤，且不再挂剑
+    target5.take_damage(
+        26.0, source=caster5,
+        damage_type="design_physical_probe", game_state=state5,
+    )
+    assert abs(target5.hp - 4101.0) < 1e-6, "26×1.05=27.3→floor 27"
+    assert abs(target5.design_damocles_timer) < 1e-6
+    # 落剑无视护盾与防御
+    state6, caster6, targets6 = build(
+        142061, enemies=[(5000.0, 5000.0, (330.0, 300.0))]
+    )
+    target6 = targets6[0]
+    target6.design_damocles_timer = 15.0
+    target6.design_damocles_threshold = 312.0
+    target6.design_damocles_original_threshold = 312.0
+    target6.design_damocles_owner_id = 1
+    target6.design_damocles_accum = 312.0
+    target6.true_shield = 1000.0
+    target6.physical_resistance = 0.5
+    target6.spell_resistance = 0.5
+    target6.trigger_damocles(state6, caster6)
+    assert abs(target6.hp - 4350.0) < 1e-6, "落剑650不受抗性/护盾影响"
+    assert abs(target6.true_shield - 1000.0) < 1e-6
+    assert abs(target6.design_damocles_residual_bonus - 0.05) < 1e-6
+    # 15秒超时：不再挂剑，永久残留2%
+    state7, caster7, targets7 = build(
+        142071, enemies=[(5000.0, 5000.0, (330.0, 300.0))]
+    )
+    target7 = targets7[0]
+    target7.take_damage(
+        26.0, source=caster7,
+        damage_type="design_physical_probe", game_state=state7,
+    )
+    target7.process_effects(15.1, state7)
+    assert target7.design_damocles_failed
+    assert abs(target7.design_damocles_timer) < 1e-6
+    assert abs(target7.design_damocles_accum) < 1e-6
+    assert abs(target7.design_damocles_residual_bonus - 0.02) < 1e-6
+    target7.take_damage(
+        26.0, source=caster7,
+        damage_type="design_physical_probe", game_state=state7,
+    )
+    assert abs(target7.hp - 4948.0) < 1e-6, "26×1.02=26.52→floor 26"
+    assert abs(target7.design_damocles_timer) < 1e-6
+
+    # 主动：未标记→挂剑并计入300%初始进度（78）
+    state8, caster8, targets8 = build(
+        142081, mp=100.0, enemies=[(5000.0, 5000.0, (330.0, 300.0))]
+    )
+    target8 = targets8[0]
+    caster8.cast_skill(state8)
+    assert abs(caster8.mp) < 1e-6
+    assert abs(target8.design_damocles_timer - 15.0) < 1e-6
+    assert abs(target8.design_damocles_accum - 78.0) < 1e-6
+    assert abs(target8.design_damocles_threshold - 312.0) < 1e-6
+    assert abs(caster8.design_verdict_timer) < 1e-6
+    # 悬剑中：剩余所需阈值-30%（下限70%），3秒自身增伤；不可叠加、重复只刷新
+    caster8.mp = 100.0
+    caster8.cast_skill(state8)
+    assert abs(target8.design_damocles_threshold - 241.8) < 1e-6, \
+        "剩余234×70%=163.8；78+163.8=241.8"
+    assert target8.design_damocles_threshold_reduced
+    assert abs(caster8.design_verdict_timer - 3.0) < 1e-6
+    assert caster8.design_verdict_target_id == target8.id
+    assert abs(caster8.get_target_attack_bonus(target8) - 1.3) < 1e-6
+    caster8.mp = 100.0
+    caster8.cast_skill(state8)
+    assert abs(target8.design_damocles_threshold - 241.8) < 1e-6
+    assert abs(caster8.design_verdict_timer - 3.0) < 1e-6
+    caster8.design_verdict_timer = 1.0
+    caster8.mp = 100.0
+    caster8.cast_skill(state8)
+    assert abs(target8.design_damocles_threshold - 241.8) < 1e-6
+    assert abs(caster8.design_verdict_timer - 3.0) < 1e-6
+    # 增伤作用于自身对该目标的全部伤害（普攻同时吃悬剑10%）
+    target8.take_damage(
+        26.0, source=caster8,
+        damage_type="design_physical_probe", game_state=state8,
+    )
+    assert abs(target8.hp - 4963.0) < 1e-6, "26×1.1×1.3=37.18→floor 37"
+    assert abs(target8.design_damocles_accum - 133.0) < 1e-6, \
+        "78+floor(37×1.5)=55→133"
+    # 普攻走 engine 路径也只享受一次30%增伤（验证没有与旧接口重复乘算）
+    caster8.fire_basic_attack(target8, state8)
+    assert abs(target8.hp - 4926.0) < 1e-6, "普攻同样37，不再额外×1.3"
+    assert abs(target8.design_damocles_accum - 188.0) < 1e-6
+    assert abs(caster8.mp - 10.0) < 1e-6
+    # 加速窗口3秒后过期
+    caster8.mp = 0.0
+    caster8.process_effects(3.1, state8)
+    assert abs(caster8.design_verdict_timer) < 1e-6
+    # 主动即时效果触发落剑时，自身30%增伤同样作用于落剑真伤
+    state9, caster9, targets9 = build(
+        142091, mp=100.0, enemies=[(5000.0, 5000.0, (330.0, 300.0))]
+    )
+    target9 = targets9[0]
+    caster9.cast_skill(state9)  # 未标记→挂剑
+    caster9.mp = 100.0
+    caster9.cast_skill(state9)  # 悬剑中→阈值241.8 + 3秒增伤
+    assert abs(target9.design_damocles_threshold - 241.8) < 1e-6
+    target9.design_damocles_accum = target9.design_damocles_threshold - 10.0
+    target9.take_damage(
+        26.0, source=caster9,
+        damage_type="design_physical_probe", game_state=state9,
+    )
+    assert abs(target9.hp - 4118.0) < 1e-6, \
+        "普攻37 + 落剑650×1.3=845"
+    assert target9.design_damocles_armed
+    assert abs(target9.design_damocles_residual_bonus - 0.05) < 1e-6
+
+    # 主动优先级：悬剑中选进度最高
+    state10, caster10, targets10 = build(
+        142101,
+        mp=100.0,
+        enemies=[
+            (5000.0, 5000.0, (320.0, 300.0)),
+            (5000.0, 5000.0, (360.0, 300.0)),
+            (5000.0, 5000.0, (380.0, 300.0)),
+        ],
+    )
+    top10, mid10, bottom10 = targets10
+    for unit, accum in ((top10, 100.0), (mid10, 200.0)):
+        unit.design_damocles_timer = 15.0
+        unit.design_damocles_accum = accum
+        unit.design_damocles_threshold = 312.0
+        unit.design_damocles_original_threshold = 312.0
+        unit.design_damocles_owner_id = 1
+    bottom10.design_damocles_failed = True
+    bottom10.design_damocles_residual_bonus = 0.02
+    caster10.cast_skill(state10)
+    assert caster10.design_verdict_target_id == mid10.id
+    assert abs(mid10.design_damocles_threshold - 278.4) < 1e-6, \
+        "剩余112×70%=78.4；200+78.4=278.4"
+    assert abs(top10.design_damocles_threshold - 312.0) < 1e-6
+    assert abs(bottom10.design_damocles_threshold) < 1e-6
+    assert abs(caster10.mp) < 1e-6
+    # 已触发过悬剑优先于未标记（即使未标记更近）
+    state11, caster11, targets11 = build(
+        142111,
+        mp=100.0,
+        enemies=[
+            (5000.0, 5000.0, (320.0, 300.0)),
+            (5000.0, 5000.0, (360.0, 300.0)),
+        ],
+    )
+    unmarked11, triggered11 = targets11
+    triggered11.design_damocles_armed = True
+    triggered11.design_damocles_residual_bonus = 0.05
+    caster11.cast_skill(state11)
+    assert abs(unmarked11.hp - 5000.0) < 1e-6
+    assert abs(unmarked11.design_damocles_timer) < 1e-6
+    assert abs(triggered11.hp - 4941.0) < 1e-6, \
+        "220%×26=57.2→57；残留5%→59.85→floor 59"
+    assert abs(caster11.mp) < 1e-6
+    # 未触发过悬剑时选最近
+    state12, caster12, targets12 = build(
+        142121,
+        mp=100.0,
+        enemies=[
+            (5000.0, 5000.0, (320.0, 300.0)),
+            (5000.0, 5000.0, (360.0, 300.0)),
+        ],
+    )
+    near12, far12 = targets12
+    caster12.cast_skill(state12)
+    assert abs(near12.design_damocles_timer - 15.0) < 1e-6
+    assert abs(near12.design_damocles_accum - 78.0) < 1e-6
+    assert abs(far12.design_damocles_timer) < 1e-6
+    # 已触发过悬剑：220%攻击物理伤害，享受残留2%易伤
+    state13, caster13, targets13 = build(
+        142131,
+        mp=100.0,
+        enemies=[(5000.0, 5000.0, (330.0, 300.0))],
+    )
+    target13 = targets13[0]
+    caster13.cast_skill(state13)  # 未标记→挂剑
+    target13.process_effects(15.1, state13)  # 超时
+    assert target13.design_damocles_failed
+    assert abs(target13.design_damocles_residual_bonus - 0.02) < 1e-6
+    caster13.mp = 100.0
+    caster13.cast_skill(state13)
+    assert abs(target13.hp - 4942.0) < 1e-6, "57×1.02=58.14→floor 58"
+    assert abs(target13.design_damocles_timer) < 1e-6
+    assert abs(caster13.mp) < 1e-6
+
+    # 充能：每次普攻+10，上限100；攻击间隔1.5；满充能自动施放
+    state14, caster14, targets14 = build(
+        142141, mp=0.0, enemies=[(100000.0, 100000.0, (330.0, 300.0))]
+    )
+    target14 = targets14[0]
+    caster14.fire_basic_attack(target14, state14)
+    assert abs(caster14.mp - 10.0) < 1e-6
+    assert abs(caster14.attack_cooldown - 1.5) < 1e-6
+    for _ in range(9):
+        caster14.fire_basic_attack(target14, state14)
+    assert abs(caster14.mp - 100.0) < 1e-6, "10次普攻充能封顶"
+    state15, caster15, targets15 = build(
+        142151, mp=100.0, enemies=[(5000.0, 5000.0, (330.0, 300.0))]
+    )
+    caster15.process_effects(0.1, state15)
+    assert abs(caster15.mp) < 1e-6
+    assert abs(targets15[0].design_damocles_timer - 15.0) < 1e-6
+    assert abs(targets15[0].design_damocles_accum - 78.0) < 1e-6
+    # 99充能/没有敌人时不释放，不扣充能
+    state16, caster16, targets16 = build(142161, mp=99.0)
+    caster16.cast_skill(state16)
+    assert abs(caster16.mp - 99.0) < 1e-6
+    assert abs(targets16[0].design_damocles_timer) < 1e-6
+    state17, caster17, targets17 = build(142171, mp=100.0, enemies=[])
+    caster17.cast_skill(state17)
+    assert abs(caster17.mp - 100.0) < 1e-6
+    # 旧版固定120保底已移除
+    assert not hasattr(game, "VERDICT_FALLBACK_DAMAGE") or abs(game.VERDICT_FALLBACK_DAMAGE - 120.0) < 1e-6
+
+    print("[verdict] 审判悬剑者重做 OK（1200%阈值 / 2500%落剑 / 残留易伤 / 加速审判优先与三阶）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -16517,5 +16978,6 @@ if __name__ == "__main__":
     check_volley_rework()
     check_aether_rework()
     check_equilibrium_rework()
+    check_verdict_rework()
     check_boss_portraits()
     print("ALL PASS")

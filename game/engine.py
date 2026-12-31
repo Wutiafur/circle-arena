@@ -5349,7 +5349,13 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.on_attack_committed()
         return
     repeats = max(1, int(attacker.config.get("attack_repeat", 1)))
-    damage = attacker.get_current_basic_damage() * attacker.get_target_attack_bonus(target)
+    # 142 的加速增伤已统一在 take_damage 中按“所有伤害”结算，这里避免普攻重复乘算。
+    basic_target_bonus = (
+        1.0
+        if attacker.job_name == VERDICT_JOB_NAME
+        else attacker.get_target_attack_bonus(target)
+    )
+    damage = attacker.get_current_basic_damage() * basic_target_bonus
     if role_num == 136:
         # 136 血岩巨像【岩拳】：额外附带100%基础攻击力的物理伤害，
         # 与基础普攻伤害合并为同一次同步结算，均视为普攻伤害。
@@ -6585,27 +6591,106 @@ def cast_design_skill(caster, game_state, token=None):
         if burst_hits > 0:
             spawn_attack_impact(game_state, caster.pos, (255, 214, 170), radius=RESURGENT_BURST_RADIUS * 0.35, thickness=2, burst_count=10)
     elif token == "accel_verdict":
-        # 142 审判悬剑者【加速审判】：悬剑剩余阈值 -30% 并自身对其 +30% 伤害；悬剑已用则保底 120 物理伤害
-        verdict_target = select_nearest_enemy(caster, game_state["characters"])
-        if verdict_target is None:
+        # 142 审判悬剑者【加速审判】：悬剑中→削减剩余阈值并3秒增伤；已触发→220%物理；未标记→挂剑+300%进度
+        if caster.mp + 1e-6 < VERDICT_CHARGE_MAX:
             return False
-        if isinstance(verdict_target, Character) and verdict_target.design_damocles_timer > 0:
-            verdict_target.design_damocles_threshold = max(
-                VERDICT_THRESHOLD * VERDICT_THRESHOLD_RATIO,
-                verdict_target.design_damocles_threshold * VERDICT_THRESHOLD_RATIO,
+        verdict_enemies = [
+            unit
+            for unit in game_state.get("characters", [])
+            if getattr(unit, "alive", False)
+            and getattr(unit, "owner_id", None) != caster.owner_id
+        ]
+        if not verdict_enemies:
+            return False
+        def _verdict_dist_sq(unit):
+            return (unit.pos - caster.pos).length_squared() if hasattr(unit, "pos") else 0.0
+        sword_targets = [
+            unit for unit in verdict_enemies
+            if getattr(unit, "design_damocles_timer", 0.0) > 0
+        ]
+        if sword_targets:
+            verdict_target = max(
+                sword_targets,
+                key=lambda unit: (
+                    float(getattr(unit, "design_damocles_accum", 0.0)),
+                    -_verdict_dist_sq(unit),
+                    -getattr(unit, "id", 0),
+                ),
             )
+        else:
+            triggered_targets = [
+                unit for unit in verdict_enemies
+                if getattr(unit, "design_damocles_armed", False)
+                or getattr(unit, "design_damocles_failed", False)
+                or float(getattr(unit, "design_damocles_residual_bonus", 0.0)) > 0
+            ]
+            if triggered_targets:
+                verdict_target = min(
+                    triggered_targets,
+                    key=lambda unit: (_verdict_dist_sq(unit), getattr(unit, "id", 0)),
+                )
+            else:
+                unmarked_targets = [
+                    unit for unit in verdict_enemies
+                    if getattr(unit, "design_damocles_timer", 0.0) <= 0
+                    and not getattr(unit, "design_damocles_armed", False)
+                    and not getattr(unit, "design_damocles_failed", False)
+                ] or verdict_enemies
+                verdict_target = min(
+                    unmarked_targets,
+                    key=lambda unit: (_verdict_dist_sq(unit), getattr(unit, "id", 0)),
+                )
+        caster.mp = 0.0
+        if isinstance(verdict_target, Character) and verdict_target.design_damocles_timer > 0:
+            if not verdict_target.design_damocles_threshold_reduced:
+                original_threshold = float(
+                    verdict_target.design_damocles_original_threshold
+                    or verdict_target.design_damocles_threshold
+                )
+                remaining_needed = max(
+                    0.0,
+                    float(verdict_target.design_damocles_threshold)
+                    - float(verdict_target.design_damocles_accum),
+                )
+                verdict_target.design_damocles_threshold = max(
+                    original_threshold * VERDICT_THRESHOLD_RATIO,
+                    float(verdict_target.design_damocles_accum)
+                    + remaining_needed * VERDICT_THRESHOLD_RATIO,
+                )
+                verdict_target.design_damocles_threshold_reduced = True
             caster.design_verdict_target_id = verdict_target.id
             caster.design_verdict_timer = VERDICT_HASTE_DURATION
             game_state["beam_events"].append(BeamEvent(caster.pos, verdict_target.pos, VERDICT_HILITE_COLOR))
             spawn_attack_impact(game_state, verdict_target.pos, VERDICT_COLOR, radius=16, thickness=3, burst_count=12)
-        else:
+        elif (
+            isinstance(verdict_target, Character)
+            and (
+                verdict_target.design_damocles_armed
+                or verdict_target.design_damocles_failed
+                or verdict_target.design_damocles_residual_bonus > 0
+            )
+        ):
+            verdict_damage = float(
+                math.floor(
+                    caster.base_attack_damage * VERDICT_ACTIVE_DAMAGE_RATIO
+                )
+            )
             verdict_target.take_damage(
-                VERDICT_FALLBACK_DAMAGE,
+                verdict_damage,
                 source=caster,
                 damage_type="design_physical_verdict_strike",
                 game_state=game_state,
             )
             spawn_attack_impact(game_state, verdict_target.pos, VERDICT_COLOR, radius=14, thickness=3, burst_count=10)
+        else:
+            verdict_target.arm_damocles(caster, game_state)
+            verdict_target.design_damocles_accum += float(
+                math.floor(
+                    caster.base_attack_damage
+                    * VERDICT_ACTIVE_INITIAL_PROGRESS_RATIO
+                )
+            )
+            spawn_attack_impact(game_state, verdict_target.pos, VERDICT_HILITE_COLOR, radius=16, thickness=3, burst_count=12)
     elif token == "jurist_ban":
         # 141 蓝律巫祝【断律裁决】：目标 3 秒内无法获得 MP；期间施法额外眩晕 1 秒并受 8% 最大生命伤害
         ban_target = select_nearest_enemy(caster, game_state["characters"])
