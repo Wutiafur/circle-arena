@@ -4471,6 +4471,14 @@ class DesignSummon(_TargetableProps):
                 if self.owner is not None and hasattr(self.owner, "design_soul_blade_timer"):
                     self.owner.design_soul_blade_timer = SOUL_BLADE_RESPAWN_DELAY
             return amount
+        # 152 碎墙力士【蛮力】：对任意敌方目标的伤害加成同样作用于召唤物
+        if (
+            source is not None
+            and callable(getattr(source, "is_rampart_breaker", None))
+            and source.is_rampart_breaker()
+        ):
+            amount *= source.rampart_damage_multiplier()
+            amount = float(math.floor(amount + 1e-9))
         pre_damage_hp = self.hp
         self.hp -= amount
         handle_equilibrium_thresholds(self, pre_damage_hp, source if hasattr(source, "on_damage_dealt") else getattr(source, "owner", None), game_state, ignore_equilibrium_thresholds=ignore_equilibrium_thresholds)
@@ -5988,7 +5996,7 @@ def fire_design_basic_attack(attacker, target, game_state):
         attacker.on_attack_committed()
         return
     if role_num == 153:
-        # 153 圣拳战医【圣拳】：常态 100%，圣战姿态下 200% + 身后 40x40 矩形溅射 80%
+        # 153 圣拳战医【圣拳】：常态 100%，圣战姿态下 240% + 身后 40x40 矩形溅射 80%
         direction = target.pos - attacker.pos
         if direction.length_squared() <= 1e-6:
             direction = random_unit_vector()
@@ -6002,29 +6010,29 @@ def fire_design_basic_attack(attacker, target, game_state):
         )
         stance = attacker.design_medic_stance
         base_damage = attacker.get_current_basic_damage()
-        crit = stance and random.random() < MEDIC_STANCE_CRIT_CHANCE
-        crit_mult = MEDIC_CRIT_MULT if crit else 1.0
-        main_damage = base_damage * (MEDIC_STANCE_DAMAGE_MULT if stance else 1.0) * crit_mult
+        main_damage = float(
+            math.floor(
+                base_damage
+                * (MEDIC_STANCE_DAMAGE_MULT if stance else 1.0)
+                + 1e-9
+            )
+        )
         dealt = target.take_damage(
             main_damage * attacker.get_target_attack_bonus(target),
             source=attacker,
             damage_type="design_physical_holy_fist",
             game_state=game_state,
         )
-        if crit and game_state is not None:
-            spawn_damage_text(game_state, target, 0.0, text="暴击!", color=MEDIC_COLOR_DEEP)
-        if dealt > 0:
-            apply_design_hit_effects(attacker, target, game_state, True)
-            attacker.medic_on_hit(dealt, target, game_state)
-            if stance:
-                attacker.add_medic_warwound(MEDIC_STANCE_HIT_BONUS_PER_ENEMY)
-            spawn_attack_impact(game_state, target.pos, MEDIC_COLOR, radius=12, thickness=2, burst_count=8)
         if stance:
-            # 溅射：目标身后 40 距离、宽 40 的矩形
+            # 溅射：目标身后40距离、宽40的矩形（不会命中主目标；不触发包扎/战伤/充能）
             splash_origin = pygame.Vector2(target.pos)
             axis_u = direction
             axis_v = pygame.Vector2(-axis_u.y, axis_u.x)
-            splash_damage = base_damage * MEDIC_STANCE_SPLASH_MULT
+            splash_damage = float(
+                math.floor(
+                    base_damage * MEDIC_STANCE_SPLASH_MULT + 1e-9
+                )
+            )
             for unit in get_targetables(game_state):
                 if not unit.alive or unit.owner_id == attacker.owner_id or unit is target:
                     continue
@@ -6037,10 +6045,21 @@ def fire_design_basic_attack(attacker, target, game_state):
                 if across > MEDIC_STANCE_SPLASH_HALF_WIDTH + body:
                     continue
                 unit.take_damage(
-                    splash_damage * crit_mult, source=attacker, damage_type="design_physical_holy_splash", game_state=game_state
+                    splash_damage,
+                    source=attacker,
+                    damage_type="design_physical_holy_splash",
+                    game_state=game_state,
                 )
-                attacker.add_medic_warwound(MEDIC_STANCE_HIT_BONUS_PER_ENEMY)
                 spawn_attack_impact(game_state, unit.pos, MEDIC_COLOR_DEEP, radius=10, thickness=2, burst_count=6)
+        # 普攻结算顺序：主目标伤害→溅射→英雄战地包扎→姿态命中+16战伤→+10MP
+        if dealt > 0:
+            apply_design_hit_effects(attacker, target, game_state, True)
+            if isinstance(target, Character) and target.owner_id != attacker.owner_id:
+                attacker.medic_on_hit(dealt, target, game_state)
+            if stance:
+                attacker.add_medic_warwound(MEDIC_STANCE_HIT_WARWOUND)
+            attacker.gain_mp(MEDIC_CHARGE_PER_ATTACK, "medic_hit")
+            spawn_attack_impact(game_state, target.pos, MEDIC_COLOR, radius=12, thickness=2, burst_count=8)
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
@@ -8461,9 +8480,12 @@ def cast_design_skill(caster, game_state, token=None):
             else:
                 caster.apply_snow_mark(nearest, 1, game_state)
     elif token == "battle_stance":
-        # 153 圣拳战医【圣战姿态】：战伤 ≥30 才能开启，否则不消耗充能
+        # 153 圣拳战医【圣战姿态】：MP满且战伤≥30才能开启；释放清空MP
+        if caster.mp + 1e-6 < MEDIC_CHARGE_MAX:
+            return False
         if caster.design_medic_warwound < MEDIC_STANCE_MIN_WARWOUND:
             return False
+        caster.mp = 0.0
         caster.begin_medic_stance()
         spawn_attack_impact(game_state, caster.pos, MEDIC_COLOR_DEEP, radius=36, thickness=4, burst_count=18)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.08)

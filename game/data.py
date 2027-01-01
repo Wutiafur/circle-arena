@@ -5273,7 +5273,13 @@ def get_skill_damage_rows(job_name):
     elif job_name == "DesignRole156_breakpoint_duelist":
         rows.append(("追击伤害", "攻击力 × 破层数"))
     elif job_name == "DesignRole153_battle_medic":
-        rows.append(("战伤累积", f"上限 {MEDIC_WARWOUND_MAX:g} 层"))
+        rows.extend([
+            ("战地包扎", "圣拳命中敌方英雄：实际伤害60%自愈（取整），溢出转自身战伤；120内最低血友方英雄等量治疗，溢出转自身战伤；非英雄仅受伤；不触发MP"),
+            ("战伤", "自身每获得1点实际治疗+1战伤（含包扎自愈、友方溢出、外界治疗）；上限100/无衰减"),
+            ("圣战姿态", "MP满100且战伤≥30；清空MP；每秒消耗20、不足20立即结束；重复释放仅重置消耗计时"),
+            ("姿态圣拳", "主目标240%基础攻击物理（27→64）；主目标身后40×40其他敌人80%（27→21）；溅射不包扎/不战伤/不充能"),
+            ("命中回复", "主目标命中+16战伤（仅姿态）；命中敌方+10MP；上限100"),
+        ])
     return rows
 
 
@@ -7354,6 +7360,8 @@ MEDIC_JOB_NAME = "DesignRole153_battle_medic"
 MEDIC_LIFESTEAL_RATIO = 0.60
 MEDIC_SHARE_RATIO = 1.00
 MEDIC_SHARE_RADIUS = 120.0
+MEDIC_CHARGE_MAX = 100.0
+MEDIC_CHARGE_PER_ATTACK = 10.0
 MEDIC_WARWOUND_MAX = 100.0
 MEDIC_STANCE_MIN_WARWOUND = 30.0
 MEDIC_STANCE_DRAIN = 20.0
@@ -7527,6 +7535,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole150_arcweaver": 100.0,
     # 152 碎墙力士：主动充能/MP上限100（每次普攻命中+8）
     "DesignRole152_rampart_breaker": 100.0,
+    # 153 圣拳战医：主动充能/MP上限100（每次普攻命中+10）
+    "DesignRole153_battle_medic": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽
     "DesignRole141_mana_jurist": 130.0,
     # 巨兽：挨打频率极高，80 点池子会被固定抽蓝过度克制，回调到 90
@@ -7617,6 +7627,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole150_arcweaver": 10.0,
     # 152 碎墙力士：每次普攻命中敌方固定+8主动充能
     "DesignRole152_rampart_breaker": 8.0,
+    # 153 圣拳战医：每次普攻命中敌方固定+10主动充能
+    "DesignRole153_battle_medic": 10.0,
 }
 
 

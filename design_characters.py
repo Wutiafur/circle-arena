@@ -346,8 +346,8 @@ ROLE_CONFIG_OVERRIDES = {
     153: {
         "skill_token": "battle_stance",
         "basic_damage_kind": "physical",
-        "mp_mode": "damage_dealt_scaled",
-        "mp_rate": 0.5,
+        "mp_mode": "attack_count",
+        "mp_rate": 10.0,
         "attack_type": "melee",
         "attack_range": 48.0,
         "shape": "holy_fist",

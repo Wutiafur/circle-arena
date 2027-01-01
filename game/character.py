@@ -751,8 +751,9 @@ class Character:
         # 153 圣拳战医：战伤资源 + 圣战姿态
         self.design_medic_warwound = 0.0
         self.design_medic_stance = False
+        self.design_medic_stance_tick = 0.0
         self.design_medic_flash = 0.0
-        self.design_medic_last_stand_uses = MEDIC_LAST_STAND_USES if self.job_name == MEDIC_JOB_NAME else 0
+        self.design_medic_last_stand_uses = 0
         # 154 雪球术士：霜标 / 雪球弹射状态机
         self.design_snow_mark = 0
         self.design_snow_mark_timer = 0.0
@@ -7136,18 +7137,45 @@ class Character:
         return self.job_name == MEDIC_JOB_NAME
 
     def add_medic_warwound(self, amount):
+        amount = float(math.floor(max(0.0, float(amount)) + 1e-9))
         if amount <= 0:
             return
-        self.design_medic_warwound = min(MEDIC_WARWOUND_MAX, self.design_medic_warwound + float(amount))
+        self.design_medic_warwound = float(
+            math.floor(
+                min(
+                    MEDIC_WARWOUND_MAX,
+                    float(self.design_medic_warwound) + amount,
+                )
+                + 1e-9
+            )
+        )
 
     def medic_on_hit(self, dealt, target=None, game_state=None):
-        """【战地包扎】：实际伤害的 35% 自愈，其中 50% 分给最近的残血友方；溢出转战伤。"""
+        """【战地包扎】：实际伤害60%自愈并等量分享给120内最低血友方英雄；双方溢出归自身战伤。"""
         if not self.is_battle_medic() or dealt <= 0:
             return 0.0
-        heal_amount = dealt * MEDIC_LIFESTEAL_RATIO
+        heal_amount = float(
+            math.floor(
+                float(dealt) * MEDIC_LIFESTEAL_RATIO + 1e-9
+            )
+        )
+        if heal_amount <= 0:
+            return 0.0
         healed_self = self.heal(heal_amount)
-        warwound_gain = heal_amount  # 满血溢出也全额计入战伤
-        shared = heal_amount * MEDIC_SHARE_RATIO
+        if game_state is not None and healed_self > 0:
+            spawn_attack_impact(
+                game_state, self.pos, MEDIC_COLOR,
+                radius=10, thickness=2, burst_count=6,
+            )
+        actual_self = float(
+            math.floor(max(0.0, float(healed_self)) + 1e-9)
+        )
+        warwound_gain = max(0.0, heal_amount - actual_self)
+        shared = float(
+            math.floor(
+                heal_amount * MEDIC_SHARE_RATIO + 1e-9
+            )
+        )
         if shared > 0 and game_state is not None:
             allies = [
                 unit
@@ -7156,38 +7184,61 @@ class Character:
                 and unit is not self
                 and unit.owner_id == self.owner_id
                 and isinstance(unit, Character)
-                and (unit.pos - self.pos).length() <= MEDIC_SHARE_RADIUS + getattr(unit, "radius", 0.0)
-                and unit.hp < unit.max_hp
+                and (unit.pos - self.pos).length() <= MEDIC_SHARE_RADIUS
             ]
             if allies:
                 ally = min(allies, key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - self.pos).length_squared()))
                 healed_ally = ally.heal(shared)
-                warwound_gain += healed_ally
+                actual_ally = float(
+                    math.floor(max(0.0, float(healed_ally)) + 1e-9)
+                )
+                warwound_gain += max(0.0, shared - actual_ally)
                 if game_state is not None:
                     game_state["beam_events"].append(BeamEvent(self.pos, ally.pos, MEDIC_COLOR))
-        if self.design_medic_stance:
-            warwound_gain += MEDIC_STANCE_HIT_WARWOUND
-        self.add_medic_warwound(warwound_gain)
+                    spawn_attack_impact(
+                        game_state, ally.pos, MEDIC_COLOR,
+                        radius=9, thickness=2, burst_count=5,
+                    )
+        if warwound_gain > 0:
+            self.add_medic_warwound(warwound_gain)
         self.design_medic_flash = 0.25
         return healed_self
 
     def begin_medic_stance(self):
         self.design_medic_stance = True
+        self.design_medic_stance_tick = 0.0
         self.design_medic_flash = 0.3
 
     def update_medic(self, dt, game_state=None):
-        """153 圣拳战医：圣战姿态按秒消耗战伤，耗尽即结束。"""
+        """153 圣拳战医：圣战姿态每自然秒消耗20战伤；不足20立即结束。"""
         if self.design_medic_flash > 0:
             self.design_medic_flash = max(0.0, self.design_medic_flash - dt)
         if not self.design_medic_stance:
+            self.design_medic_stance_tick = 0.0
             return
         if not self.alive:
             self.design_medic_stance = False
             self.design_medic_warwound = 0.0
+            self.design_medic_stance_tick = 0.0
             return
-        self.design_medic_warwound = max(0.0, self.design_medic_warwound - MEDIC_STANCE_DRAIN * dt)
-        if self.design_medic_warwound <= 0:
+        if self.design_medic_warwound < MEDIC_STANCE_DRAIN:
             self.design_medic_stance = False
+            self.design_medic_stance_tick = 0.0
+            return
+        self.design_medic_stance_tick += dt
+        while self.design_medic_stance_tick >= 1.0 - 1e-9:
+            self.design_medic_stance_tick -= 1.0
+            if self.design_medic_warwound < MEDIC_STANCE_DRAIN:
+                self.design_medic_stance = False
+                self.design_medic_stance_tick = 0.0
+                break
+            self.design_medic_warwound = max(
+                0.0, self.design_medic_warwound - MEDIC_STANCE_DRAIN
+            )
+            if self.design_medic_warwound < MEDIC_STANCE_MIN_WARWOUND:
+                self.design_medic_stance = False
+                self.design_medic_stance_tick = 0.0
+                break
 
     def is_snowball_mage(self):
         return self.job_name == SNOWBALL_JOB_NAME
@@ -9760,6 +9811,7 @@ class Character:
             and self.job_name != RESONANCE_JOB_NAME
             and self.job_name != ARCAVER_JOB_NAME
             and self.job_name != RAMPART_JOB_NAME
+            and self.job_name != MEDIC_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -10060,6 +10112,11 @@ class Character:
                         lifetime=0.45,
                     )
                 )
+        # 153 圣拳战医【战伤】：自身每获得1点实际治疗量积累1点战伤（不触发额外MP）
+        if healed > 0 and self.is_battle_medic():
+            self.add_medic_warwound(
+                float(math.floor(float(healed) + 1e-9))
+            )
         # 149 共鸣咏者【慈光共鸣】：把「有角色获得治疗」这一事件广播给场上的共鸣咏者
         if healed > 0:
             notify_heal_observed(self, healed)
@@ -11198,9 +11255,6 @@ class Character:
         # 159 针刺游骑：闪身后的短暂无敌
         if self.design_needle_invuln > 0 and not is_true_damage:
             return 0.0
-        # 153 圣拳战医：圣战姿态期间受到伤害 -25%
-        if self.is_battle_medic() and self.design_medic_stance and not is_true_damage:
-            damage *= max(0.0, 1.0 - MEDIC_STANCE_REDUCTION)
         # 150 电弧织者：电能环持续期间自身受到的所有伤害 -40%
         if self.is_arcweaver() and self.design_arc_ring_timer > 0:
             damage *= max(0.0, 1.0 - ARC_RING_SELF_REDUCTION)
@@ -11531,6 +11585,7 @@ class Character:
                 TWINSHADE_JOB_NAME,
                 ARCAVER_JOB_NAME,
                 RAMPART_JOB_NAME,
+                MEDIC_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -12132,6 +12187,11 @@ class Character:
             # 152 碎墙力士：阵亡时蓄力取消并释放擒抱目标
             if self.is_rampart_breaker():
                 self.rampart_interrupt_charge()
+            # 153 圣拳战医：阵亡时姿态结束、战伤清空
+            if self.is_battle_medic():
+                self.design_medic_stance = False
+                self.design_medic_warwound = 0.0
+                self.design_medic_stance_tick = 0.0
             if self.job_name == BASTION_JOB_NAME:
                 self.set_bastion_charge(0.0)
             if self.job_name == COLOSSUS_JOB_NAME:
@@ -16439,6 +16499,34 @@ class Character:
             if self.design_medic_stance:
                 pulse = 0.5 + 0.5 * math.sin(self.design_medic_flash * 20.0 + self.pos.x * 0.05)
                 pygame.draw.circle(surface, (*MEDIC_COLOR_DEEP, int(120 + 90 * pulse)), center, round(self.radius + 8), 2)
+                pygame.draw.circle(surface, (232, 96, 58), center, round(self.radius + 13 + pulse * 3), 1)
+                for flame_index in range(5):
+                    flame_angle = math.tau * flame_index / 5.0 + self.design_medic_stance_tick * 2.0
+                    flame_pos = (
+                        round(self.pos.x + math.cos(flame_angle) * (self.radius + 16)),
+                        round(self.pos.y - 8 + math.sin(flame_angle) * (self.radius + 6)),
+                    )
+                    pygame.draw.circle(surface, (242, 158, 82), flame_pos, 3)
+            if self.design_medic_flash > 0:
+                flash_ratio = min(1.0, self.design_medic_flash / 0.3)
+                pygame.draw.circle(surface, (255, 242, 198), center, round(self.radius + 10 + flash_ratio * 10), 2)
+            # 战伤能量条：淡金→金红→亮红
+            warwound_ratio = clamp(self.design_medic_warwound / MEDIC_WARWOUND_MAX, 0.0, 1.0)
+            bar_width = 42
+            bar_x = center[0] - bar_width // 2
+            bar_y = center[1] + self.radius + 12
+            pygame.draw.rect(surface, (46, 38, 34), (bar_x - 2, bar_y - 2, bar_width + 4, 8), border_radius=3)
+            pygame.draw.rect(surface, (88, 62, 44), (bar_x, bar_y, bar_width, 4), border_radius=2)
+            if warwound_ratio > 0:
+                if warwound_ratio >= 1.0:
+                    bar_color = (238, 72, 52)
+                elif warwound_ratio >= 0.5:
+                    bar_color = (230, 132, 66)
+                else:
+                    bar_color = (238, 198, 116)
+                fill_width = max(1, int(bar_width * warwound_ratio))
+                pygame.draw.rect(surface, bar_color, (bar_x, bar_y, fill_width, 4), border_radius=2)
+                pygame.draw.circle(surface, bar_color, (bar_x + fill_width, bar_y + 2), 3)
         # 152 碎墙力士：失衡尘土 / 擒抱岩纹 / 投掷尘尾 / 蛮力岩甲
         if getattr(self, "design_rampart_imbalance_timer", 0.0) > 0:
             dust_pulse = 0.5 + 0.5 * math.sin(self.design_rampart_imbalance_timer * 10.0)

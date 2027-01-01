@@ -20873,6 +20873,318 @@ def check_rampart_breaker_rework():
     print("[rampart] 碎墙力士重做 OK（英雄失衡 / 任意蛮力 / 擒抱打断 / 撞墙59+5秒 / 无墙600）")
 
 
+def check_battle_medic_rework():
+    """圣拳战医：战地包扎、战伤资源与圣战姿态。"""
+    from game.character import Character
+
+    job = "DesignRole153_battle_medic"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "圣拳战医"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1700.0) < 1e-6
+    assert abs(data["attack_damage"] - 27.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.95) < 1e-6
+    assert abs(data["move_speed"] - 105.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert abs(game.MEDIC_LIFESTEAL_RATIO - 0.60) < 1e-6
+    assert abs(game.MEDIC_SHARE_RATIO - 1.0) < 1e-6
+    assert abs(game.MEDIC_SHARE_RADIUS - 120.0) < 1e-6
+    assert abs(game.MEDIC_WARWOUND_MAX - 100.0) < 1e-6
+    assert abs(game.MEDIC_STANCE_MIN_WARWOUND - 30.0) < 1e-6
+    assert abs(game.MEDIC_STANCE_DRAIN - 20.0) < 1e-6
+    assert abs(game.MEDIC_STANCE_DAMAGE_MULT - 2.4) < 1e-6
+    assert abs(game.MEDIC_STANCE_SPLASH_MULT - 0.8) < 1e-6
+    assert abs(game.MEDIC_STANCE_SPLASH_LENGTH - 40.0) < 1e-6
+    assert abs(game.MEDIC_STANCE_SPLASH_HALF_WIDTH - 20.0) < 1e-6
+    assert abs(game.MEDIC_STANCE_HIT_WARWOUND - 16.0) < 1e-6
+    assert abs(game.MEDIC_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.MEDIC_CHARGE_PER_ATTACK - 10.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻命中敌方目标回复 10 点主动充能",
+        "MP上限100",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "圣拳战医充能文案缺少: %s" % phrase
+    assert "每造成10伤害" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "圣拳命中敌方英雄单位时触发",
+        "本次实际伤害的 60% 治疗自身",
+        "溢出部分转【战伤】",
+        "生命比例最低的 1 名友方英雄（不含自身）施加等量治疗",
+        "溢出部分同样归入自身战伤",
+        "对召唤物、旗帜、装置等非英雄单位只造成伤害，不触发治疗",
+        "被动产生的治疗不回复 MP",
+        "自身每获得 1 点实际治疗量",
+        "上限 100 点，超出作废，无自然衰减",
+        "每自然秒固定消耗 20 点战伤",
+        "当前战伤不足 20 点时姿态立即结束",
+        "普攻命中主目标额外回复 16 点战伤（仅姿态）",
+        "释放条件为 MP 满 100 且战伤≥30",
+        "240% 基础攻击力物理伤害（27→64.8，向下取整64）",
+        "身后延伸 40 距离、宽 40",
+        "80% 基础攻击力物理伤害（27→21.6，取整21）",
+        "溅射不命中主目标、不触发战地包扎、不回复战伤、不回复 MP",
+        "重复释放仅重置每秒消耗计时，不刷新战伤数值",
+        "不提供额外减伤/暴击/免死",
+    ):
+        assert phrase in description, "圣拳战医技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "战地包扎 圣拳命中敌方英雄：实际伤害60%自愈（取整），溢出转自身战伤；120内最低血友方英雄等量治疗，溢出转自身战伤；非英雄仅受伤；不触发MP",
+        "战伤 自身每获得1点实际治疗+1战伤（含包扎自愈、友方溢出、外界治疗）；上限100/无衰减",
+        "圣战姿态 MP满100且战伤≥30；清空MP；每秒消耗20、不足20立即结束；重复释放仅重置消耗计时",
+        "姿态圣拳 主目标240%基础攻击物理（27→64）；主目标身后40×40其他敌人80%（27→21）；溅射不包扎/不战伤/不充能",
+        "命中回复 主目标命中+16战伤（仅姿态）；命中敌方+10MP；上限100",
+    ):
+        assert phrase in rows_text, "圣拳战医技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        caster_hp=1700.0,
+        allies=None,
+        enemies=None,
+        summons=None,
+    ):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1700.0
+        caster.hp = float(caster_hp)
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        ally_units = []
+        enemy_units = []
+        for index, (hp, max_hp, pos) in enumerate(
+            allies if allies is not None else [(2000.0, 2000.0, (330.0, 300.0))]
+        ):
+            ally = Character(
+                "DesignRole79_outlaw", id_base + 20 + index, pos, owner_id=1
+            )
+            ally.spawn_fx_timer = 0.0
+            ally.max_hp = float(max_hp)
+            ally.hp = float(hp)
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.base_physical_resistance = 1.0
+            ally.base_spell_resistance = 1.0
+            units.append(ally)
+            ally_units.append(ally)
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (345.0, 300.0))]
+        ):
+            enemy = Character(
+                "DesignRole79_outlaw", id_base + 40 + index, pos, owner_id=2
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.max_hp = float(max_hp)
+            enemy.hp = float(hp)
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.base_physical_resistance = 1.0
+            enemy.base_spell_resistance = 1.0
+            units.append(enemy)
+            enemy_units.append(enemy)
+        state["characters"] = units
+        state["design_summons"] = []
+        for spec in summons or []:
+            owner = enemy_units[0] if enemy_units else Character(
+                "DesignRole79_outlaw", id_base + 90, (700.0, 700.0), owner_id=2
+            )
+            summon = game.DesignSummon(owner, "wolf", spec["pos"])
+            summon.hp = float(spec.get("hp", summon.hp))
+            summon.max_hp = float(spec.get("max_hp", summon.max_hp))
+            state["design_summons"].append(summon)
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, ally_units, enemy_units, state["design_summons"]
+
+    # 普攻（常态）英雄：27伤害；自身/友方满血各溢出16→自身战伤32；+10MP；无姿态+16
+    state0, caster0, allies0, enemies0, _summons0 = build(153001)
+    target0 = enemies0[0]
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(target0.hp - 4973.0) < 1e-6
+    assert abs(caster0.hp - 1700.0) < 1e-6
+    assert abs(allies0[0].hp - 2000.0) < 1e-6
+    assert abs(caster0.design_medic_warwound - 32.0) < 1e-6
+    assert abs(caster0.mp - 10.0) < 1e-6, "治疗不再额外回复MP"
+    assert not caster0.design_medic_stance
+    # 自身与友方均未满：各自实际回复16；友方实际治疗不额外转自身战伤
+    state0b, caster0b, allies0b, enemies0b, _summons0b = build(
+        153002, caster_hp=1600.0, allies=[(900.0, 2000.0, (330.0, 300.0))]
+    )
+    caster0b.fire_basic_attack(enemies0b[0], state0b)
+    assert abs(caster0b.hp - 1616.0) < 1e-6
+    assert abs(allies0b[0].hp - 916.0) < 1e-6
+    assert abs(caster0b.design_medic_warwound - 16.0) < 1e-6
+    assert abs(caster0b.mp - 10.0) < 1e-6
+    # 友方选择：120内生命比例最低的英雄
+    state0c, caster0c, allies0c, enemies0c, _summons0c = build(
+        153003,
+        caster_hp=1700.0,
+        allies=[
+            (500.0, 1000.0, (315.0, 300.0)),
+            (800.0, 2000.0, (330.0, 300.0)),
+        ],
+    )
+    caster0c.fire_basic_attack(enemies0c[0], state0c)
+    assert abs(allies0c[0].hp - 500.0) < 1e-6
+    assert abs(allies0c[1].hp - 816.0) < 1e-6
+    # 非英雄：只造成27伤害、+10MP，不治疗、不叠战伤
+    state1, caster1, allies1, _enemies1, summons1 = build(
+        153011,
+        summons=[{"pos": (345.0, 300.0), "hp": 100.0, "max_hp": 100.0}],
+    )
+    caster1.fire_basic_attack(summons1[0], state1)
+    assert abs(summons1[0].hp - 73.0) < 1e-6
+    assert abs(caster1.hp - 1700.0) < 1e-6
+    assert abs(allies1[0].hp - 2000.0) < 1e-6
+    assert abs(caster1.design_medic_warwound) < 1e-6
+    assert abs(caster1.mp - 10.0) < 1e-6
+    # 外界治疗→战伤（实际治疗量），不回复MP；上限100；无自然衰减
+    state2, caster2, _allies2, _enemies2, _summons2 = build(
+        153021, caster_hp=1600.0
+    )
+    caster2.heal(50.0)
+    assert abs(caster2.hp - 1650.0) < 1e-6
+    assert abs(caster2.design_medic_warwound - 50.0) < 1e-6
+    assert abs(caster2.mp) < 1e-6
+    caster2.design_medic_warwound = 99.0
+    caster2.add_medic_warwound(10.0)
+    assert abs(caster2.design_medic_warwound - 100.0) < 1e-6
+    caster2.update_medic(1.0, state2)
+    assert abs(caster2.design_medic_warwound - 100.0) < 1e-6, "无自然衰减"
+
+    # 姿态门槛：MP满100且战伤≥30
+    state3, caster3, _allies3, _enemies3, _summons3 = build(153031, mp=99.0)
+    caster3.design_medic_warwound = 30.0
+    caster3.cast_skill(state3)
+    assert abs(caster3.mp - 99.0) < 1e-6
+    assert not caster3.design_medic_stance
+    state4, caster4, _allies4, _enemies4, _summons4 = build(153041, mp=100.0)
+    caster4.design_medic_warwound = 29.0
+    caster4.cast_skill(state4)
+    assert abs(caster4.mp - 100.0) < 1e-6
+    assert not caster4.design_medic_stance
+    state5, caster5, _allies5, _enemies5, _summons5 = build(153051, mp=100.0)
+    caster5.design_medic_warwound = 30.0
+    caster5.cast_skill(state5)
+    assert abs(caster5.mp) < 1e-6
+    assert caster5.design_medic_stance
+    assert abs(caster5.design_medic_warwound - 30.0) < 1e-6
+
+    # 姿态每秒消耗20；不足20立即结束；半秒不消耗；重施只重置计时
+    caster5.update_medic(1.0, state5)
+    assert abs(caster5.design_medic_warwound - 10.0) < 1e-6
+    assert not caster5.design_medic_stance
+    state5b, caster5b, _a5b, _e5b, _s5b = build(153052)
+    caster5b.design_medic_warwound = 50.0
+    caster5b.design_medic_stance = True
+    caster5b.design_medic_stance_tick = 0.0
+    caster5b.update_medic(0.5, state5b)
+    assert abs(caster5b.design_medic_warwound - 50.0) < 1e-6
+    caster5b.update_medic(0.5, state5b)
+    assert abs(caster5b.design_medic_warwound - 30.0) < 1e-6
+    assert caster5b.design_medic_stance
+    caster5b.update_medic(1.0, state5b)
+    assert abs(caster5b.design_medic_warwound - 10.0) < 1e-6
+    assert not caster5b.design_medic_stance
+    # 重施重置消耗计时，不刷新战伤
+    state5c, caster5c, _a5c, _e5c, _s5c = build(153053, mp=100.0)
+    caster5c.design_medic_warwound = 50.0
+    caster5c.cast_skill(state5c)
+    caster5c.update_medic(0.9, state5c)
+    assert abs(caster5c.design_medic_warwound - 50.0) < 1e-6
+    caster5c.mp = 100.0
+    caster5c.cast_skill(state5c)
+    assert abs(caster5c.mp) < 1e-6
+    assert abs(caster5c.design_medic_warwound - 50.0) < 1e-6
+    assert abs(caster5c.design_medic_stance_tick) < 1e-6
+    caster5c.update_medic(0.9, state5c)
+    assert abs(caster5c.design_medic_warwound - 50.0) < 1e-6
+    caster5c.update_medic(0.1, state5c)
+    assert abs(caster5c.design_medic_warwound - 30.0) < 1e-6
+
+    # 姿态普攻：主目标240%=27×2.4=64.8→64；身后40×40溅射80%=21.6→21
+    # 包扎：主目标英雄→自身/友方；自身满→溢出38；友方未满→实回38；+16姿态战伤；+10MP
+    state6, caster6, allies6, enemies6, _summons6 = build(
+        153061,
+        mp=100.0,
+        caster_hp=1700.0,
+        allies=[(1900.0, 2000.0, (330.0, 300.0))],
+        enemies=[
+            (5000.0, 5000.0, (345.0, 300.0)),
+            (5000.0, 5000.0, (365.0, 300.0)),
+            (5000.0, 5000.0, (365.0, 340.0)),
+        ],
+    )
+    caster6.design_medic_warwound = 30.0
+    caster6.cast_skill(state6)
+    main6, splash6, outside6 = enemies6
+    caster6.fire_basic_attack(main6, state6)
+    assert abs(main6.hp - 4936.0) < 1e-6, "64"
+    assert abs(splash6.hp - 4979.0) < 1e-6, "21"
+    assert abs(outside6.hp - 5000.0) < 1e-6
+    assert abs(allies6[0].hp - 1938.0) < 1e-6, "友方获得38"
+    assert abs(caster6.design_medic_warwound - 84.0) < 1e-6, "30+自身溢出38+姿态16"
+    assert abs(caster6.mp - 10.0) < 1e-6, "仅主目标+10"
+    # 溅射不触发治疗/战伤；目标为英雄的溅射不再包扎
+    assert abs(splash6.hp - 4979.0) < 1e-6
+    # 姿态不提供减伤；可被击杀（旧免死已移除）
+    state7, caster7, _a7, _e7, _s7 = build(153071, caster_hp=1000.0)
+    caster7.design_medic_stance = True
+    caster7.design_medic_warwound = 50.0
+    caster7.take_damage(100.0, damage_type="design_physical_probe", game_state=state7)
+    assert abs(caster7.hp - 900.0) < 1e-6, "姿态不再额外减伤"
+    state7b, caster7b, _a7b, _e7b, _s7b = build(153072, caster_hp=1.0)
+    caster7b.design_medic_stance = True
+    caster7b.design_medic_warwound = 100.0
+    caster7b.take_damage(
+        100.0, damage_type="true_probe",
+        game_state=state7b, ignore_shields=True,
+    )
+    assert not caster7b.alive, "旧免死系统已移除"
+    assert not caster7b.design_medic_stance
+    assert abs(caster7b.design_medic_warwound) < 1e-6
+
+    # 姿态非英雄主目标：不包扎；仍+16战伤、+10MP
+    state8, caster8, allies8, _enemies8, summons8 = build(
+        153081,
+        mp=100.0,
+        allies=[(1900.0, 2000.0, (330.0, 300.0))],
+        summons=[{"pos": (345.0, 300.0), "hp": 100.0, "max_hp": 100.0}],
+    )
+    caster8.design_medic_warwound = 30.0
+    caster8.cast_skill(state8)
+    caster8.fire_basic_attack(summons8[0], state8)
+    assert abs(summons8[0].hp - 36.0) < 1e-6
+    assert abs(allies8[0].hp - 1900.0) < 1e-6
+    assert abs(caster8.design_medic_warwound - 46.0) < 1e-6
+    assert abs(caster8.mp - 10.0) < 1e-6
+
+    # 满充能自动开启姿态
+    state9, caster9, _a9, _e9, _s9 = build(153091, mp=100.0)
+    caster9.design_medic_warwound = 30.0
+    caster9.process_effects(0.05, state9)
+    assert caster9.design_medic_stance
+    assert abs(caster9.mp) < 1e-6
+
+    print("[medic] 圣拳战医重做 OK（英雄包扎 / 战伤无衰减 / 姿态240%+溅射 / 20每秒消耗）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -21019,5 +21331,6 @@ if __name__ == "__main__":
     check_arcweaver_rework()
     check_star_piercer_rework()
     check_rampart_breaker_rework()
+    check_battle_medic_rework()
     check_boss_portraits()
     print("ALL PASS")
