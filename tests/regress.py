@@ -20519,6 +20519,360 @@ def check_star_piercer_rework():
     print("[starpiercer] 星痕突骑重做 OK（单敌攻速 / 星势减伤移速 / 5%引爆 / 2×穿刺与2.5×爆炸）")
 
 
+def check_rampart_breaker_rework():
+    """碎墙力士：碎骨失衡、蛮力、擒抱硬控与撞墙摔。"""
+    from game.character import Character
+
+    job = "DesignRole152_rampart_breaker"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "碎墙力士"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 2000.0) < 1e-6
+    assert abs(data["attack_damage"] - 22.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.2) < 1e-6
+    assert abs(data["move_speed"] - 90.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 8.0) < 1e-6
+    assert abs(game.RAMPART_GRAB_RADIUS - 60.0) < 1e-6
+    assert abs(game.RAMPART_CHARGE_TIME - 0.35) < 1e-6
+    assert abs(game.RAMPART_CHARGE_SLOW - 0.40) < 1e-6
+    assert abs(game.RAMPART_THROW_SPEED - 900.0) < 1e-6
+    assert abs(game.RAMPART_FLIGHT_ATTACK_RATIO - 2.0) < 1e-6
+    assert abs(game.RAMPART_WALL_ATTACK_RATIO - 2.7) < 1e-6
+    assert abs(game.RAMPART_STUN_DURATION - 5.0) < 1e-6
+    assert abs(game.RAMPART_IMBALANCE_DURATION - 2.0) < 1e-6
+    assert abs(game.RAMPART_IMBALANCE_SLOW - 0.15) < 1e-6
+    assert game.RAMPART_RAGE_MAX == 3
+    assert abs(game.RAMPART_RAGE_DURATION - 8.0) < 1e-6
+    assert abs(game.RAMPART_RAGE_DAMAGE_PER - 0.06) < 1e-6
+    assert abs(game.RAMPART_RAGE_REDUCTION_PER - 0.04) < 1e-6
+    assert abs(game.RAMPART_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.RAMPART_CHARGE_PER_ATTACK - 8.0) < 1e-6
+    assert abs(game.RAMPART_MAX_THROW_DISTANCE - 600.0) < 1e-6
+    assert abs(game.RAMPART_NO_WALL_ATTACK_RATIO - 2.0) < 1e-6
+    assert abs(game.RAMPART_NO_WALL_SLOW - 0.30) < 1e-6
+    assert abs(game.RAMPART_NO_WALL_SLOW_DURATION - 2.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻命中敌方目标回复 8 点主动充能",
+        "MP上限100",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "碎墙力士充能文案缺少: %s" % phrase
+    assert "每造成10伤害" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "碎骨拳命中敌方英雄单位时施加【失衡】2 秒，移速 -15%",
+        "对召唤物、旗帜、装置等非英雄单位只造成正常物理伤害，不触发失衡",
+        "碎骨拳命中任意敌方目标叠 1 层【蛮力】",
+        "每层使自身造成所有伤害 +6%、受到所有伤害 -4%",
+        "仅当 60 半径内存在敌方英雄时可释放并选定生命比例最低者",
+        "无有效目标不消耗充能",
+        "目标被擒抱无法移动/攻击/施法",
+        "受到击晕、击飞、石化、沉默等硬控则投掷取消、目标释放、充能不返还",
+        "以 900 速度朝「以投掷起点计算的最远墙壁」直线掷出",
+        "每 100 距离造成 200% 基础攻击力物理伤害（22→44，不足100按比例折算并向下取整）",
+        "撞墙额外造成 270% 基础攻击力物理伤害（22→59）并施加 5 秒击晕",
+        "最多飞行 600 距离后落地，造成 200% 基础攻击力物理伤害（44）并附加 2 秒 30% 减速",
+        "目标飞行途中死亡则立即终止后续伤害与控制",
+    ):
+        assert phrase in description, "碎墙力士技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "碎骨失衡 碎骨拳命中敌方英雄→失衡2秒/减速15%；非英雄仅受伤",
+        "蛮力 命中任意敌方目标+1层（上限3/8秒/刷新）；每层造成所有伤害+6%、受到所有伤害-4%",
+        "撞墙摔 满充能+60内敌方英雄；选生命比例最低；0.35秒蓄力/自身减速40%/目标擒抱；硬控可打断",
+        "投掷飞行 900速度朝最远墙；每100距离200%攻击=44（不足折算）；撞墙270%=59+击晕5秒；无墙600距离落地200%=44+减速30%/2秒",
+        "主动充能 每次普攻命中敌方目标+8，上限100，释放清零",
+    ):
+        assert phrase in rows_text, "碎墙力士技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        caster_pos=(400.0, 400.0),
+        enemies=None,
+        summons=None,
+    ):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, caster_pos, owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 2000.0
+        caster.hp = 2000.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (450.0, 400.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 30 + index, pos, owner_id=2
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["design_summons"] = []
+        for spec in summons or []:
+            owner = targets[spec.get("owner_index", 0)] if targets else Character(
+                "DesignRole79_outlaw", id_base + 90, (700.0, 700.0), owner_id=2
+            )
+            if owner not in units:
+                units.append(owner)
+                state["characters"].append(owner)
+            summon = game.DesignSummon(
+                owner, spec.get("summon_type", "wolf"), spec["pos"]
+            )
+            summon.hp = float(spec.get("hp", summon.hp))
+            summon.max_hp = float(spec.get("max_hp", summon.max_hp))
+            state["design_summons"].append(summon)
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, targets, state["design_summons"]
+
+    # 普攻：基础22；命中敌方英雄→失衡2秒/减速15%、蛮力+1、充能+8
+    state0, caster0, targets0, _summons0 = build(152001)
+    target0 = targets0[0]
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(target0.hp - 4978.0) < 1e-6
+    assert abs(target0.slow_timer - 2.0) < 1e-6
+    assert abs(target0.slow_factor - 0.15) < 1e-6
+    assert abs(target0.design_rampart_imbalance_timer - 2.0) < 1e-6
+    assert caster0.design_rampart_rage == 1
+    assert abs(caster0.mp - 8.0) < 1e-6
+    # 第二击吃当前1层蛮力：22×1.06=23.32→23
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(target0.hp - 4955.0) < 1e-6
+    assert caster0.design_rampart_rage == 2
+    assert abs(caster0.mp - 16.0) < 1e-6
+    # 蛮力上限3、刷新8秒、充能封顶100
+    caster0.add_rampart_rage(5, state0)
+    assert caster0.design_rampart_rage == 3
+    assert abs(caster0.design_rampart_rage_timer - 8.0) < 1e-6
+    caster0.mp = 95.0
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(caster0.mp - 100.0) < 1e-6
+    assert abs(target0.hp - (4955.0 - 25.0)) < 1e-6, "3层22×1.18=25.96→25"
+    # 蛮力到期
+    caster0.update_rampart(8.1, state0)
+    assert caster0.design_rampart_rage == 0
+
+    # 非英雄：只造成伤害、叠蛮力并+8充能；不施加失衡
+    state1, caster1, targets1, summons1 = build(
+        152011, summons=[{"pos": (430.0, 400.0), "hp": 100.0, "max_hp": 100.0}]
+    )
+    summon1 = summons1[0]
+    caster1.fire_basic_attack(summon1, state1)
+    assert abs(summon1.hp - 78.0) < 1e-6
+    assert caster1.design_rampart_rage == 1
+    assert abs(caster1.mp - 8.0) < 1e-6
+    assert not hasattr(summon1, "design_rampart_imbalance_timer") or abs(
+        summon1.design_rampart_imbalance_timer
+    ) < 1e-6
+    assert abs(getattr(summon1, "slow_timer", 0.0)) < 1e-6
+
+    # 蛮力增伤/减伤对常规与真实伤害都生效；每层+6%/-4%
+    state2, caster2, targets2, _summons2 = build(152021)
+    target2 = targets2[0]
+    caster2.design_rampart_rage = 3
+    caster2.design_rampart_rage_timer = 8.0
+    target2.take_damage(
+        100.0, source=caster2, damage_type="design_physical_probe",
+        game_state=state2,
+    )
+    assert abs(target2.hp - 4882.0) < 1e-6, "100×1.18=118（向下取整）"
+    target2.take_damage(
+        100.0, source=caster2, damage_type="true_probe",
+        game_state=state2,
+    )
+    assert abs(target2.hp - 4764.0) < 1e-6, "真伤也吃+18%"
+    caster2.hp = 1000.0
+    caster2.take_damage(100.0, damage_type="design_physical_probe", game_state=state2)
+    assert abs(caster2.hp - 912.0) < 1e-6, "每层-4%→12%"
+    caster2.hp = 1000.0
+    caster2.take_damage(100.0, damage_type="true_probe", game_state=state2)
+    assert abs(caster2.hp - 912.0) < 1e-6, "真伤也吃-12%"
+
+    # 主动门槛：满100且60半径内有敌方英雄；无目标不消耗
+    state3, caster3, _targets3, _summons3 = build(152031, mp=99.0)
+    caster3.cast_skill(state3)
+    assert abs(caster3.mp - 99.0) < 1e-6
+    assert abs(caster3.design_rampart_charge_timer) < 1e-6
+    state4, caster4, _targets4, _summons4 = build(
+        152041, mp=100.0, enemies=[],
+        summons=[{"pos": (430.0, 400.0), "hp": 20.0, "max_hp": 100.0}],
+    )
+    caster4.cast_skill(state4)
+    assert abs(caster4.mp - 100.0) < 1e-6, "只有召唤物不满足英雄目标"
+    assert abs(caster4.design_rampart_charge_timer) < 1e-6
+
+    # 目标选择：范围内生命比例最低的敌方英雄（无视召唤物）
+    state5, caster5, targets5, _summons5 = build(
+        152051,
+        mp=100.0,
+        enemies=[
+            (4000.0, 5000.0, (450.0, 400.0)),
+            (1000.0, 5000.0, (430.0, 400.0)),
+        ],
+        summons=[{"pos": (420.0, 400.0), "hp": 1.0, "max_hp": 100.0}],
+    )
+    caster5.cast_skill(state5)
+    assert abs(caster5.mp) < 1e-6
+    assert abs(caster5.design_rampart_charge_timer - 0.35) < 1e-6
+    assert targets5[1].design_rampart_held, "选20%生命的英雄"
+    assert not targets5[0].design_rampart_held
+    low_target = targets5[1]
+    # 擒抱：不能移动、攻击、施法
+    assert abs(low_target.get_speed_modifier()) < 1e-6
+    before_caster_hp = caster5.hp
+    low_target.attack_cooldown = 0.0
+    low_target.fire_basic_attack(caster5, state5)
+    assert abs(caster5.hp - before_caster_hp) < 1e-6, "擒抱中不能普攻"
+    low_target.design_cast_retry_cooldown = 0.0
+    low_target.cast_skill(state5)
+    assert abs(low_target.design_cast_retry_cooldown) < 1e-6, "擒抱中不能施法"
+    # 蓄力期间自身减速40%
+    assert abs(caster5.get_speed_modifier() - 0.60) < 1e-6
+    assert abs(caster5.get_speed_modifier() - 0.60) < 1e-6
+    # 目标被擒抱时固定在身侧，且不会因目标死亡继续
+
+    # 硬控打断：击晕/沉默/定身/击飞；目标释放、投掷取消、充能不返还
+    for interrupt_index, interrupt_name in enumerate(("stun", "silence", "root", "knockup")):
+        state_i, caster_i, targets_i, _summons_i = build(
+            152060 + interrupt_index * 10, mp=100.0
+        )
+        target_i = targets_i[0]
+        caster_i.cast_skill(state_i)
+        assert target_i.design_rampart_held
+        if interrupt_name == "stun":
+            caster_i.apply_stun(0.5)
+        elif interrupt_name == "silence":
+            caster_i.apply_silence(0.5)
+        elif interrupt_name == "root":
+            caster_i.apply_root(0.5)
+        else:
+            caster_i.apply_knockup(pygame.Vector2(1, 0), 10.0, 0.5)
+        assert abs(caster_i.design_rampart_charge_timer) < 1e-6
+        assert not target_i.design_rampart_held
+        assert not target_i.design_rampart_flying
+        assert abs(caster_i.mp) < 1e-6, "打断不返还充能"
+        caster_i.update_rampart(1.0, state_i)
+        assert not target_i.design_rampart_flying
+    # 控制免疫时不打断
+    state5b, caster5b, targets5b, _summons5b = build(152061, mp=100.0)
+    caster5b.cast_skill(state5b)
+    target5b = targets5b[0]
+    caster5b.control_immunity_timer = 1.0
+    caster5b.apply_stun(0.5)
+    assert abs(caster5b.design_rampart_charge_timer - 0.35) < 1e-6
+    assert target5b.design_rampart_held
+    # 目标死亡/自身死亡都取消蓄力
+    state5c, caster5c, targets5c, _summons5c = build(152062, mp=100.0)
+    caster5c.cast_skill(state5c)
+    targets5c[0].take_damage(10000.0, source=caster5c, damage_type="true_probe", game_state=state5c)
+    assert not targets5c[0].alive
+    caster5c.update_rampart(0.1, state5c)
+    assert abs(caster5c.design_rampart_charge_timer) < 1e-6
+    assert not targets5c[0].design_rampart_held
+    state5d, caster5d, targets5d, _summons5d = build(152063, mp=100.0)
+    caster5d.cast_skill(state5d)
+    caster5d.take_damage(10000.0, damage_type="true_probe", game_state=state5d, ignore_shields=True)
+    assert not caster5d.alive
+    assert not targets5d[0].design_rampart_held
+    assert abs(caster5d.design_rampart_charge_timer) < 1e-6
+
+    # 撞墙摔：蓄力0.35秒→朝最远墙（右侧）→每100距离44（不足折算）→撞墙额外59+击晕5
+    state6, caster6, targets6, _summons6 = build(
+        152071, mp=100.0, caster_pos=(390.0, 400.0),
+        enemies=[(5000.0, 5000.0, (440.0, 400.0))],
+    )
+    target6 = targets6[0]
+    caster6.cast_skill(state6)
+    caster6.update_rampart(0.34, state6)
+    assert abs(caster6.design_rampart_charge_timer - 0.01) < 1e-6
+    assert target6.design_rampart_held
+    caster6.update_rampart(0.02, state6)
+    assert target6.design_rampart_flying
+    assert not target6.design_rampart_held
+    assert caster6.design_rampart_charge_timer == 0.0
+    assert abs(caster6.get_speed_modifier() - 1.0) < 1e-6
+    target6.update_rampart_throw(10.0, state6)
+    assert not target6.design_rampart_flying
+    assert abs(target6.hp - 4761.0) < 1e-6, "4×44 + 11距离折算4 + 墙59"
+    assert abs(target6.stun_timer - 5.0) < 1e-6
+    assert abs(target6.slow_timer) < 1e-6
+    # 满3层蛮力打墙：每段44×1.18，墙59×1.18；全部向下取整
+    state7, caster7, targets7, _summons7 = build(
+        152081, mp=100.0, caster_pos=(390.0, 400.0),
+        enemies=[(5000.0, 5000.0, (440.0, 400.0))],
+    )
+    caster7.design_rampart_rage = 3
+    caster7.design_rampart_rage_timer = 8.0
+    target7 = targets7[0]
+    caster7.cast_skill(state7)
+    caster7.update_rampart(0.35, state7)
+    target7.update_rampart_throw(10.0, state7)
+    assert abs(target7.hp - (5000.0 - 4 * 51 - 4 - 69)) < 1e-6, "51×4 + 44×11%取整4 + 69"
+    assert abs(target7.stun_timer - 5.0) < 1e-6
+
+    # 无墙：最远600距离落地，6×44 + 落地44，减速30%/2秒、不击晕
+    state8, caster8, targets8, _summons8 = build(
+        152091, mp=100.0, caster_pos=(100.0, 100.0),
+        enemies=[(5000.0, 5000.0, (150.0, 100.0))],
+    )
+    target8 = targets8[0]
+    caster8.cast_skill(state8)
+    caster8.update_rampart(0.35, state8)
+    assert target8.design_rampart_flying
+    target8.update_rampart_throw(10.0, state8)
+    assert abs(target8.design_rampart_traveled - 600.0) < 1e-6
+    assert abs(target8.pos.x - 734.0) < 1e-6
+    assert abs(target8.hp - 4692.0) < 1e-6, "6×44 + 落地44"
+    assert abs(target8.slow_timer - 2.0) < 1e-6
+    assert abs(target8.slow_factor - 0.30) < 1e-6
+    assert abs(target8.stun_timer) < 1e-6
+
+    # 目标飞行途中死亡：立即终止，不触发撞墙额外伤害/击晕
+    state9, caster9, targets9, _summons9 = build(
+        152101, mp=100.0, caster_pos=(390.0, 400.0),
+        enemies=[(5000.0, 5000.0, (440.0, 400.0))],
+    )
+    target9 = targets9[0]
+    target9.hp = 50.0
+    caster9.cast_skill(state9)
+    caster9.update_rampart(0.35, state9)
+    target9.update_rampart_throw(10.0, state9)
+    assert not target9.alive
+    assert not target9.design_rampart_flying
+    assert abs(target9.stun_timer) < 1e-6
+    assert abs(target9.slow_timer) < 1e-6
+
+    # 满充能自动释放
+    state10, caster10, targets10, _summons10 = build(152111, mp=100.0)
+    caster10.process_effects(0.05, state10)
+    assert abs(caster10.mp) < 1e-6
+    assert caster10.design_rampart_charge_timer > 0
+    assert targets10[0].design_rampart_held
+
+    print("[rampart] 碎墙力士重做 OK（英雄失衡 / 任意蛮力 / 擒抱打断 / 撞墙59+5秒 / 无墙600）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -20664,5 +21018,6 @@ if __name__ == "__main__":
     check_resonance_rework()
     check_arcweaver_rework()
     check_star_piercer_rework()
+    check_rampart_breaker_rework()
     check_boss_portraits()
     print("ALL PASS")

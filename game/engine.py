@@ -5046,16 +5046,25 @@ def apply_kenshi_mark(attacker, target, amount, game_state):
 
 
 def apply_design_hit_effects(attacker, target, game_state, is_melee):
-    if not isinstance(target, Character):
-        return
     role_num = attacker.design_meta.get("role_num")
     if role_num == 152:
-        # 152 碎墙力士：普攻命中施加【失衡】并叠加【蛮力】
-        call_target_method(target, "apply_slow", RAMPART_IMBALANCE_SLOW, RAMPART_IMBALANCE_DURATION)
-        target.design_rampart_imbalance_timer = max(
-            getattr(target, "design_rampart_imbalance_timer", 0.0), RAMPART_IMBALANCE_DURATION
-        )
-        attacker.add_rampart_rage(1, game_state)
+        # 152 碎墙力士：英雄吃失衡；任意敌方目标叠蛮力并回复8充能
+        if getattr(target, "owner_id", None) != attacker.owner_id:
+            if isinstance(target, Character):
+                call_target_method(
+                    target, "apply_slow",
+                    RAMPART_IMBALANCE_SLOW, RAMPART_IMBALANCE_DURATION,
+                )
+                target.design_rampart_imbalance_timer = max(
+                    getattr(target, "design_rampart_imbalance_timer", 0.0),
+                    RAMPART_IMBALANCE_DURATION,
+                )
+            attacker.add_rampart_rage(1, game_state)
+            attacker.gain_mp(RAMPART_CHARGE_PER_ATTACK, "rampart_hit")
+        if not isinstance(target, Character):
+            return
+    if not isinstance(target, Character):
+        return
     if role_num == 44 and random.random() < 0.6:
         call_target_method(target, "apply_bleed", 1)
     if role_num == 45 and random.random() < PLAGUE_BASIC_POISON_CHANCE:
@@ -6484,6 +6493,8 @@ def fire_design_basic_attack(attacker, target, game_state):
 
 
 def cast_design_skill(caster, game_state, token=None):
+    if getattr(caster, "design_rampart_held", False):
+        return False
     if getattr(caster, "design_powder_dying", False):
         return False
     if getattr(caster, "twin_mirror_chant_timer", 0.0) > 0:
@@ -8458,13 +8469,16 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.08)
     elif token == "rampart_throw":
         # 152 碎墙力士【撞墙摔】：抓住半径 60 内生命比例最低的敌人，蓄力 0.35 秒后掷向最远的墙
+        if caster.mp + 1e-6 < RAMPART_CHARGE_MAX:
+            return False
         grab_candidates = [
             unit
             for unit in get_targetables(game_state)
             if unit.alive
             and unit.owner_id != caster.owner_id
             and isinstance(unit, Character)
-            and (unit.pos - caster.pos).length() <= RAMPART_GRAB_RADIUS + getattr(unit, "radius", 0.0)
+            and not getattr(unit, "design_rampart_held", False)
+            and (unit.pos - caster.pos).length() <= RAMPART_GRAB_RADIUS
         ]
         if not grab_candidates:
             return False  # 无目标：不消耗充能
@@ -8472,6 +8486,7 @@ def cast_design_skill(caster, game_state, token=None):
             grab_candidates,
             key=lambda unit: (unit.hp / max(1.0, unit.max_hp), (unit.pos - caster.pos).length_squared()),
         )
+        caster.mp = 0.0
         caster.begin_rampart_charge(grab_target)
         spawn_attack_impact(game_state, grab_target.pos, RAMPART_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "star_pierce":

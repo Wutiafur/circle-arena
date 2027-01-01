@@ -5263,7 +5263,13 @@ def get_skill_damage_rows(job_name):
         rows.append(("尸偶继承属性", f"{PUPPET_STAT_RATIO:.0%}"))
         rows.append(("尸偶受伤递减", f"每具 {PUPPET_REDUCTION_PER:.0%}，上限 {PUPPET_REDUCTION_CAP:.0%}"))
     elif job_name == RAMPART_JOB_NAME:
-        rows.append(("护墙投掷", "按最大生命比例造成伤害"))
+        rows.extend([
+            ("碎骨失衡", "碎骨拳命中敌方英雄→失衡2秒/减速15%；非英雄仅受伤"),
+            ("蛮力", "命中任意敌方目标+1层（上限3/8秒/刷新）；每层造成所有伤害+6%、受到所有伤害-4%"),
+            ("撞墙摔", "满充能+60内敌方英雄；选生命比例最低；0.35秒蓄力/自身减速40%/目标擒抱；硬控可打断"),
+            ("投掷飞行", "900速度朝最远墙；每100距离200%攻击=44（不足折算）；撞墙270%=59+击晕5秒；无墙600距离落地200%=44+减速30%/2秒"),
+            ("主动充能", "每次普攻命中敌方目标+8，上限100，释放清零"),
+        ])
     elif job_name == "DesignRole156_breakpoint_duelist":
         rows.append(("追击伤害", "攻击力 × 破层数"))
     elif job_name == "DesignRole153_battle_medic":
@@ -7370,7 +7376,9 @@ RAMPART_CHARGE_TIME = 0.35
 RAMPART_CHARGE_SLOW = 0.40
 RAMPART_THROW_SPEED = 900.0
 RAMPART_DAMAGE_PER_100 = 45.0
+RAMPART_FLIGHT_ATTACK_RATIO = 2.00
 RAMPART_WALL_BONUS_DAMAGE = 60.0
+RAMPART_WALL_ATTACK_RATIO = 2.70
 RAMPART_STUN_DURATION = 5.0
 RAMPART_IMBALANCE_DURATION = 2.0
 RAMPART_IMBALANCE_SLOW = 0.15
@@ -7378,6 +7386,12 @@ RAMPART_RAGE_MAX = 3
 RAMPART_RAGE_DURATION = 8.0
 RAMPART_RAGE_DAMAGE_PER = 0.06
 RAMPART_RAGE_REDUCTION_PER = 0.04
+RAMPART_CHARGE_MAX = 100.0
+RAMPART_CHARGE_PER_ATTACK = 8.0
+RAMPART_MAX_THROW_DISTANCE = 600.0
+RAMPART_NO_WALL_ATTACK_RATIO = 2.00
+RAMPART_NO_WALL_SLOW = 0.30
+RAMPART_NO_WALL_SLOW_DURATION = 2.0
 RAMPART_COLOR = (212, 132, 84)
 RAMPART_DEEP = (140, 78, 44)
 STARPIERCER_JOB_NAME = "DesignRole151_star_piercer"
@@ -7511,6 +7525,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole129_hammerman": 120.0,
     # 150 电弧织者：以偷蓝为核心，自身池子不宜过大，否则会被同类克制得过弱
     "DesignRole150_arcweaver": 100.0,
+    # 152 碎墙力士：主动充能/MP上限100（每次普攻命中+8）
+    "DesignRole152_rampart_breaker": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽
     "DesignRole141_mana_jurist": 130.0,
     # 巨兽：挨打频率极高，80 点池子会被固定抽蓝过度克制，回调到 90
@@ -7599,6 +7615,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole149_resonance_chanter": 8.0,
     # 150 电弧织者：每次普攻命中敌方固定+10主动充能
     "DesignRole150_arcweaver": 10.0,
+    # 152 碎墙力士：每次普攻命中敌方固定+8主动充能
+    "DesignRole152_rampart_breaker": 8.0,
 }
 
 

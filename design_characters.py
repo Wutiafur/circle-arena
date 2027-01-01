@@ -337,8 +337,8 @@ ROLE_CONFIG_OVERRIDES = {
     152: {
         "skill_token": "rampart_throw",
         "basic_damage_kind": "physical",
-        "mp_mode": "damage_dealt_scaled",
-        "mp_rate": 0.6,
+        "mp_mode": "attack_count",
+        "mp_rate": 8.0,
         "attack_type": "melee",
         "attack_range": 44.0,
         "shape": "wall_fist",

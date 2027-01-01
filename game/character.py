@@ -2585,6 +2585,8 @@ class Character:
         if self.control_immunity_timer > 0:
             return
         self.silence_timer = max(self.silence_timer, duration)
+        if self.is_rampart_breaker():
+            self.rampart_interrupt_charge()
 
     def apply_blind(self, duration):
         if self.control_immunity_timer > 0:
@@ -6893,6 +6895,17 @@ class Character:
         self.design_rampart_rage = min(RAMPART_RAGE_MAX, self.design_rampart_rage + int(amount))
         self.design_rampart_rage_timer = RAMPART_RAGE_DURATION
 
+    def rampart_interrupt_charge(self):
+        """蓄力期间受到硬控/自身或目标阵亡：取消投掷、释放目标、不返还充能。"""
+        if not self.is_rampart_breaker() or self.design_rampart_charge_timer <= 0:
+            return False
+        target = self.design_rampart_grab_target
+        if target is not None and getattr(target, "design_rampart_held", False):
+            target.design_rampart_held = False
+        self.design_rampart_grab_target = None
+        self.design_rampart_charge_timer = 0.0
+        return True
+
     def begin_rampart_charge(self, target):
         self.design_rampart_grab_target = target
         self.design_rampart_charge_timer = RAMPART_CHARGE_TIME
@@ -6931,53 +6944,166 @@ class Character:
         if game_state is not None:
             game_state["beam_events"].append(BeamEvent(origin, target.pos, RAMPART_COLOR))
 
-    def _rampart_finish_flight(self, game_state, damage_dealt_total):
+    def _rampart_finish_flight(self, game_state, damage_dealt_total=None, hit_wall=True):
+        """飞行结束：先补足不足100距离的折算伤害，再结算撞墙/无墙保底。"""
+        traveled = float(self.design_rampart_traveled)
+        paid_distance = max(0.0, float(self.design_rampart_next_tick) - 100.0)
+        remaining_distance = max(0.0, min(100.0, traveled - paid_distance))
+        source = self.design_rampart_source
         self.design_rampart_flying = False
         self.design_rampart_vel = pygame.Vector2()
-        source = self.design_rampart_source
         self.design_rampart_source = None
-        if game_state is not None:
-            spawn_attack_impact(game_state, self.pos, RAMPART_COLOR, radius=40, thickness=4, burst_count=24)
-            game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.18)
-            game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 6.0)
         if source is not None and getattr(source, "alive", False) and self.alive:
-            self.take_damage(RAMPART_WALL_BONUS_DAMAGE, source=source, damage_type="design_physical_rampart_wall", game_state=game_state)
-            if hasattr(self, "apply_stun"):
-                self.apply_stun(RAMPART_STUN_DURATION)
+            base_attack = float(getattr(source, "base_attack_damage", 0.0))
+            if remaining_distance > 1e-9:
+                partial_damage = float(
+                    math.floor(
+                        base_attack
+                        * RAMPART_FLIGHT_ATTACK_RATIO
+                        * remaining_distance
+                        / 100.0
+                        + 1e-9
+                    )
+                )
+                if partial_damage > 0:
+                    self.take_damage(
+                        partial_damage,
+                        source=source,
+                        damage_type="design_physical_rampart_throw",
+                        game_state=game_state,
+                    )
+                    if game_state is not None:
+                        spawn_attack_impact(
+                            game_state, self.pos, RAMPART_COLOR,
+                            radius=12, thickness=2, burst_count=8,
+                        )
+            if self.alive:
+                if hit_wall:
+                    wall_damage = float(
+                        math.floor(
+                            base_attack * RAMPART_WALL_ATTACK_RATIO + 1e-9
+                        )
+                    )
+                    if wall_damage > 0:
+                        self.take_damage(
+                            wall_damage,
+                            source=source,
+                            damage_type="design_physical_rampart_wall",
+                            game_state=game_state,
+                        )
+                    if self.alive and hasattr(self, "apply_stun"):
+                        self.apply_stun(RAMPART_STUN_DURATION)
+                else:
+                    landing_damage = float(
+                        math.floor(
+                            base_attack * RAMPART_NO_WALL_ATTACK_RATIO + 1e-9
+                        )
+                    )
+                    if landing_damage > 0:
+                        self.take_damage(
+                            landing_damage,
+                            source=source,
+                            damage_type="design_physical_rampart_land",
+                            game_state=game_state,
+                        )
+                    if self.alive and hasattr(self, "apply_slow"):
+                        self.apply_slow(
+                            RAMPART_NO_WALL_SLOW,
+                            RAMPART_NO_WALL_SLOW_DURATION,
+                        )
+        if game_state is not None:
+            impact_radius = 44 if hit_wall else 30
+            spawn_attack_impact(
+                game_state, self.pos, RAMPART_COLOR,
+                radius=impact_radius, thickness=4,
+                burst_count=24 if hit_wall else 16,
+            )
+            game_state["shake_timer"] = max(
+                game_state.get("shake_timer", 0.0), 0.18 if hit_wall else 0.10
+            )
+            game_state["shake_magnitude"] = max(
+                game_state.get("shake_magnitude", 0.0), 6.0 if hit_wall else 3.5
+            )
 
     def update_rampart_throw(self, dt, game_state):
-        """被投掷目标的飞行结算：每 100 距离一段伤害，撞墙额外伤害 + 击晕。"""
+        """被投掷目标的飞行结算：每100距离44伤害（不足折算），最远600；撞墙或落地。"""
         if not self.design_rampart_flying:
             return
         if not self.alive:
             self.design_rampart_flying = False
             self.design_rampart_source = None
             return
-        step = self.design_rampart_vel * dt
-        self.pos += step
-        self.design_rampart_traveled += step.length()
+        speed = self.design_rampart_vel.length()
+        if speed <= 1e-9:
+            self._rampart_finish_flight(game_state, hit_wall=False)
+            return
+        remaining_max = max(0.0, RAMPART_MAX_THROW_DISTANCE - self.design_rampart_traveled)
+        if remaining_max <= 1e-9:
+            self._rampart_finish_flight(game_state, hit_wall=False)
+            return
+        direction = self.design_rampart_vel / speed
+        if direction.x > 0:
+            wall_distance = (ARENA_RECT.right - self.radius) - self.pos.x
+        elif direction.x < 0:
+            wall_distance = self.pos.x - (ARENA_RECT.left + self.radius)
+        elif direction.y > 0:
+            wall_distance = (ARENA_RECT.bottom - self.radius) - self.pos.y
+        else:
+            wall_distance = self.pos.y - (ARENA_RECT.top + self.radius)
+        wall_distance = max(0.0, wall_distance)
+        will_hit_wall = wall_distance <= remaining_max + 1e-9
+        move_distance = min(speed * dt, remaining_max)
+        if will_hit_wall:
+            move_distance = min(move_distance, wall_distance)
+        self.pos += direction * move_distance
+        if will_hit_wall:
+            self.pos.x = clamp(
+                self.pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius
+            )
+            self.pos.y = clamp(
+                self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius
+            )
+        self.update_rect()
+        self.design_rampart_traveled += move_distance
         source = self.design_rampart_source
-        while self.design_rampart_traveled >= self.design_rampart_next_tick:
+        while self.design_rampart_traveled >= self.design_rampart_next_tick - 1e-9:
             self.design_rampart_next_tick += 100.0
             if source is not None and getattr(source, "alive", False):
-                self.take_damage(RAMPART_DAMAGE_PER_100, source=source, damage_type="design_physical_rampart_throw", game_state=game_state)
+                tick_damage = float(
+                    math.floor(
+                        float(getattr(source, "base_attack_damage", 0.0))
+                        * RAMPART_FLIGHT_ATTACK_RATIO
+                        + 1e-9
+                    )
+                )
+                if tick_damage > 0:
+                    self.take_damage(
+                        tick_damage,
+                        source=source,
+                        damage_type="design_physical_rampart_throw",
+                        game_state=game_state,
+                    )
+                    if game_state is not None:
+                        spawn_attack_impact(
+                            game_state, self.pos, RAMPART_COLOR,
+                            radius=12, thickness=2, burst_count=8,
+                        )
             if not self.alive:
-                break
-        hit_wall = (
-            self.pos.x <= ARENA_RECT.left + self.radius
-            or self.pos.x >= ARENA_RECT.right - self.radius
-            or self.pos.y <= ARENA_RECT.top + self.radius
-            or self.pos.y >= ARENA_RECT.bottom - self.radius
-        )
+                self.design_rampart_flying = False
+                self.design_rampart_source = None
+                return
         if not self.alive:
             self.design_rampart_flying = False
             self.design_rampart_source = None
             return
-        if hit_wall:
-            self.pos.x = clamp(self.pos.x, ARENA_RECT.left + self.radius, ARENA_RECT.right - self.radius)
-            self.pos.y = clamp(self.pos.y, ARENA_RECT.top + self.radius, ARENA_RECT.bottom - self.radius)
-            self.update_rect()
-            self._rampart_finish_flight(game_state, self.design_rampart_traveled)
+        if will_hit_wall and move_distance >= wall_distance - 1e-9:
+            self._rampart_finish_flight(game_state, hit_wall=True)
+            return
+        if (
+            not will_hit_wall
+            and self.design_rampart_traveled >= RAMPART_MAX_THROW_DISTANCE - 1e-9
+        ):
+            self._rampart_finish_flight(game_state, hit_wall=False)
 
     def update_rampart(self, dt, game_state):
         """152 碎墙力士：蛮力衰减 + 蓄力推进。"""
@@ -6989,16 +7115,15 @@ class Character:
             return
         # 蓄力期间自身阵亡 → 投掷取消（目标原地落下，不结算撞墙）
         if self.design_rampart_charge_timer > 0 and not self.alive:
-            held = self.design_rampart_grab_target
-            if held is not None:
-                held.design_rampart_held = False
-            self.design_rampart_grab_target = None
-            self.design_rampart_charge_timer = 0.0
+            self.rampart_interrupt_charge()
             return
         if self.design_rampart_charge_timer <= 0:
             return
-        self.design_rampart_charge_timer = max(0.0, self.design_rampart_charge_timer - dt)
         target = self.design_rampart_grab_target
+        if target is not None and not target.alive:
+            self.rampart_interrupt_charge()
+            return
+        self.design_rampart_charge_timer = max(0.0, self.design_rampart_charge_timer - dt)
         if target is not None and target.alive:
             # 抓住期间把目标固定在身侧
             carry = pygame.Vector2(0, -1) * (self.radius + target.radius + 2.0)
@@ -9634,6 +9759,7 @@ class Character:
             and self.job_name != STAR_JOB_NAME
             and self.job_name != RESONANCE_JOB_NAME
             and self.job_name != ARCAVER_JOB_NAME
+            and self.job_name != RAMPART_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -10055,6 +10181,8 @@ class Character:
         if self.design_tide_link_active:
             duration *= 1.0 - TIDE_CC_REDUCTION
         self.stun_timer = max(self.stun_timer, duration)
+        if self.is_rampart_breaker():
+            self.rampart_interrupt_charge()
 
     def apply_root(self, duration):
         if self.control_immunity_timer > 0 or self.job_name == DREAMWEAVER_JOB_NAME:
@@ -10062,6 +10190,8 @@ class Character:
         if self.design_tide_link_active:
             duration *= 1.0 - TIDE_CC_REDUCTION
         self.root_timer = max(self.root_timer, duration)
+        if self.is_rampart_breaker():
+            self.rampart_interrupt_charge()
 
     def try_pickup_weapon(self, weapon_orb):
         if not self.alive or not weapon_orb.alive or not self.can_pick_up_weapons():
@@ -11027,9 +11157,16 @@ class Character:
         # 135 涟泉巫女【蓄势涟泉】：受疗友方 3 秒内受到伤害 -15%
         if self.design_ripple_guard_timer > 0:
             damage *= max(0.0, 1.0 - RIPPLE_ULT_REDUCTION)
-        # 152 碎墙力士【蛮力】：每层受到伤害 -4%
-        if self.is_rampart_breaker() and self.design_rampart_rage > 0 and not is_true_damage:
+        # 152 碎墙力士【蛮力】：每层受到所有伤害 -4%
+        if self.is_rampart_breaker() and self.design_rampart_rage > 0:
             damage *= max(0.0, 1.0 - self.design_rampart_rage * RAMPART_RAGE_REDUCTION_PER)
+        # 152 碎墙力士【蛮力】：每层造成所有伤害 +6%
+        if (
+            source_character is not None
+            and source_character.is_rampart_breaker()
+            and source_character.design_rampart_rage > 0
+        ):
+            damage *= source_character.rampart_damage_multiplier()
         # 151 星痕突骑【越星】：每层星势使受到伤害 -2%
         if (
             self.is_star_piercer()
@@ -11393,6 +11530,7 @@ class Character:
                 HYMN_JOB_NAME,
                 TWINSHADE_JOB_NAME,
                 ARCAVER_JOB_NAME,
+                RAMPART_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -11991,6 +12129,9 @@ class Character:
                 self.design_arc_ring_hits = {}
                 self.design_arc_ring_stun_done = {}
                 self.design_arc_ring_pulses = 0
+            # 152 碎墙力士：阵亡时蓄力取消并释放擒抱目标
+            if self.is_rampart_breaker():
+                self.rampart_interrupt_charge()
             if self.job_name == BASTION_JOB_NAME:
                 self.set_bastion_charge(0.0)
             if self.job_name == COLOSSUS_JOB_NAME:
@@ -12301,6 +12442,8 @@ class Character:
 
     def get_speed_modifier(self):
         modifier = 1.0
+        if getattr(self, "design_rampart_held", False):
+            return 0.0
         if self.design_protect_timer > 0:
             modifier *= 1.0 + SQUAD_PROTECT_SPEED
         if self.is_soul_moth() and self.design_soul_moth_form:
@@ -12601,6 +12744,8 @@ class Character:
         if self.design_fear_timer > 0:
             return
         if self.disarm_timer > 0:
+            return
+        if getattr(self, "design_rampart_held", False):
             return
         self.attack_anim_timer = ATTACK_ANIM_DURATION
         if self.job_name == "Mech Armor":
@@ -13102,6 +13247,8 @@ class Character:
                 self.clear_weapon()
 
     def cast_skill(self, game_state):
+        if getattr(self, "design_rampart_held", False):
+            return
         if getattr(self, "design_powder_dying", False):
             return
         if self.is_twin_mirror() and getattr(self, "twin_mirror_chant_timer", 0.0) > 0:
@@ -16292,6 +16439,67 @@ class Character:
             if self.design_medic_stance:
                 pulse = 0.5 + 0.5 * math.sin(self.design_medic_flash * 20.0 + self.pos.x * 0.05)
                 pygame.draw.circle(surface, (*MEDIC_COLOR_DEEP, int(120 + 90 * pulse)), center, round(self.radius + 8), 2)
+        # 152 碎墙力士：失衡尘土 / 擒抱岩纹 / 投掷尘尾 / 蛮力岩甲
+        if getattr(self, "design_rampart_imbalance_timer", 0.0) > 0:
+            dust_pulse = 0.5 + 0.5 * math.sin(self.design_rampart_imbalance_timer * 10.0)
+            pygame.draw.circle(surface, (146, 126, 102), center, round(self.radius + 7 + dust_pulse * 2), 2)
+            for dust_index in range(4):
+                dust_angle = math.tau * dust_index / 4.0 + self.design_rampart_imbalance_timer * 2.0
+                dust_point = (
+                    round(self.pos.x + math.cos(dust_angle) * (self.radius + 10)),
+                    round(self.pos.y + math.sin(dust_angle) * (self.radius + 10)),
+                )
+                pygame.draw.circle(surface, (174, 148, 112), dust_point, 2)
+        if getattr(self, "design_rampart_held", False):
+            pygame.draw.circle(surface, RAMPART_DEEP, center, round(self.radius + 6), 3)
+            pygame.draw.circle(surface, RAMPART_COLOR, center, round(self.radius + 11), 2)
+            for bind_index in range(3):
+                bind_y = center[1] - self.radius + bind_index * 9
+                pygame.draw.line(
+                    surface, (118, 72, 40),
+                    (center[0] - self.radius - 8, bind_y),
+                    (center[0] + self.radius + 8, bind_y + 3), 2,
+                )
+        if getattr(self, "design_rampart_flying", False):
+            speed = self.design_rampart_vel.length()
+            if speed > 1e-6:
+                trail_dir = self.design_rampart_vel / speed
+                for trail_index in range(1, 4):
+                    trail_pos = self.pos - trail_dir * (trail_index * 15)
+                    pygame.draw.circle(
+                        surface, (188, 148, 104),
+                        (round(trail_pos.x), round(trail_pos.y)),
+                        12 - trail_index * 2, 2,
+                    )
+        if self.is_rampart_breaker():
+            rage = int(getattr(self, "design_rampart_rage", 0))
+            if rage > 0:
+                rage_pulse = 0.5 + 0.5 * math.sin(self.design_rampart_rage_timer * 5.0)
+                rage_radius = round(self.radius + 5 + rage * 2 + rage_pulse * 2)
+                pygame.draw.circle(surface, RAMPART_DEEP, center, rage_radius, 3)
+                pygame.draw.circle(surface, RAMPART_COLOR, center, rage_radius + 3, 1)
+                for shard_index in range(rage):
+                    shard_angle = math.tau * shard_index / max(1, rage) + self.design_rampart_rage_timer * 0.6
+                    shard_center = (
+                        round(self.pos.x + math.cos(shard_angle) * (rage_radius + 6)),
+                        round(self.pos.y + math.sin(shard_angle) * (rage_radius + 6)),
+                    )
+                    pygame.draw.polygon(
+                        surface, (122, 80, 48),
+                        [
+                            (shard_center[0], shard_center[1] - 5),
+                            (shard_center[0] + 4, shard_center[1] + 3),
+                            (shard_center[0] - 4, shard_center[1] + 3),
+                        ],
+                    )
+            if getattr(self, "design_rampart_charge_timer", 0.0) > 0:
+                charge_ratio = self.design_rampart_charge_timer / max(0.01, RAMPART_CHARGE_TIME)
+                for crack_index in range(7):
+                    crack_angle = math.tau * crack_index / 7.0
+                    inner = (self.pos.x + math.cos(crack_angle) * (self.radius + 2), self.pos.y + math.sin(crack_angle) * (self.radius + 2))
+                    outer = (self.pos.x + math.cos(crack_angle) * (self.radius + 22 + (1.0 - charge_ratio) * 12), self.pos.y + math.sin(crack_angle) * (self.radius + 22 + (1.0 - charge_ratio) * 12))
+                    pygame.draw.line(surface, (112, 76, 46), inner, outer, 2)
+                pygame.draw.circle(surface, RAMPART_COLOR, center, round(self.radius + 16), 1)
         # 151 星痕突骑：五芒穿刺留下的星银蓝轨迹
         for trace in self.design_star_traces:
             ratio = max(0.0, trace["life"] / max(0.01, trace["max_life"]))
