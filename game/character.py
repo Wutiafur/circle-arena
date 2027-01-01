@@ -7112,6 +7112,12 @@ class Character:
             self.design_rampart_rage_timer = max(0.0, self.design_rampart_rage_timer - dt)
             if self.design_rampart_rage_timer == 0:
                 self.design_rampart_rage = 0
+        if getattr(self, "design_rampart_imbalance_timer", 0.0) > 0:
+            self.design_rampart_imbalance_timer = max(
+                0.0, self.design_rampart_imbalance_timer - dt
+            )
+            if self.design_rampart_imbalance_timer <= 1e-9:
+                self.design_rampart_imbalance_timer = 0.0
         if not self.is_rampart_breaker():
             return
         # 蓄力期间自身阵亡 → 投掷取消（目标原地落下，不结算撞墙）

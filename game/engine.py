@@ -1711,6 +1711,14 @@ class Summon(_TargetableProps):
     def take_damage(self, amount, source=None, damage_type="basic", game_state=None, ignore_shields=False, ignore_equilibrium_thresholds=False, ignore_physical_resistance=False):
         if not self.alive:
             return 0.0
+        # 152 碎墙力士【蛮力】：对任意敌方目标的伤害加成同样作用于召唤物
+        if (
+            source is not None
+            and callable(getattr(source, "is_rampart_breaker", None))
+            and source.is_rampart_breaker()
+        ):
+            amount *= source.rampart_damage_multiplier()
+            amount = float(math.floor(amount + 1e-9))
         pre_damage_hp = self.hp
         self.hp -= amount
         handle_equilibrium_thresholds(self, pre_damage_hp, source if hasattr(source, "on_damage_dealt") else getattr(source, "owner", None), game_state, ignore_equilibrium_thresholds=ignore_equilibrium_thresholds)

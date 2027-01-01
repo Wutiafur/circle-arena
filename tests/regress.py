@@ -20672,6 +20672,8 @@ def check_rampart_breaker_rework():
     # 蛮力到期
     caster0.update_rampart(8.1, state0)
     assert caster0.design_rampart_rage == 0
+    target0.update_rampart(2.1, state0)
+    assert abs(target0.design_rampart_imbalance_timer) < 1e-6
 
     # 非英雄：只造成伤害、叠蛮力并+8充能；不施加失衡
     state1, caster1, targets1, summons1 = build(
@@ -20686,6 +20688,17 @@ def check_rampart_breaker_rework():
         summon1.design_rampart_imbalance_timer
     ) < 1e-6
     assert abs(getattr(summon1, "slow_timer", 0.0)) < 1e-6
+    # 标准召唤物同样吃蛮力增伤
+    state1b, caster1b, targets1b, _summons1b = build(152012)
+    standard_summon = game.Summon(targets1b[0], (430.0, 400.0), summon_type="skeleton")
+    standard_summon.hp = 100.0
+    standard_summon.max_hp = 100.0
+    state1b["summons"] = [standard_summon]
+    caster1b.design_rampart_rage = 3
+    caster1b.design_rampart_rage_timer = 8.0
+    caster1b.fire_basic_attack(standard_summon, state1b)
+    assert abs(standard_summon.hp - 75.0) < 1e-6, "22×1.18=25.96→25"
+    assert abs(caster1b.mp - 8.0) < 1e-6
 
     # 蛮力增伤/减伤对常规与真实伤害都生效；每层+6%/-4%
     state2, caster2, targets2, _summons2 = build(152021)
