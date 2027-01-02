@@ -21476,6 +21476,353 @@ def check_breakpoint_duelist_rework():
     print("[breakpoint] 破军剑客重做 OK（追击/见血5% / 破绽印记165%群体上破 / 4层12秒）")
 
 
+def check_ammo_relay_rework():
+    """弹药中继师：联动追击、协同普攻与弹幕支援。"""
+    from game.character import Character
+
+    job = "DesignRole157_ammo_relay"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "弹药中继师"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1100.0) < 1e-6
+    assert abs(data["attack_damage"] - 24.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 8.0) < 1e-6
+    assert game.AMMO_BULLETS == 5
+    assert abs(game.AMMO_DURATION - 20.0) < 1e-6
+    assert abs(game.AMMO_CHASE_ATTACK_RATIO - 4.2) < 1e-6
+    assert abs(game.AMMO_IDLE_TRIGGER - 3.0) < 1e-6
+    assert abs(game.AMMO_ATTACK_INTERVAL - 6.0) < 1e-6
+    assert abs(game.AMMO_STANCE_REDUCTION - 0.20) < 1e-6
+    assert abs(game.AMMO_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.AMMO_CHARGE_PER_ATTACK - 8.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻命中敌方目标回复 8 点主动充能",
+        "MP上限100",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "弹药中继师充能文案缺少: %s" % phrase
+    assert "每造成10伤害" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "任意友方单位触发【追击】伤害时逐段判定",
+        "消耗1发支援弹（目标已死亡时不消耗）",
+        "420% 基础攻击力追击法术伤害（24×4.2=100.8→100）",
+        "选择场上攻击力最高且优先具备【追击】机制的存活友方（不含自身）",
+        "对同一目标进行1次无视距离的普攻",
+        "按其自身普攻规则结算、正常触发其普攻相关被动、不占用其攻击冷却",
+        "每次触发重置3秒自动射击计时",
+        "装填5发支援弹，进入持续20秒的弹幕支援状态",
+        "支援弹耗尽或自身阵亡时提前结束",
+        "自身受到的所有伤害 -20%",
+        "攻击间隔固定为6秒",
+        "无法通过任何途径获得主动技能充能/MP",
+        "连续3秒没有联动追击时，自动消耗1发支援弹攻击最近的存活敌方单位",
+        "目标死亡则转移至最近存活敌人，无存活敌人时状态立即结束",
+    ):
+        assert phrase in description, "弹药中继师技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "联动追击 任意友方追击逐段判定；状态且有弹→消耗1发（目标已死/无弹/无状态不消耗），420%基础攻击追击法伤（24→100）",
+        "协同普攻 选攻击力最高且优先具备追击机制的存活友方（不含自身）；对同一目标无视距离1次普攻；不占冷却/正常触发其普攻被动",
+        "弹幕支援 MP满100释放清零；装填5发；持续20秒；全伤害-20%；攻速固定6秒；无法获得任何充能/MP",
+        "自动射击 3秒无联动自动消耗1发攻击最近存活敌方单位（含召唤物），420%基础攻击追击法伤+协同普攻；目标死亡转最近；无敌人/弹尽/阵亡结束",
+        "主动充能 每次普攻命中敌方目标+8，上限100；支援状态期间不获得充能",
+    ):
+        assert phrase in rows_text, "弹药中继师技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        stance=False,
+        bullets=0,
+        allies=None,
+        enemies=None,
+        design_summons=None,
+    ):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1100.0
+        caster.hp = 1100.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        if stance:
+            caster.design_ammo_state = True
+            caster.design_ammo_bullets = int(bullets)
+            caster.design_ammo_timer = game.AMMO_DURATION
+            caster.design_ammo_idle = 0.0
+        units = [caster]
+        ally_units = []
+        enemy_units = []
+        ally_specs = (
+            allies
+            if allies is not None
+            else [("DesignRole156_breakpoint_duelist", (330.0, 300.0), None)]
+        )
+        for index, spec in enumerate(ally_specs):
+            if len(spec) == 2:
+                role, pos = spec
+                attack_override = None
+            else:
+                role, pos, attack_override = spec
+            ally = Character(role, id_base + 20 + index, pos, owner_id=1)
+            ally.spawn_fx_timer = 0.0
+            if role == "DesignRole156_breakpoint_duelist":
+                ally.max_hp = 1250.0
+                ally.hp = 1250.0
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.base_physical_resistance = 1.0
+            ally.base_spell_resistance = 1.0
+            if attack_override is not None:
+                ally.base_attack_damage = float(attack_override)
+            units.append(ally)
+            ally_units.append(ally)
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (450.0, 300.0))]
+        ):
+            enemy = Character(
+                "DesignRole79_outlaw", id_base + 40 + index, pos, owner_id=2
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.max_hp = float(max_hp)
+            enemy.hp = float(hp)
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.base_physical_resistance = 1.0
+            enemy.base_spell_resistance = 1.0
+            units.append(enemy)
+            enemy_units.append(enemy)
+        state["characters"] = units
+        state["design_summons"] = []
+        summons = []
+        for spec in design_summons or []:
+            owner = enemy_units[spec.get("owner_index", 0)] if enemy_units else Character(
+                "DesignRole79_outlaw", id_base + 90, (700.0, 700.0), owner_id=2
+            )
+            summon = game.DesignSummon(owner, "wolf", spec["pos"])
+            summon.hp = float(spec.get("hp", summon.hp))
+            summon.max_hp = float(spec.get("max_hp", summon.max_hp))
+            state["design_summons"].append(summon)
+            summons.append(summon)
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        game.runtime._LIVE_GAME_STATE = state
+        return state, caster, ally_units, enemy_units, summons
+
+    # 普攻命中+8；非支援状态
+    state0, caster0, _allies0, enemies0, _summons0 = build(
+        157001, enemies=[(5000.0, 5000.0, (450.0, 300.0))]
+    )
+    target0 = enemies0[0]
+    caster0.fire_basic_attack(target0, state0)
+    for _ in range(60):
+        state0["elapsed_time"] += 0.05
+        game.update_world_lists(state0, 0.05)
+        if target0.hp < 5000.0 - 1e-6:
+            break
+    assert abs(target0.hp - 4976.0) < 1e-6
+    assert abs(caster0.mp - 8.0) < 1e-6
+
+    # 主动：99充能失败；100充能清空、5弹/20秒；攻速6秒、全伤害-20%、MP封禁
+    state1, caster1, allies1, enemies1, _summons1 = build(157011, mp=99.0)
+    caster1.cast_skill(state1)
+    assert abs(caster1.mp - 99.0) < 1e-6
+    assert not caster1.design_ammo_state
+    state2, caster2, allies2, enemies2, _summons2 = build(157021, mp=100.0)
+    caster2.cast_skill(state2)
+    assert abs(caster2.mp) < 1e-6
+    assert caster2.design_ammo_state
+    assert caster2.design_ammo_bullets == 5
+    assert abs(caster2.design_ammo_timer - 20.0) < 1e-6
+    assert abs(caster2.design_ammo_idle) < 1e-6
+    assert abs(caster2.get_basic_attack_cooldown() - 6.0) < 1e-6
+    caster2.hp = 1000.0
+    caster2.take_damage(100.0, damage_type="design_physical_probe", game_state=state2)
+    assert abs(caster2.hp - 920.0) < 1e-6, "物理减20%"
+    caster2.take_damage(100.0, damage_type="true_probe", game_state=state2)
+    assert abs(caster2.hp - 840.0) < 1e-6, "真实伤害也减20%"
+    caster2.mp = 0.0
+    caster2.gain_mp(20.0, "test_block")
+    assert abs(caster2.mp) < 1e-6
+    # 支援状态普攻命中不回充能
+    target2 = enemies2[0]
+    caster2.fire_basic_attack(target2, state2)
+    for _ in range(60):
+        state2["elapsed_time"] += 0.05
+        game.update_world_lists(state2, 0.05)
+        if target2.hp < 5000.0 - 1e-6:
+            break
+    assert abs(target2.hp - 4976.0) < 1e-6
+    assert abs(caster2.mp) < 1e-6
+    # 状态结束后恢复1秒攻速/可充能
+    caster2.end_ammo_support()
+    assert abs(caster2.get_basic_attack_cooldown() - 1.0) < 1e-6
+    caster2.gain_mp(10.0, "after_state")
+    assert abs(caster2.mp - 10.0) < 1e-6
+
+    # 联动追击：队友156触发追击→消耗1弹，420%=100，并协同156普攻（含其普攻追击被动）
+    state3, caster3, allies3, enemies3, _summons3 = build(
+        157031,
+        stance=True,
+        bullets=5,
+        allies=[("DesignRole156_breakpoint_duelist", (340.0, 300.0))],
+        enemies=[(5000.0, 5000.0, (700.0, 300.0))],
+    )
+    relay3 = caster3
+    ally3 = allies3[0]
+    target3 = enemies3[0]
+    target3.design_break_mark = 2
+    target3.design_break_mark_timer = 12.0
+    ally3.attack_cooldown = 0.4
+    relay3.design_ammo_idle = 2.0
+    game.notify_chase_triggered(ally3, target3)
+    assert abs(target3.hp - 4848.0) < 1e-6, "100弹伤+156主伤26+其追击2×13"
+    assert relay3.design_ammo_bullets == 4
+    assert abs(relay3.design_ammo_idle) < 1e-6
+    assert abs(ally3.attack_cooldown - 0.4) < 1e-6, "协同普攻不占冷却"
+    assert target3.design_break_mark == 2
+    assert relay3.design_ammo_state
+
+    # 每段追击独立触发；两段消耗2弹；目标已死亡不消耗；无状态/无弹不消耗
+    state4, caster4, allies4, enemies4, _summons4 = build(
+        157041, stance=True, bullets=5, enemies=[(5000.0, 5000.0, (700.0, 300.0))]
+    )
+    target4 = enemies4[0]
+    game.notify_chase_triggered(allies4[0], target4)
+    game.notify_chase_triggered(allies4[0], target4)
+    assert caster4.design_ammo_bullets == 3, "逐段消耗"
+    dead_state, dead_caster, dead_allies, dead_enemies, _ds = build(
+        157042, stance=True, bullets=5, enemies=[(10.0, 5000.0, (450.0, 300.0))]
+    )
+    dead_target = dead_enemies[0]
+    dead_target.hp = 0.0
+    dead_target.alive = False
+    assert abs(dead_caster.consume_ammo_bullet(dead_target, dead_state)) < 1e-6
+    assert dead_caster.design_ammo_bullets == 5
+    game.notify_chase_triggered(dead_allies[0], dead_target)
+    assert dead_caster.design_ammo_bullets == 5
+    inactive_state, inactive_caster, inactive_allies, inactive_enemies, _is = build(
+        157043, stance=False, bullets=0
+    )
+    game.notify_chase_triggered(inactive_allies[0], inactive_enemies[0])
+    assert not inactive_caster.design_ammo_state
+    assert inactive_caster.design_ammo_bullets == 0
+    # 最后一发耗尽→状态立即结束
+    last_state, last_caster, last_allies, last_enemies, _ls = build(
+        157044, stance=True, bullets=1, enemies=[(5000.0, 5000.0, (450.0, 300.0))]
+    )
+    game.notify_chase_triggered(last_allies[0], last_enemies[0])
+    assert last_caster.design_ammo_bullets == 0
+    assert not last_caster.design_ammo_state
+
+    # 协同队友：攻击力最高，且156优先于更高攻击的其他队友；不含自身
+    pick_state, pick_caster, pick_allies, _pe, _ps = build(
+        157051,
+        allies=[
+            ("DesignRole156_breakpoint_duelist", (330.0, 300.0)),
+            ("DesignRole79_outlaw", (340.0, 300.0), 40.0),
+        ],
+        enemies=[],
+    )
+    picked = pick_caster.pick_air_strike_ally(pick_state)
+    assert picked is pick_allies[0], "156具备追击机制优先"
+    assert picked is not pick_caster
+    pick_state2, pick_caster2, pick_allies2, _pe2, _ps2 = build(
+        157052,
+        allies=[("DesignRole79_outlaw", (330.0, 300.0), 40.0)],
+        enemies=[],
+    )
+    assert pick_caster2.pick_air_strike_ally(pick_state2) is pick_allies2[0]
+
+    # 自动射击：3秒无联动→1弹最近敌人（100弹伤+协同156普攻24）；重置计时
+    state5, caster5, allies5, enemies5, _summons5 = build(
+        157061,
+        stance=True,
+        bullets=3,
+        enemies=[
+            (5000.0, 5000.0, (450.0, 300.0)),
+            (5000.0, 5000.0, (600.0, 300.0)),
+        ],
+    )
+    near5, far5 = enemies5
+    caster5.update_ammo(3.0, state5)
+    assert abs(near5.hp - (5000.0 - 124.0)) < 1e-6
+    assert abs(far5.hp - 5000.0) < 1e-6
+    assert caster5.design_ammo_bullets == 2
+    assert abs(caster5.design_ammo_idle) < 1e-6
+    # 目标死亡转移最近存活敌人并继续协同攻击
+    state6, caster6, _allies6, enemies6, _summons6 = build(
+        157071,
+        stance=True,
+        bullets=3,
+        enemies=[
+            (10.0, 5000.0, (450.0, 300.0)),
+            (5000.0, 5000.0, (600.0, 300.0)),
+        ],
+    )
+    near6, far6 = enemies6
+    caster6.update_ammo(3.0, state6)
+    assert not near6.alive
+    assert abs(far6.hp - (5000.0 - 24.0)) < 1e-6, "弹伤击杀原目标后协同转向新目标"
+    assert caster6.design_ammo_bullets == 2
+    # 无敌人立即结束
+    state7, caster7, _a7, _e7, _s7 = build(157081, stance=True, bullets=3, enemies=[])
+    caster7.update_ammo(0.1, state7)
+    assert not caster7.design_ammo_state
+    # 持续时间到期
+    state8, caster8, _a8, _e8, _s8 = build(157091, stance=True, bullets=3)
+    caster8.design_ammo_timer = 0.05
+    caster8.update_ammo(0.1, state8)
+    assert not caster8.design_ammo_state
+    # 联动重置3秒自动计时
+    state9, caster9, allies9, enemies9, _s9 = build(
+        157101, stance=True, bullets=5, enemies=[(10000.0, 10000.0, (700.0, 300.0))]
+    )
+    target9 = enemies9[0]
+    caster9.design_ammo_idle = 2.9
+    game.notify_chase_triggered(allies9[0], target9)
+    assert caster9.design_ammo_bullets == 4
+    assert abs(caster9.design_ammo_idle) < 1e-6
+    caster9.update_ammo(0.2, state9)
+    assert caster9.design_ammo_bullets == 4
+    caster9.update_ammo(2.8, state9)
+    assert caster9.design_ammo_bullets == 3, "重置后2.8+0.2=3秒自动射击"
+    # 自动射击含召唤物最近目标
+    state10, caster10, _a10, enemies10, summons10 = build(
+        157111,
+        stance=True,
+        bullets=2,
+        enemies=[(5000.0, 5000.0, (650.0, 300.0))],
+        design_summons=[{"pos": (400.0, 300.0), "hp": 5000.0, "max_hp": 5000.0}],
+    )
+    caster10.update_ammo(3.0, state10)
+    assert abs(summons10[0].hp - (5000.0 - 124.0)) < 1e-6, "弹伤+协同"
+    assert abs(enemies10[0].hp - 5000.0) < 1e-6
+    assert caster10.design_ammo_bullets == 1
+    # 自身阵亡状态结束
+    state11, caster11, _a11, _e11, _s11 = build(157121, stance=True, bullets=3)
+    caster11.hp = 1.0
+    caster11.take_damage(100.0, damage_type="true_probe", game_state=state11, ignore_shields=True)
+    assert not caster11.alive
+    assert not caster11.design_ammo_state
+
+    print("[ammo] 弹药中继师重做 OK（420%弹伤 / 5发20秒 / 协同普攻 / 3秒自动 / 目标转移）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -21624,5 +21971,6 @@ if __name__ == "__main__":
     check_rampart_breaker_rework()
     check_battle_medic_rework()
     check_breakpoint_duelist_rework()
+    check_ammo_relay_rework()
     check_boss_portraits()
     print("ALL PASS")

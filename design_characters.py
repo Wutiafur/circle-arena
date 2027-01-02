@@ -382,8 +382,8 @@ ROLE_CONFIG_OVERRIDES = {
     157: {
         "skill_token": "ammo_support",
         "basic_damage_kind": "spell",
-        "mp_mode": "damage_dealt_scaled",
-        "mp_rate": 0.6,
+        "mp_mode": "attack_count",
+        "mp_rate": 8.0,
         "attack_type": "ranged",
         "attack_range": 300.0,
         "shape": "ammo_clip",

@@ -7471,6 +7471,37 @@ class Character:
     def is_ammo_relay(self):
         return self.job_name == AMMO_JOB_NAME
 
+    def cooperative_basic_attack(self, target, game_state):
+        """协同普攻：按该队友自身普攻规则结算，不占其攻击冷却，无视距离。"""
+        if (
+            not self.alive
+            or target is None
+            or not getattr(target, "alive", False)
+            or game_state is None
+        ):
+            return False
+        saved_cooldown = self.attack_cooldown
+        saved_weapon_cooldown = (
+            self.held_weapon.get("cooldown")
+            if getattr(self, "held_weapon", None) is not None
+            else None
+        )
+        previous_force = getattr(self, "_design_force_basic_range", None)
+        distance = (target.pos - self.pos).length()
+        self._design_force_basic_range = max(2000.0, distance + 800.0)
+        try:
+            self.fire_basic_attack(target, game_state)
+        finally:
+            self.attack_cooldown = saved_cooldown
+            if getattr(self, "held_weapon", None) is not None and saved_weapon_cooldown is not None:
+                self.held_weapon["cooldown"] = saved_weapon_cooldown
+            if previous_force is None:
+                if hasattr(self, "_design_force_basic_range"):
+                    delattr(self, "_design_force_basic_range")
+            else:
+                self._design_force_basic_range = previous_force
+        return True
+
     def begin_ammo_support(self):
         """【弹幕支援】：装填 5 发支援弹，进入装填期。"""
         self.design_ammo_bullets = AMMO_BULLETS
@@ -7514,28 +7545,30 @@ class Character:
             return None
         enemies = [
             unit
-            for unit in game_state.get("characters", [])
-            if getattr(unit, "alive", False) and unit.owner_id != self.owner_id and isinstance(unit, Character)
+            for unit in get_targetables(game_state)
+            if getattr(unit, "alive", False) and unit.owner_id != self.owner_id
         ]
         if not enemies:
             return None
         return min(enemies, key=lambda unit: (unit.pos - pygame.Vector2(origin)).length_squared())
 
     def consume_ammo_bullet(self, target, game_state=None):
-        """消耗 1 发支援弹：对目标造成追击伤害 + 让最佳队友空投 1 次普攻。"""
+        """消耗1发支援弹：420%基础攻击追击法伤 + 协同普攻；目标死亡转移最近敌人。"""
         if not self.is_ammo_relay() or not self.design_ammo_state or self.design_ammo_bullets <= 0:
             return 0.0
         if game_state is None:
             game_state = runtime._LIVE_GAME_STATE
         if target is None or not getattr(target, "alive", False):
-            target = self._ammo_nearest_enemy(game_state, self.pos)
-            if target is None:
-                self.end_ammo_support()
-                return 0.0
+            return 0.0
         self.design_ammo_bullets -= 1
         self.design_ammo_idle = 0.0
+        bullet_damage = float(
+            math.floor(
+                float(self.base_attack_damage) * AMMO_CHASE_ATTACK_RATIO + 1e-9
+            )
+        )
         dealt = target.take_damage(
-            AMMO_CHASE_DAMAGE,
+            bullet_damage,
             source=self,
             damage_type="design_spell_ammo_chase",
             game_state=game_state,
@@ -7543,26 +7576,35 @@ class Character:
         if game_state is not None:
             game_state["beam_events"].append(BeamEvent(self.pos, target.pos, AMMO_COLOR))
             spawn_attack_impact(game_state, target.pos, AMMO_COLOR, radius=14, thickness=2, burst_count=8)
+            if not target.alive:
+                target = self._ammo_nearest_enemy(game_state, self.pos)
+                if target is None:
+                    self.end_ammo_support()
+                    return dealt
             ally = self.pick_air_strike_ally(game_state)
             if ally is not None and getattr(target, "alive", False):
-                ally_damage = ally.get_current_basic_damage()
-                target.take_damage(ally_damage, source=ally, damage_type="design_physical_air_strike", game_state=game_state)
-                apply_design_hit_effects(ally, target, game_state, True)
+                ally.cooperative_basic_attack(target, game_state)
                 game_state["beam_events"].append(BeamEvent(ally.pos, target.pos, AMMO_COLOR_DEEP))
                 spawn_attack_impact(game_state, target.pos, AMMO_COLOR_DEEP, radius=16, thickness=3, burst_count=10)
         if self.design_ammo_bullets <= 0:
             self.end_ammo_support()
+        elif game_state is not None and self._ammo_nearest_enemy(game_state, self.pos) is None:
+            self.end_ammo_support()
         return dealt
 
     def update_ammo(self, dt, game_state=None):
-        """157 弹药中继师：装填期计时与兜底（6 秒无队友触发追击则自动消耗 1 发）。"""
+        """157 弹药中继师：20秒/5弹；无敌人立即结束；3秒无联动自动射击。"""
         if not self.is_ammo_relay() or not self.design_ammo_state:
             return
         if not self.alive:
             self.end_ammo_support()
             return
+        if game_state is None or self._ammo_nearest_enemy(game_state, self.pos) is None:
+            self.end_ammo_support()
+            return
         self.design_ammo_timer = max(0.0, self.design_ammo_timer - dt)
-        if self.design_ammo_timer == 0:
+        if self.design_ammo_timer <= 1e-9:
+            self.design_ammo_timer = 0.0
             self.end_ammo_support()
             return
         self.design_ammo_idle += dt
@@ -9812,6 +9854,7 @@ class Character:
             and self.job_name != RAMPART_JOB_NAME
             and self.job_name != MEDIC_JOB_NAME
             and self.job_name != BREAKPOINT_JOB_NAME
+            and self.job_name != AMMO_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -11242,8 +11285,8 @@ class Character:
         # 151 星痕突骑【星痕弱化】：受到所有伤害 +15%
         if self.design_star_weaken_timer > 0 and not is_true_damage:
             damage *= 1.0 + STAR_PIERCE_WEAKEN_BONUS
-        # 157 弹药中继师：装填期受到伤害 -20%
-        if self.is_ammo_relay() and self.design_ammo_state and not is_true_damage:
+        # 157 弹药中继师：装填期受到所有伤害 -20%
+        if self.is_ammo_relay() and self.design_ammo_state:
             damage *= max(0.0, 1.0 - AMMO_STANCE_REDUCTION)
         # 159 针刺游骑【闪身】：冷却就绪时完全闪避该次伤害并位移
         if self.is_needle_runner() and damage > 0:
@@ -11587,6 +11630,7 @@ class Character:
                 RAMPART_JOB_NAME,
                 MEDIC_JOB_NAME,
                 BREAKPOINT_JOB_NAME,
+                AMMO_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -12193,6 +12237,8 @@ class Character:
                 self.design_medic_stance = False
                 self.design_medic_warwound = 0.0
                 self.design_medic_stance_tick = 0.0
+            if self.is_ammo_relay():
+                self.end_ammo_support()
             if self.job_name == BASTION_JOB_NAME:
                 self.set_bastion_charge(0.0)
             if self.job_name == COLOSSUS_JOB_NAME:
@@ -12728,6 +12774,9 @@ class Character:
         return min(available_orbs, key=lambda orb: (orb.pos - self.pos).length_squared())
 
     def get_current_attack_range(self):
+        forced_range = getattr(self, "_design_force_basic_range", None)
+        if forced_range is not None:
+            return float(forced_range)
         # 164 罪业术士：癫狂 / 最后癫狂期间暂时变为近战
         if self.is_hex_warlock() and self.hex_frenzied():
             return HEX_FRENZY_MELEE_RANGE
@@ -16495,6 +16544,41 @@ class Character:
             surface.blit(shell, shell.get_rect(center=center))
         if self.is_leywarden() and self.design_ley_empower > 0:
             pygame.draw.circle(surface, LEY_COLOR_DEEP, center, round(self.radius + 12), 2)
+        # 157 弹药中继师：弹幕支援战术弹药架 / 护盾 / 雷达波
+        if self.is_ammo_relay() and self.design_ammo_state:
+            radar_ratio = clamp(self.design_ammo_timer / max(0.01, AMMO_DURATION), 0.0, 1.0)
+            radar_pulse = 0.5 + 0.5 * math.sin(self.design_ammo_timer * 6.0)
+            pygame.draw.circle(
+                surface, (150, 202, 236),
+                center, round(self.radius + 10 + radar_pulse * 2), 2,
+            )
+            pygame.draw.circle(
+                surface, (206, 232, 250),
+                center, round(self.radius + 16 + (1.0 - radar_ratio) * 12), 1,
+            )
+            # 战术弹药架：剩余支援弹为亮橙色，已消耗为暗色
+            rack_radius = self.radius + 24
+            for ammo_index in range(AMMO_BULLETS):
+                ammo_angle = math.radians(-150 + ammo_index * 30.0)
+                ammo_pos = (
+                    round(self.pos.x + math.cos(ammo_angle) * rack_radius),
+                    round(self.pos.y + math.sin(ammo_angle) * (rack_radius * 0.45)),
+                )
+                if ammo_index < int(self.design_ammo_bullets):
+                    ammo_color = AMMO_COLOR
+                    pygame.draw.circle(surface, (255, 226, 154), ammo_pos, 4)
+                    pygame.draw.circle(surface, AMMO_COLOR, ammo_pos, 6, 1)
+                else:
+                    pygame.draw.circle(surface, (92, 86, 74), ammo_pos, 3)
+            # 自动射击倒计时提示：接近3秒由橙转黄
+            idle_ratio = clamp(self.design_ammo_idle / max(0.01, AMMO_IDLE_TRIGGER), 0.0, 1.0)
+            idle_color = (244, 214, 96) if idle_ratio >= 0.75 else (190, 150, 80)
+            bar_width = 34
+            bar_x = center[0] - bar_width // 2
+            bar_y = center[1] + self.radius + 12
+            pygame.draw.rect(surface, (42, 48, 58), (bar_x - 1, bar_y - 1, bar_width + 2, 6), border_radius=2)
+            pygame.draw.rect(surface, (120, 130, 146), (bar_x, bar_y, bar_width, 4), border_radius=2)
+            pygame.draw.rect(surface, idle_color, (bar_x, bar_y, max(1, int(bar_width * idle_ratio)), 4), border_radius=2)
         # 156 破军剑客：破标记斜向剑痕与灰白剑气
         break_layers = int(getattr(self, "design_break_mark", 0))
         if break_layers > 0:

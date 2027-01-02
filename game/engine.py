@@ -6521,9 +6521,12 @@ def fire_design_basic_attack(attacker, target, game_state):
                     on_hit=(
                         ranger_basic_on_hit if role_num == 59
                         else (lambda proj, tgt, dealt, hgs: apply_design_hit_effects(attacker, tgt, hgs, False))
-                        if role_num in {103, 104, 106, 108} else None
-                        if role_num != 150
+                        if role_num in {103, 104, 106, 108}
                         else (lambda proj, tgt, dealt, hgs: attacker.arc_gain_mp(ARC_CHARGE_PER_ATTACK, "arc_basic"))
+                        if role_num == 150
+                        else (lambda proj, tgt, dealt, hgs: attacker.gain_mp(AMMO_CHARGE_PER_ATTACK, "ammo_basic"))
+                        if role_num == 157
+                        else None
                     ),
                 )
         attacker.design_sentinel_lock = False
@@ -8461,6 +8464,9 @@ def cast_design_skill(caster, game_state, token=None):
         spawn_attack_impact(game_state, caster.pos, SCATTER_COLOR, radius=24, thickness=3, burst_count=14)
     elif token == "ammo_support":
         # 157 弹药中继师【弹幕支援】：装填 5 发支援弹并进入装填期（攻速 6 秒、不获得 MP）
+        if caster.mp + 1e-6 < AMMO_CHARGE_MAX:
+            return False
+        caster.mp = 0.0
         caster.begin_ammo_support()
         spawn_attack_impact(game_state, caster.pos, AMMO_COLOR, radius=28, thickness=3, burst_count=16)
     elif token == "break_mark":

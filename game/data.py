@@ -5261,8 +5261,13 @@ def get_skill_damage_rows(job_name):
         rows.append(("弹匣容量", f"{SCATTER_SHELLS} 发"))
         rows.append(("装填时间", f"{SCATTER_RELOAD_TIME:.1f} 秒"))
     elif job_name == AMMO_JOB_NAME:
-        rows.append(("支援弹伤害", f"{AMMO_CHASE_DAMAGE:g}"))
-        rows.append(("持续", f"{AMMO_DURATION:.0f} 秒"))
+        rows.extend([
+            ("联动追击", "任意友方追击逐段判定；状态且有弹→消耗1发（目标已死/无弹/无状态不消耗），420%基础攻击追击法伤（24→100）"),
+            ("协同普攻", "选攻击力最高且优先具备追击机制的存活友方（不含自身）；对同一目标无视距离1次普攻；不占冷却/正常触发其普攻被动"),
+            ("弹幕支援", "MP满100释放清零；装填5发；持续20秒；全伤害-20%；攻速固定6秒；无法获得任何充能/MP"),
+            ("自动射击", "3秒无联动自动消耗1发攻击最近存活敌方单位（含召唤物），420%基础攻击追击法伤+协同普攻；目标死亡转最近；无敌人/弹尽/阵亡结束"),
+            ("主动充能", "每次普攻命中敌方目标+8，上限100；支援状态期间不获得充能"),
+        ])
     elif job_name == LEY_JOB_NAME:
         rows.append(("震荡间隔", f"{LEY_QUAKE_INTERVAL:.1f} 秒"))
     elif job_name == PUPPET_JOB_NAME:
@@ -7126,7 +7131,7 @@ RONIN_SWALLOW_DAMAGE = 95.0
 # 154 雪球术士（霜标 / 凛冬回响 / 雪球弹射）
 # 155 霜棺巫师（寒霜侵蚀 / 霜爆 / 冰封棺椁）
 # 156 破军剑客（破标记 / 追击 / 见血）
-# 157 弹药中继师（联动追击 / 支援弹 / 空中打击）
+# 157 弹药中继师（联动追击 / 支援弹 / 协同普攻）
 # 158 破片枪手（弹匣霰弹 / 碎甲 / 全弹倾泻）
 # 159 针刺游骑（100 发弹匣 / 闪身 / 针孔 / 溯伤炸弹）
 # 161 傀儡祭司（尸偶 / 牵丝 / 群魂强化）
@@ -7244,9 +7249,12 @@ AMMO_JOB_NAME = "DesignRole157_ammo_relay"
 AMMO_BULLETS = 5
 AMMO_DURATION = 20.0
 AMMO_CHASE_DAMAGE = 100.0
+AMMO_CHASE_ATTACK_RATIO = 4.20
 AMMO_IDLE_TRIGGER = 3.0
 AMMO_ATTACK_INTERVAL = 6.0
 AMMO_STANCE_REDUCTION = 0.20
+AMMO_CHARGE_MAX = 100.0
+AMMO_CHARGE_PER_ATTACK = 8.0
 AMMO_COLOR = (214, 178, 92)
 AMMO_COLOR_DEEP = (150, 118, 52)
 BREAKPOINT_JOB_NAME = "DesignRole156_breakpoint_duelist"
@@ -7554,6 +7562,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole153_battle_medic": 100.0,
     # 156 破军剑客：主动充能/MP上限100（每次普攻命中+10）
     "DesignRole156_breakpoint_duelist": 100.0,
+    # 157 弹药中继师：主动充能/MP上限100（每次普攻命中+8）
+    "DesignRole157_ammo_relay": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽
     "DesignRole141_mana_jurist": 130.0,
     # 巨兽：挨打频率极高，80 点池子会被固定抽蓝过度克制，回调到 90
@@ -7648,6 +7658,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole153_battle_medic": 10.0,
     # 156 破军剑客：每次普攻命中敌方固定+10主动充能
     "DesignRole156_breakpoint_duelist": 10.0,
+    # 157 弹药中继师：每次普攻命中敌方固定+8主动充能
+    "DesignRole157_ammo_relay": 8.0,
 }
 
 
