@@ -825,6 +825,7 @@ class Character:
         self.design_yearn_virtual_cap = 0.0
         self.design_yearn_guard_timer = 0.0
         self.design_yearn_flash = 0.0
+        self.design_yearn_start_done = False
         # 164 罪业术士：癫狂 / 最后癫狂 / 罪业
         self.design_hex_frenzy_timer = 0.0
         self.design_hex_last_frenzy = False
@@ -8650,7 +8651,22 @@ class Character:
         self.design_yearn_flash = 0.35
         return True
 
-    def update_yearn(self, dt):
+    def update_yearn(self, dt, game_state=None):
+        # 开局：萦念祭司给全体友方单位（含自身）叠 1000 虚念（仅一次）
+        if (
+            self.is_yearning_priest()
+            and not self.design_yearn_start_done
+            and game_state is not None
+            and self.alive
+        ):
+            self.design_yearn_start_done = True
+            for ally in game_state.get("characters", []):
+                if (
+                    getattr(ally, "alive", False)
+                    and getattr(ally, "owner_id", None) == self.owner_id
+                    and hasattr(ally, "design_yearn_virtual")
+                ):
+                    self.yearn_add_virtual(ally, YEARN_START_VIRTUAL)
         if self.design_yearn_flash > 0:
             self.design_yearn_flash = max(0.0, self.design_yearn_flash - dt)
         if self.design_yearn_virtual_timer > 0:
@@ -12038,32 +12054,33 @@ class Character:
             }
         ):
             damage = float(math.floor(damage))
-        # 166 萦念祭司【守心之念】：护盾之后优先扣虚念；守心阈值保底1血
+        # 166 萦念祭司【守心之念】：虚念仅在血量即将跌破 1 时兜底（先扣生命，血到 1 才抵扣）
+        pre_yearn_hp = float(self.hp)
         yearn_virtual_before = float(getattr(self, "design_yearn_virtual", 0.0))
         if yearn_virtual_before > 0 and damage > 0:
-            yearn_mult = (
-                YEARN_GUARD_ABSORB_MULT
-                if float(getattr(self, "design_yearn_guard_timer", 0.0)) > 0
-                else 1.0
-            )
-            yearn_capacity = yearn_virtual_before * yearn_mult
-            if damage <= yearn_capacity:
-                if yearn_mult > 1.0:
+            would_hp = pre_yearn_hp - damage
+            if would_hp < 1.0:
+                shortfall = 1.0 - would_hp
+                yearn_mult = (
+                    YEARN_GUARD_ABSORB_MULT
+                    if float(getattr(self, "design_yearn_guard_timer", 0.0)) > 0
+                    else 1.0
+                )
+                yearn_capacity = yearn_virtual_before * yearn_mult
+                if shortfall <= yearn_capacity:
                     yearn_spent = min(
                         yearn_virtual_before,
-                        float(math.ceil(damage / yearn_mult - 1e-9)),
+                        float(math.ceil(shortfall / yearn_mult - 1e-9)),
                     )
+                    self.design_yearn_virtual = max(
+                        0.0, yearn_virtual_before - yearn_spent
+                    )
+                    would_hp = 1.0
                 else:
-                    yearn_spent = damage
-                self.design_yearn_virtual = max(
-                    0.0, yearn_virtual_before - yearn_spent
-                )
-                damage = 0.0
-            else:
-                damage = max(0.0, damage - yearn_capacity)
-                self.design_yearn_virtual = 0.0
-                # 守心阈值：扣除前虚念>0，本次HP最低保留1
-                damage = min(damage, max(0.0, float(self.hp) - 1.0))
+                    self.design_yearn_virtual = 0.0
+                    # 虚念耗尽后继续跌破 1（可致死）
+                    would_hp = 1.0 - (shortfall - yearn_capacity)
+            damage = max(0.0, pre_yearn_hp - max(0.0, would_hp))
         pre_damage_hp = self.hp
         actual_damage_taken = damage
         self.damageTaken += damage
@@ -15983,7 +16000,7 @@ class Character:
         self.update_vampire(dt, game_state)
         self.update_campaign_boss(dt, game_state)
         self.update_triad(dt)
-        self.update_yearn(dt)
+        self.update_yearn(dt, game_state)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         self.update_soul_blade(dt, game_state)

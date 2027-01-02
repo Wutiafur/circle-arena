@@ -23692,6 +23692,7 @@ def check_yearning_priest_new():
     assert abs(game.YEARN_VIRTUAL_FROM_HEAL - 1.20) < 1e-6
     assert abs(game.YEARN_VIRTUAL_CAP_RATIO - 2.0) < 1e-6
     assert math.isinf(game.YEARN_VIRTUAL_DURATION)
+    assert abs(game.YEARN_START_VIRTUAL - 1000.0) < 1e-6
     assert abs(game.YEARN_ACTIVE_HEAL_RATIO - 1.2) < 1e-6
     assert abs(game.YEARN_ACTIVE_VIRTUAL_RATIO - 2.0) < 1e-6
     assert abs(game.YEARN_GUARD_DURATION - 5.0) < 1e-6
@@ -23714,15 +23715,16 @@ def check_yearning_priest_new():
         "目标满血且虚念已满时无任何效果、不回复充能",
         "单个目标虚念上限为萦念祭司自身最大生命值的200%（1100×2=2200）",
         "虚念持续时间无限",
-        "优先扣除虚念",
-        "生命值最低保留1点",
-        "后续伤害正常结算、不再触发阈值",
+        "战斗开始时，萦念祭司为全体友方单位（含自身）各附加 1000 点虚念",
+        "先正常扣除生命",
+        "仅当生命值即将跌破 1 点时，虚念才生效",
+        "将生命兜底维持在 1 点",
+        "虚念耗尽后，剩余伤害继续扣除生命、可致死亡",
         "MP满100释放并清零",
         "全体友方单位（含自身；召唤物等同样生效）恢复120%基础攻击力生命（24×1.2=28.8→28）",
         "附加自身基础攻击力200%的虚念（24×2=48）",
         "随后5秒内全体获得守心强化",
         "1点虚念抵扣1.5点伤害",
-        "最低1点",
         "强化不可叠加，重复释放仅刷新5秒",
         "所有虚念持续时间无限",
     ):
@@ -23730,10 +23732,10 @@ def check_yearning_priest_new():
     rows = game.get_skill_damage_rows(job)
     rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
     for phrase in (
-        "萦念之愈 普攻无伤害，治疗生命比例最低友方单位（含自身）70%基础攻击=16；实际治疗120%转虚念（向下取整）；满血直接70%×120%=20",
+        "萦念之愈 开局给全体友方（含自身）各1000虚念；普攻无伤害，治疗生命比例最低友方单位70%基础攻击=16，实际治疗120%转虚念（满血直接70%×120%=20）",
         "虚念 上限=萦念祭司自身最大生命200%（2200）；持续时间无限；满血且虚念已满时无效果/不充能；成功治疗/叠盾+8充能",
-        "守心之念 护盾后优先虚念承伤（全伤害类型）；伤害≤虚念生命不变；伤害>虚念先扣虚念再扣血；扣除前虚念>0则最低保1血；虚念耗尽后正常",
-        "万念守护 MP满100清零；全体友方单位治疗120%基础攻击=28；全体+200%基础攻击虚念=48（受上限）；5秒强化：虚念抵扣1点=1.5伤害且耗尽仍保1血；不可叠加只刷新",
+        "守心之念 护盾后先扣生命，仅血即将跌破1时虚念兜底维持1血；虚念耗尽后继续掉血可致死；全伤害类型适用",
+        "万念守护 MP满100清零；全体友方单位治疗120%基础攻击=28；全体+200%基础攻击虚念=48（受上限）；5秒强化：虚念抵扣效率1点=1.5伤害；不可叠加只刷新",
         "主动充能 每次普攻成功触发治疗或虚念叠加+8，上限100；主动释放清零",
     ):
         assert phrase in rows_text, "萦念祭司技能展示缺少: %s" % phrase
@@ -23807,6 +23809,23 @@ def check_yearning_priest_new():
     assert abs(caster0.mp - 8.0) < 1e-6
     assert abs(enemy0.hp - 5000.0) < 1e-6, "普攻不造成伤害"
     assert abs(caster0.design_yearn_virtual) < 1e-6
+    # 开局：萦念祭司给全体友方英雄（含自身）各 1000 虚念，仅一次
+    stateS, casterS, alliesS, _enemiesS = build(
+        166005,
+        allies=[(1000.0, 1000.0, (540.0, 500.0)), (1000.0, 1000.0, (560.0, 500.0))],
+    )
+    casterS.update_yearn(0.0, stateS)
+    assert abs(casterS.design_yearn_virtual - 1000.0) < 1e-6
+    assert abs(alliesS[0].design_yearn_virtual - 1000.0) < 1e-6
+    assert abs(alliesS[1].design_yearn_virtual - 1000.0) < 1e-6
+    ally_sv = alliesS[0].design_yearn_virtual
+    casterS.update_yearn(0.0, stateS)
+    assert abs(alliesS[0].design_yearn_virtual - ally_sv) < 1e-6, "仅一次，不重复叠加"
+    stateS2, _casterS2, alliesS2, _eS2 = build(
+        166006, allies=[(1000.0, 1000.0, (540.0, 500.0))]
+    )
+    alliesS2[0].update_yearn(0.0, stateS2)
+    assert abs(alliesS2[0].design_yearn_virtual) < 1e-6, "非萦念角色不触发开局加虚念"
     # 上限=施法者最大生命200%=2200（与目标自身血量无关）
     state0b, caster0b, allies0b, _enemies0b = build(
         166002, allies=[(300.0, 5000.0, (540.0, 500.0))]
@@ -23832,10 +23851,10 @@ def check_yearning_priest_new():
     summon0c.design_yearn_guard_timer = 0.0
     hp0c = summon0c.hp
     summon0c.take_damage(50.0, damage_type="design_physical_probe", game_state=state0c)
-    assert abs(summon0c.hp - hp0c) < 1e-6
-    assert abs(summon0c.design_yearn_virtual - 17.0) < 1e-6
+    assert abs(summon0c.hp - (hp0c - 50.0)) < 1e-6, "召唤物血未到1先扣生命"
+    assert abs(summon0c.design_yearn_virtual - 67.0) < 1e-6
     summon0c.update(8.1, state0c)
-    assert abs(summon0c.design_yearn_virtual - 17.0) < 1e-6, "虚念持续时间无限，不随计时清空"
+    assert abs(summon0c.design_yearn_virtual - 67.0) < 1e-6, "虚念持续时间无限，不随计时清空"
     assert abs(summon0c.design_yearn_guard_timer) < 1e-6
 
     # 满血：不治疗，只叠加 70%×80%=13；满血且虚念满：无效果、不充能
@@ -23866,7 +23885,7 @@ def check_yearning_priest_new():
     caster1c.fire_basic_attack(enemies1c[0], state1c)
     assert abs(caster1c.mp - 100.0) < 1e-6
 
-    # 虚念承伤：优先虚念；全伤害类型；耗尽后正常扣血；守心保底1
+    # 虚念承伤：先扣生命，血到1才用虚念兜底；全伤害类型适用
     state2, caster2, allies2, _enemies2 = build(
         166021, allies=[(1000.0, 1000.0, (540.0, 500.0))]
     )
@@ -23874,27 +23893,23 @@ def check_yearning_priest_new():
     caster2.yearn_add_virtual(target2, 100.0)
     hp2 = target2.hp
     target2.take_damage(50.0, damage_type="design_physical_probe", game_state=state2)
-    assert abs(target2.hp - hp2) < 1e-6
-    assert abs(target2.design_yearn_virtual - 50.0) < 1e-6
+    assert abs(target2.hp - (hp2 - 50.0)) < 1e-6, "血未到1，先扣生命"
+    assert abs(target2.design_yearn_virtual - 100.0) < 1e-6, "虚念不动"
     target2.take_damage(30.0, damage_type="true_probe", game_state=state2)
-    assert abs(target2.hp - hp2) < 1e-6
-    assert abs(target2.design_yearn_virtual - 20.0) < 1e-6, "真伤也先扣虚念"
-    target2.take_damage(100.0, damage_type="design_physical_probe", game_state=state2)
-    assert abs(target2.design_yearn_virtual) < 1e-6
     assert abs(target2.hp - (hp2 - 80.0)) < 1e-6
-    # 守心阈值：扣除前虚念>0，生命最低1
+    assert abs(target2.design_yearn_virtual - 100.0) < 1e-6, "真伤同样先扣生命、虚念不动"
+    # 血到1：虚念兜底维持1血
     target2.hp = 50.0
-    target2.design_yearn_virtual = 10.0
-    target2.design_yearn_virtual_timer = 8.0
+    target2.design_yearn_virtual = 100.0
     target2.take_damage(100.0, damage_type="design_physical_probe", game_state=state2)
-    assert abs(target2.design_yearn_virtual) < 1e-6
-    assert abs(target2.hp - 1.0) < 1e-6
+    assert abs(target2.hp - 1.0) < 1e-6, "血50受100→虚念兜底锁1"
+    assert abs(target2.design_yearn_virtual - 49.0) < 1e-6, "shortfall=51，虚念100-51=49"
     assert target2.alive
-    # 虚念耗尽后不再保底
-    target2.hp = 50.0
+    # 虚念不足以兜住：剩余伤害继续扣血致死
     target2.take_damage(100.0, damage_type="design_physical_probe", game_state=state2)
-    assert not target2.alive
-    # 护盾优先于虚念
+    assert not target2.alive, "虚念49兜不住100，正常死亡"
+    assert abs(target2.design_yearn_virtual) < 1e-6
+    # 护盾优先于生命（再优先于虚念）
     state2b, caster2b, allies2b, _e2b = build(
         166022, allies=[(1000.0, 1000.0, (540.0, 500.0))]
     )
@@ -23903,32 +23918,36 @@ def check_yearning_priest_new():
     target2b.true_shield = 50.0
     target2b.take_damage(80.0, damage_type="design_physical_probe", game_state=state2b)
     assert abs(target2b.true_shield) < 1e-6
-    assert abs(target2b.design_yearn_virtual - 70.0) < 1e-6
-    assert abs(target2b.hp - 1000.0) < 1e-6
+    assert abs(target2b.hp - 970.0) < 1e-6, "护盾50吸收，剩30扣生命"
+    assert abs(target2b.design_yearn_virtual - 100.0) < 1e-6, "血未到1，虚念不动"
 
-    # 守心强化：1点虚念抵1.5伤害；耗尽仍保底1；5秒后恢复；虚念持续时间无限
+    # 守心强化：1点虚念抵1.5伤害（仅血到1时结算）；耗尽后正常死亡，不再保1血
     target2b.design_yearn_virtual = 100.0
-    target2b.design_yearn_virtual_timer = float("inf")
     target2b.design_yearn_guard_timer = 5.0
-    target2b.hp = 1000.0
-    target2b.take_damage(30.0, damage_type="design_physical_probe", game_state=state2b)
-    assert abs(target2b.design_yearn_virtual - 80.0) < 1e-6, "30伤害只耗20虚念"
+    target2b.hp = 1.0
     target2b.take_damage(150.0, damage_type="design_physical_probe", game_state=state2b)
+    assert abs(target2b.hp - 1.0) < 1e-6, "强化1点=1.5：150伤害=100虚念正好兜住"
     assert abs(target2b.design_yearn_virtual) < 1e-6
-    assert abs(target2b.hp - 970.0) < 1e-6, "80虚念抵120，剩余30扣血"
-    target2b.hp = 10.0
-    target2b.design_yearn_virtual = 5.0
+    assert target2b.alive
+    target2b.hp = 1.0
+    target2b.design_yearn_virtual = 10.0
     target2b.design_yearn_guard_timer = 5.0
-    target2b.take_damage(100.0, damage_type="design_physical_probe", game_state=state2b)
-    assert abs(target2b.hp - 1.0) < 1e-6, "强化耗尽仍保1"
+    target2b.take_damage(200.0, damage_type="design_physical_probe", game_state=state2b)
+    assert not target2b.alive, "耗尽15虚念后正常死亡，不再保1"
     assert abs(target2b.design_yearn_virtual) < 1e-6
-    target2b.design_yearn_virtual = 100.0
-    target2b.design_yearn_virtual_timer = float("inf")
-    target2b.update_yearn(8.1)
-    assert abs(target2b.design_yearn_virtual - 100.0) < 1e-6, "虚念持续时间无限"
-    assert abs(target2b.design_yearn_guard_timer) < 1e-6, "5秒强化到期"
+    # 虚念持续时间无限、守心强化5秒独立到期
+    state2c, _caster2c, allies2c, _e2c = build(
+        166023, allies=[(1000.0, 1000.0, (540.0, 500.0))]
+    )
+    target2c = allies2c[0]
+    target2c.design_yearn_virtual = 100.0
+    target2c.design_yearn_virtual_timer = float("inf")
+    target2c.design_yearn_guard_timer = 5.0
+    target2c.update_yearn(8.1)
+    assert abs(target2c.design_yearn_virtual - 100.0) < 1e-6, "虚念持续时间无限"
+    assert abs(target2c.design_yearn_guard_timer) < 1e-6, "5秒强化到期"
 
-    # 主动：99失败；100全体治疗28+虚念48+守心5秒；不额外触发80%转化；刷新不叠
+    # 主动：99失败；100全体治疗28+虚念48+守心5秒；不额外触发120%转化；刷新不叠
     state3, caster3, allies3, _enemies3 = build(
         166031,
         mp=99.0,

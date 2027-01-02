@@ -1326,28 +1326,31 @@ def spawn_qi_sword_return(
 
 
 def apply_yearn_virtual_absorption(target, amount):
-    """166 萦念祭司【守心】虚念承伤（护盾后、生命前），返回剩余伤害。"""
+    """166 萦念祭司【守心】虚念承伤（护盾后）——先扣生命，血即将跌破 1 时虚念兜底。"""
     if target is None or amount <= 0:
         return amount
     virtual_before = float(getattr(target, "design_yearn_virtual", 0.0))
     if virtual_before <= 0:
         return amount
+    pre_hp = float(target.hp)
+    would_hp = pre_hp - amount
+    if would_hp >= 1.0:
+        return amount
+    shortfall = 1.0 - would_hp
     guard_mult = (
         YEARN_GUARD_ABSORB_MULT
         if float(getattr(target, "design_yearn_guard_timer", 0.0)) > 0
         else 1.0
     )
     capacity = virtual_before * guard_mult
-    if amount <= capacity:
-        if guard_mult > 1.0:
-            spent = min(virtual_before, float(math.ceil(amount / guard_mult - 1e-9)))
-        else:
-            spent = amount
+    if shortfall <= capacity:
+        spent = min(virtual_before, float(math.ceil(shortfall / guard_mult - 1e-9)))
         target.design_yearn_virtual = max(0.0, virtual_before - spent)
-        return 0.0
-    remaining = max(0.0, amount - capacity)
-    target.design_yearn_virtual = 0.0
-    return min(remaining, max(0.0, float(target.hp) - 1.0))
+        would_hp = 1.0
+    else:
+        target.design_yearn_virtual = 0.0
+        would_hp = 1.0 - (shortfall - capacity)
+    return max(0.0, pre_hp - max(0.0, would_hp))
 
 
 class Projectile:
