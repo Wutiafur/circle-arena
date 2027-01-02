@@ -671,6 +671,11 @@ def random_duel_team(size, exclude=(), respect_ban=True):
     return pool[: max(0, int(size))]
 
 
+def random_duel_count_center(minus_rect, plus_rect):
+    """数量数字的绘制中心：取减号与加号按钮之间的空隙中点，避免压住按钮。"""
+    return ((minus_rect.right + plus_rect.left) // 2, minus_rect.centery)
+
+
 def manual_team_pick_loop(screen, clock, title_font, subtitle_font, body_font, button_font, selected, exclude, team_max=8):
     """手动挑选一队角色（用于随机擂台的蓝方手动补选），返回列表或 None（取消）。"""
     ordered_names = get_pokedex_ordered_names()
@@ -915,7 +920,14 @@ def random_duel_loop(screen, clock, title_font, subtitle_font, body_font, button
             draw_panel(canvas, minus_rects[side], MENU_BUTTON, radius=8, shadow_offset=(1, 1))
             canvas.blit(subtitle_font.render("−", True, TEXT_COLOR), subtitle_font.render("−", True, TEXT_COLOR).get_rect(center=minus_rects[side].center))
             count_text = subtitle_font.render(str(counts[side]), True, TEXT_COLOR)
-            canvas.blit(count_text, count_text.get_rect(center=(minus_rects[side].centerx + 86, minus_rects[side].centery)))
+            canvas.blit(
+                count_text,
+                count_text.get_rect(
+                    center=random_duel_count_center(
+                        minus_rects[side], plus_rects[side]
+                    )
+                ),
+            )
             draw_panel(canvas, plus_rects[side], MENU_BUTTON, radius=8, shadow_offset=(1, 1))
             canvas.blit(subtitle_font.render("＋", True, TEXT_COLOR), subtitle_font.render("＋", True, TEXT_COLOR).get_rect(center=plus_rects[side].center))
             draw_panel(canvas, rand_count_rects[side], MENU_BUTTON_HOVER if mouse_pos is not None and rand_count_rects[side].collidepoint(mouse_pos) else MENU_BUTTON, radius=8, shadow_offset=(1, 1))
@@ -974,7 +986,7 @@ def random_duel_loop(screen, clock, title_font, subtitle_font, body_font, button
         ready = red_count >= 1 and blue_count >= 1
         draw_panel(canvas, start_rect, (255, 214, 120) if ready else MENU_BUTTON_DISABLED, radius=10, shadow_offset=(2, 2))
         if ready:
-            start_text = button_font.render(f"开始对战 · 红队 {red_count} vs 蓝队 {blue_count}", True, TEXT_COLOR)
+            start_text = button_font.render(f"开始对战 · {red_count} vs {blue_count}", True, TEXT_COLOR)
         else:
             start_text = subtitle_font.render("请先为双方各生成至少 1 名角色", True, (150, 164, 180))
         canvas.blit(start_text, start_text.get_rect(center=start_rect.center))

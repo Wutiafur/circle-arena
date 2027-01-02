@@ -24356,6 +24356,14 @@ def check_random_duel():
     team8 = loops_mod.random_duel_team(8)
     assert len(team8) == 8 and len(set(team8)) == 8, "8 人无重复"
     assert len(loops_mod.random_duel_team(len(ordered) + 5)) == len(ordered), "池不足时截断"
+    # 数量数字位于减号/加号之间，不能被加号按钮遮挡
+    for minus_rect, plus_rect in (
+        (pygame.Rect(134, 186, 34, 34), pygame.Rect(238, 186, 34, 34)),
+        (pygame.Rect(552, 186, 34, 34), pygame.Rect(656, 186, 34, 34)),
+    ):
+        center = loops_mod.random_duel_count_center(minus_rect, plus_rect)
+        assert minus_rect.right < center[0] < plus_rect.left, "数量数字应落在减号/加号之间"
+        assert center[0] == (minus_rect.right + plus_rect.left) // 2
     # exclude 生效（红蓝互斥）
     excl = set(ordered[:3])
     assert not (set(loops_mod.random_duel_team(50, exclude=excl)) & excl), "exclude 未生效"
@@ -24381,6 +24389,17 @@ def check_random_duel():
     subtitle_font = ui_mod.create_ui_font(18)
     body_font = ui_mod.create_ui_font(16)
     button_font = ui_mod.create_ui_font(28, bold=True)
+    # 数量数字不得挤进加号按钮；开始按钮文案不得溢出按钮宽度
+    for number in range(1, 9):
+        count_width = subtitle_font.size(str(number))[0]
+        assert count_width < 70, "数量数字过宽，可能遮挡按钮"
+        minus_rect = pygame.Rect(134, 186, 34, 34)
+        plus_rect = pygame.Rect(238, 186, 34, 34)
+        center_x = loops_mod.random_duel_count_center(minus_rect, plus_rect)[0]
+        assert center_x - count_width // 2 > minus_rect.right
+        assert center_x + count_width // 2 < plus_rect.left
+    for label in ("开始对战 · 1 vs 1", "开始对战 · 8 vs 8"):
+        assert button_font.size(label)[0] <= 312 - 16, "开始按钮文案溢出: %s" % label
     original_language = i18n_mod.get_language()
     try:
         for lang in ("zh", "en"):
