@@ -676,19 +676,99 @@ def random_duel_count_center(minus_rect, plus_rect):
     return ((minus_rect.right + plus_rect.left) // 2, minus_rect.centery)
 
 
+MANUAL_TEAM_PANEL_RECT = pygame.Rect(36, 110, 808, 560)
+MANUAL_TEAM_GRID_COLS = 5
+MANUAL_TEAM_GRID_ROWS = 8
+MANUAL_TEAM_PAGE_SIZE = MANUAL_TEAM_GRID_COLS * MANUAL_TEAM_GRID_ROWS
+MANUAL_TEAM_GRID_ORIGIN = (59, 120)
+MANUAL_TEAM_CARD_SIZE = (146, 58)
+MANUAL_TEAM_GRID_GAP = (8, 6)
+
+
+def manual_team_page_count(total, page_size=MANUAL_TEAM_PAGE_SIZE):
+    """手动选人网格总页数（至少 1 页）。"""
+    total = max(0, int(total))
+    return max(1, (total + page_size - 1) // page_size)
+
+
+def manual_team_grid_rects(total, page=0, cols=MANUAL_TEAM_GRID_COLS, rows=MANUAL_TEAM_GRID_ROWS,
+                           origin=MANUAL_TEAM_GRID_ORIGIN, card=MANUAL_TEAM_CARD_SIZE,
+                           gap=MANUAL_TEAM_GRID_GAP):
+    """返回某页 5×8 网格的 40 个卡片矩形；越界槽位为 None。"""
+    total = max(0, int(total))
+    cols = max(1, int(cols))
+    rows = max(1, int(rows))
+    page = max(0, int(page))
+    start = page * cols * rows
+    rects = []
+    for slot in range(cols * rows):
+        index = start + slot
+        if index >= total:
+            rects.append(None)
+            continue
+        col = slot % cols
+        row = slot // cols
+        rects.append(
+            pygame.Rect(
+                origin[0] + col * (card[0] + gap[0]),
+                origin[1] + row * (card[1] + gap[1]),
+                card[0], card[1],
+            )
+        )
+    return rects
+
+
+def manual_team_toggle(selected, name, exclude=(), team_max=8):
+    """切换选择；返回 added / removed / excluded / full。"""
+    if name in selected:
+        selected.remove(name)
+        return "removed"
+    if name in exclude:
+        return "excluded"
+    if len(selected) >= team_max:
+        return "full"
+    selected.append(name)
+    return "added"
+
+
 def manual_team_pick_loop(screen, clock, title_font, subtitle_font, body_font, button_font, selected, exclude, team_max=8):
-    """手动挑选一队角色（用于随机擂台的蓝方手动补选），返回列表或 None（取消）。"""
+    """手动挑选一队角色（随机擂台蓝方补选）：固定 5×8 网格分页，返回列表或 None。"""
     ordered_names = get_pokedex_ordered_names()
+    exclude = set(exclude)
     selected = [name for name in selected if name in ordered_names and name not in exclude]
-    scroll = 0
-    row_h = 44
-    panel = pygame.Rect(36, 110, 600, 560)
-    visible = panel.height // row_h
-    max_scroll = max(0, len(ordered_names) - visible)
-    dragging_scrollbar = False
+    total = len(ordered_names)
+    page = 0
+    page_count = manual_team_page_count(total)
+    focus_slot = 0
+    keyboard_mode = True
+    notice = ""
+    notice_until = 0
+    tiny_font = create_ui_font(12)
+    panel = MANUAL_TEAM_PANEL_RECT
+    prev_rect = pygame.Rect(224, 636, 120, 28)
+    next_rect = pygame.Rect(536, 636, 120, 28)
+    confirm_rect = pygame.Rect(244, 736, 312, 44)
+    cancel_rect = pygame.Rect(244, 790, 312, 40)
+
+    def set_notice(text):
+        nonlocal notice, notice_until
+        notice = text
+        notice_until = pygame.time.get_ticks() + 1300
+
+    def toggle_name(name):
+        result = manual_team_toggle(selected, name, exclude, team_max)
+        if result == "excluded":
+            set_notice("该角色已被红方占用")
+        elif result == "full":
+            set_notice("最多选择 %d 名角色" % team_max)
+        return result
 
     while True:
         canvas_rect, device_pixel_ratio = get_window_transform(screen)
+        page = max(0, min(page_count - 1, page))
+        page_rects = manual_team_grid_rects(total, page)
+        mouse_pos = map_window_pos_to_canvas(pygame.mouse.get_pos(), canvas_rect, device_pixel_ratio)
+
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return None
@@ -697,106 +777,152 @@ def manual_team_pick_loop(screen, clock, title_font, subtitle_font, body_font, b
                 menu_art.apply_window_icon()
                 canvas_rect, device_pixel_ratio = get_window_transform(screen)
                 continue
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                return None
-            if event.type == pygame.MOUSEWHEEL:
-                scroll = max(0, min(max_scroll, scroll - event.y))
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                mapped_pos = map_window_pos_to_canvas(event.pos, canvas_rect, device_pixel_ratio)
-                if mapped_pos is None:
-                    continue
-                bar_x = panel.right - 10
-                track = pygame.Rect(bar_x, panel.top + 6, 8, panel.height - 12)
-                thumb_h = max(28, round(track.height * visible / max(1, len(ordered_names))))
-                ratio = (scroll / max_scroll) if max_scroll > 0 else 0
-                thumb = pygame.Rect(track.left, track.top + round((track.height - thumb_h) * ratio), 8, thumb_h)
-                if thumb.collidepoint(mapped_pos) or track.collidepoint(mapped_pos):
-                    dragging_scrollbar = True
-                    offset = mapped_pos[1] - thumb.top
-                    if offset < 0 or offset > thumb_h:
-                        offset = thumb_h // 2
-                    dragging_scrollbar_offset = offset
-                    continue
-            if event.type == pygame.MOUSEMOTION and dragging_scrollbar:
-                mapped_pos = map_window_pos_to_canvas(event.pos, canvas_rect, device_pixel_ratio)
-                if mapped_pos is not None:
-                    bar_x = panel.right - 10
-                    track = pygame.Rect(bar_x, panel.top + 6, 8, panel.height - 12)
-                    thumb_h = max(28, round(track.height * visible / max(1, len(ordered_names))))
-                    span = max(1, track.height - thumb_h)
-                    new_top = mapped_pos[1] - dragging_scrollbar_offset - track.top
-                    ratio = max(0.0, min(1.0, new_top / span))
-                    scroll = round(ratio * max_scroll)
-                continue
-            if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-                dragging_scrollbar = False
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                mapped_pos = map_window_pos_to_canvas(event.pos, canvas_rect, device_pixel_ratio)
-                if mapped_pos is None:
-                    continue
-                if pygame.Rect(244, 790, 312, 40).collidepoint(mapped_pos):
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
                     return None
-                if pygame.Rect(244, 736, 312, 44).collidepoint(mapped_pos) and selected:
-                    return selected
-                for index in range(visible):
-                    item_index = scroll + index
-                    if item_index >= len(ordered_names):
-                        break
-                    row_rect = pygame.Rect(panel.left + 8, panel.top + 8 + index * row_h, panel.width - 16, row_h - 4)
-                    if row_rect.collidepoint(mapped_pos):
-                        name = ordered_names[item_index]
-                        if name in selected:
-                            selected.remove(name)
-                        elif name not in exclude and len(selected) < team_max:
-                            selected.append(name)
-                        break
+                if event.key == pygame.K_PAGEUP:
+                    page = max(0, page - 1)
+                    continue
+                if event.key == pygame.K_PAGEDOWN:
+                    page = min(page_count - 1, page + 1)
+                    continue
+                if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d,
+                                 pygame.K_UP, pygame.K_w, pygame.K_DOWN, pygame.K_s):
+                    keyboard_mode = True
+                    col = focus_slot % MANUAL_TEAM_GRID_COLS
+                    row = focus_slot // MANUAL_TEAM_GRID_COLS
+                    if event.key in (pygame.K_LEFT, pygame.K_a) and col > 0:
+                        focus_slot -= 1
+                    elif event.key in (pygame.K_RIGHT, pygame.K_d) and col < MANUAL_TEAM_GRID_COLS - 1:
+                        focus_slot += 1
+                    elif event.key in (pygame.K_UP, pygame.K_w) and row > 0:
+                        focus_slot -= MANUAL_TEAM_GRID_COLS
+                    elif event.key in (pygame.K_DOWN, pygame.K_s) and row < MANUAL_TEAM_GRID_ROWS - 1:
+                        focus_slot += MANUAL_TEAM_GRID_COLS
+                    continue
+                if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                    keyboard_mode = True
+                    index = page * MANUAL_TEAM_PAGE_SIZE + focus_slot
+                    if index < total:
+                        toggle_name(ordered_names[index])
+                    continue
+            if event.type == pygame.MOUSEMOTION:
+                keyboard_mode = False
+            if event.type == pygame.MOUSEWHEEL:
+                if event.y > 0:
+                    page = max(0, page - 1)
+                elif event.y < 0:
+                    page = min(page_count - 1, page + 1)
+                continue
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mapped_pos = map_window_pos_to_canvas(event.pos, canvas_rect, device_pixel_ratio)
+                if mapped_pos is None:
+                    continue
+                if cancel_rect.collidepoint(mapped_pos):
+                    return None
+                if confirm_rect.collidepoint(mapped_pos):
+                    if selected:
+                        return selected
+                    set_notice("请至少选择 1 名角色")
+                    continue
+                if prev_rect.collidepoint(mapped_pos):
+                    page = max(0, page - 1)
+                    focus_slot = 0
+                    continue
+                if next_rect.collidepoint(mapped_pos):
+                    page = min(page_count - 1, page + 1)
+                    focus_slot = 0
+                    continue
+                for slot, rect in enumerate(page_rects):
+                    if rect is None or not rect.collidepoint(mapped_pos):
+                        continue
+                    focus_slot = slot
+                    keyboard_mode = False
+                    index = page * MANUAL_TEAM_PAGE_SIZE + slot
+                    if index < total:
+                        toggle_name(ordered_names[index])
+                    break
 
         canvas = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
         menu_art.draw_app_backdrop(canvas)
-        draw_screen_heading(canvas, title_font, "手动选择队伍（每队 1~8 人）", center_y=62)
-        hint = subtitle_font.render("点击角色加入/移出 · 滚轮滚动 · Esc 取消", True, (150, 164, 180))
+        draw_screen_heading(canvas, title_font, "手动选择蓝方（每队 1~8 人）", center_y=62)
+        hint = subtitle_font.render("点击角色加入/移出 · 滚轮翻页 · Esc 取消", True, (150, 164, 180))
         canvas.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 98)))
+        selected_text = subtitle_font.render(
+            "已选 %d / %d" % (len(selected), team_max), True, (120, 180, 255),
+        )
+        canvas.blit(selected_text, selected_text.get_rect(midright=(SCREEN_WIDTH - 38, 98)))
         draw_panel(canvas, panel, (16, 22, 30), radius=12)
-        for index in range(visible):
-            item_index = scroll + index
-            if item_index >= len(ordered_names):
-                break
-            row_rect = pygame.Rect(panel.left + 8, panel.top + 8 + index * row_h, panel.width - 16, row_h - 4)
-            name = ordered_names[item_index]
+
+        for slot, rect in enumerate(page_rects):
+            if rect is None:
+                draw_panel(canvas, rect, (14, 18, 25), border_color=(32, 40, 52), radius=8, shadow_offset=(0, 0))
+                continue
+            name = ordered_names[page * MANUAL_TEAM_PAGE_SIZE + slot]
             data = get_pokedex_data(name)
             is_sel = name in selected
             is_excl = name in exclude
-            fill = (24, 34, 56) if is_sel else (46, 40, 40) if is_excl else (24, 30, 40)
-            border = (96, 160, 255) if is_sel else (120, 80, 80) if is_excl else (60, 70, 84)
-            draw_panel(canvas, row_rect, fill, border_color=border, radius=8, shadow_offset=(1, 1))
+            hovered = mouse_pos is not None and rect.collidepoint(mouse_pos)
+            focused = keyboard_mode and slot == focus_slot
+            fill = (24, 34, 56) if is_sel else (38, 30, 30) if is_excl else (20, 26, 34)
+            border = (96, 160, 255) if is_sel else (120, 80, 80) if is_excl else (56, 66, 80)
+            if hovered and not is_sel and not is_excl:
+                border = (120, 170, 240)
+            if focused:
+                border = (150, 200, 255) if is_sel else (255, 214, 120)
+            draw_panel(canvas, rect, fill, border_color=border, radius=8, shadow_offset=(1, 1))
             draw_character_icon(
                 canvas, name, data.get("shape", "circle"), data.get("color", (180, 180, 180)),
-                pygame.Rect(row_rect.left + 4, row_rect.top + 2, 34, row_rect.height - 4),
+                pygame.Rect(rect.left + 5, rect.centery - 18, 36, 36),
             )
-            label = body_font.render(truncate_text(data.get("display_name", name), body_font, row_rect.width - 130), True, TEXT_COLOR)
-            canvas.blit(label, (row_rect.left + 40, row_rect.top + 6))
-            num = subtitle_font.render(f"#{get_role_display_number(name)} · {data.get('display_attack_tag', '')}", True, (150, 164, 180))
-            canvas.blit(num, (row_rect.left + 40, row_rect.top + 28))
+            reserve = 22 if is_sel else 34 if is_excl else 8
+            name_width = max(20, rect.width - 46 - reserve)
+            label = body_font.render(
+                truncate_text(data.get("display_name", name), body_font, name_width),
+                True, TEXT_COLOR,
+            )
+            canvas.blit(label, (rect.left + 46, rect.top + 4))
+            num = tiny_font.render(
+                "#%s · %s" % (get_role_display_number(name), data.get("display_attack_tag", "")),
+                True, (150, 164, 180),
+            )
+            canvas.blit(num, (rect.left + 46, rect.top + 32))
             if is_sel:
-                mark = button_font.render("✔", True, (96, 160, 255))
-                canvas.blit(mark, mark.get_rect(center=(row_rect.right - 20, row_rect.centery)))
+                badge_center = (rect.right - 12, rect.top + 12)
+                pygame.draw.circle(canvas, (96, 160, 255), badge_center, 9)
+                order = tiny_font.render(str(selected.index(name) + 1), True, (10, 20, 34))
+                canvas.blit(order, order.get_rect(center=badge_center))
             elif is_excl:
-                mark = subtitle_font.render("红方", True, (224, 84, 76))
-                canvas.blit(mark, mark.get_rect(center=(row_rect.right - 22, row_rect.centery)))
-        bar_x = panel.right - 10
-        track = pygame.Rect(bar_x, panel.top + 6, 8, panel.height - 12)
-        pygame.draw.rect(canvas, (30, 38, 48), track, border_radius=4)
-        thumb_h = max(28, round(track.height * visible / max(1, len(ordered_names))))
-        ratio = (scroll / max_scroll) if max_scroll > 0 else 0
-        thumb = pygame.Rect(track.left, track.top + round((track.height - thumb_h) * ratio), 8, thumb_h)
-        pygame.draw.rect(canvas, (110, 130, 150) if not dragging_scrollbar else (96, 160, 255), thumb, border_radius=4)
+                tag = tiny_font.render("红方", True, (224, 84, 76))
+                canvas.blit(tag, tag.get_rect(topright=(rect.right - 4, rect.top + 5)))
+
+        prev_active = page > 0
+        next_active = page < page_count - 1
+        for btn_rect, label, active in (
+            (prev_rect, "‹ 上一页", prev_active),
+            (next_rect, "下一页 ›", next_active),
+        ):
+            draw_panel(
+                canvas, btn_rect,
+                MENU_BUTTON if active else MENU_BUTTON_DISABLED,
+                radius=8, shadow_offset=(1, 1),
+            )
+            btn_text = body_font.render(label, True, TEXT_COLOR if active else (112, 124, 140))
+            canvas.blit(btn_text, btn_text.get_rect(center=btn_rect.center))
+        page_text = body_font.render("第 %d / %d 页" % (page + 1, page_count), True, TEXT_COLOR)
+        canvas.blit(page_text, page_text.get_rect(center=(SCREEN_WIDTH // 2, prev_rect.centery)))
+
+        if notice and pygame.time.get_ticks() < notice_until:
+            notice_text = subtitle_font.render(notice, True, (255, 150, 130))
+            canvas.blit(notice_text, notice_text.get_rect(center=(SCREEN_WIDTH // 2, 702)))
+
         ready = bool(selected)
-        draw_panel(canvas, pygame.Rect(244, 736, 312, 44), (255, 214, 120) if ready else MENU_BUTTON_DISABLED, radius=10, shadow_offset=(2, 2))
-        start_text = button_font.render(f"确认（{len(selected)} 人）", True, TEXT_COLOR) if ready else subtitle_font.render("请至少选择 1 名角色", True, (150, 164, 180))
-        canvas.blit(start_text, start_text.get_rect(center=(400, 758)))
-        draw_panel(canvas, pygame.Rect(244, 790, 312, 40), MENU_BUTTON, radius=10, shadow_offset=(2, 2))
+        draw_panel(canvas, confirm_rect, (255, 214, 120) if ready else MENU_BUTTON_DISABLED, radius=10, shadow_offset=(2, 2))
+        confirm_text = button_font.render("确认（%d 人）" % len(selected), True, TEXT_COLOR) if ready else subtitle_font.render("请至少选择 1 名角色", True, (150, 164, 180))
+        canvas.blit(confirm_text, confirm_text.get_rect(center=confirm_rect.center))
+        draw_panel(canvas, cancel_rect, MENU_BUTTON, radius=10, shadow_offset=(2, 2))
         back_text = subtitle_font.render("取消", True, TEXT_COLOR)
-        canvas.blit(back_text, back_text.get_rect(center=(400, 810)))
+        canvas.blit(back_text, back_text.get_rect(center=cancel_rect.center))
 
         present_canvas(screen, canvas, canvas_rect)
         pygame.display.flip()

@@ -24400,6 +24400,74 @@ def check_random_duel():
         assert center_x + count_width // 2 < plus_rect.left
     for label in ("开始对战 · 1 vs 1", "开始对战 · 8 vs 8"):
         assert button_font.size(label)[0] <= 312 - 16, "开始按钮文案溢出: %s" % label
+    assert button_font.size("确认（8 人）")[0] <= 312 - 16, "确认按钮文案溢出"
+
+    # 手动选人：5×8 固定网格分页
+    total = len(ordered)
+    page_size = loops_mod.MANUAL_TEAM_PAGE_SIZE
+    assert (loops_mod.MANUAL_TEAM_GRID_COLS, loops_mod.MANUAL_TEAM_GRID_ROWS) == (5, 8)
+    assert page_size == 40
+    assert loops_mod.manual_team_page_count(0) == 1
+    assert loops_mod.manual_team_page_count(40) == 1
+    assert loops_mod.manual_team_page_count(41) == 2
+    page_count = loops_mod.manual_team_page_count(total)
+    assert page_count == (total + page_size - 1) // page_size
+    first_rects = loops_mod.manual_team_grid_rects(total, 0)
+    assert len(first_rects) == 40 and all(rect is not None for rect in first_rects)
+    assert len({rect.left for rect in first_rects}) == 5, "网格应为 5 列"
+    assert len({rect.top for rect in first_rects}) == 8, "网格应为 8 行"
+    panel = loops_mod.MANUAL_TEAM_PANEL_RECT
+    for index, rect in enumerate(first_rects):
+        assert panel.contains(rect), "网格卡片超出面板"
+        for other in first_rects[index + 1:]:
+            assert not rect.colliderect(other), "网格卡片重叠"
+    # 行优先：第 0 行 5 张，第 1 行第一张为第 6 个角色
+    assert first_rects[0].left < first_rects[1].left == first_rects[0].left + 154
+    assert first_rects[5].top == first_rects[0].top + 64
+    # 尾页空槽
+    last_rects = loops_mod.manual_team_grid_rects(total, page_count - 1)
+    last_valid = total - (page_count - 1) * page_size
+    assert sum(1 for rect in last_rects if rect is not None) == last_valid
+    assert last_rects[last_valid] is None if last_valid < page_size else True
+
+    # 选择切换：顺序、红方排除、8 人上限
+    picked = []
+    candidate_names = ordered[5:15]
+    assert loops_mod.manual_team_toggle(picked, candidate_names[0], {candidate_names[1]}, 8) == "added"
+    assert loops_mod.manual_team_toggle(picked, candidate_names[1], {candidate_names[1]}, 8) == "excluded"
+    for name in candidate_names[2:8]:
+        assert loops_mod.manual_team_toggle(picked, name, {candidate_names[1]}, 8) == "added"
+    assert len(picked) == 7
+    assert loops_mod.manual_team_toggle(picked, candidate_names[8], {candidate_names[1]}, 8) == "added"
+    assert loops_mod.manual_team_toggle(picked, candidate_names[9], {candidate_names[1]}, 8) == "full"
+    assert loops_mod.manual_team_toggle(picked, picked[0], {candidate_names[1]}, 8) == "removed"
+    assert picked[0] == candidate_names[2], "移除后保持原选择顺序"
+
+    # 手动选人界面渲染冒烟（首次绘制后中断）
+    class _StopRender(Exception):
+        pass
+
+    original_present = loops_mod.present_canvas
+    rendered = []
+
+    def _capture_present(window_surface, canvas_surface, *args, **kwargs):
+        rendered.append(canvas_surface.copy())
+        raise _StopRender()
+
+    loops_mod.present_canvas = _capture_present
+    try:
+        pygame.event.clear()
+        try:
+            loops_mod.manual_team_pick_loop(
+                screen, pygame.time.Clock(), title_font, subtitle_font, body_font,
+                button_font, [ordered[1]], {ordered[0]}, 8,
+            )
+        except _StopRender:
+            pass
+    finally:
+        loops_mod.present_canvas = original_present
+    assert rendered and rendered[0].get_size() == (880, 880), "手动选人界面未渲染"
+
     original_language = i18n_mod.get_language()
     try:
         for lang in ("zh", "en"):
