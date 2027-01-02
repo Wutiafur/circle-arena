@@ -1392,6 +1392,10 @@ ENVY_LIQUIDATION_AOE_ATTACK_RATIO = 6.0
 ENVY_LIQUIDATION_AOE_RADIUS = 60.0
 ENVY_LIQUIDATION_SELF_LOSS = 0.40
 ENVY_COLOR = (96, 72, 146)
+# 嫉妒阵营羁绊（满 4 人）：嫉妒阵营角色可复活两次，每次以 40% 最大生命复活
+ENVY_FACTION_REVIVE_REQUIRED = 4
+ENVY_FACTION_REVIVE_HP_RATIO = 0.40
+ENVY_FACTION_REVIVE_MAX = 2
 # 忠印卫士 124 嫉妒纹身 / 报复对象 / 保护 / 报复反击 / 主动
 LOYAL_JOB_NAME = "DesignRole124_loyalguard"
 LOYAL_TATTOO_HITS_PER_STACK = 3
@@ -5264,8 +5268,8 @@ def get_skill_damage_rows(job_name):
         ])
     elif job_name == YEARNING_JOB_NAME:
         rows.extend([
-            ("萦念之愈", "普攻无伤害，治疗生命比例最低友方单位（含自身）70%基础攻击=16；实际治疗80%转虚念（向下取整）；满血直接70%×80%=13"),
-            ("虚念", "上限=萦念祭司自身最大生命200%（2200）；8秒刷新；满血且虚念已满时无效果/不充能；成功治疗/叠盾+8充能"),
+            ("萦念之愈", "普攻无伤害，治疗生命比例最低友方单位（含自身）70%基础攻击=16；实际治疗120%转虚念（向下取整）；满血直接70%×120%=20"),
+            ("虚念", "上限=萦念祭司自身最大生命200%（2200）；持续时间无限；满血且虚念已满时无效果/不充能；成功治疗/叠盾+8充能"),
             ("守心之念", "护盾后优先虚念承伤（全伤害类型）；伤害≤虚念生命不变；伤害>虚念先扣虚念再扣血；扣除前虚念>0则最低保1血；虚念耗尽后正常"),
             ("万念守护", "MP满100清零；全体友方单位治疗120%基础攻击=28；全体+200%基础攻击虚念=48（受上限）；5秒强化：虚念抵扣1点=1.5伤害且耗尽仍保1血；不可叠加只刷新"),
             ("主动充能", "每次普攻成功触发治疗或虚念叠加+8，上限100；主动释放清零"),
@@ -6321,6 +6325,7 @@ def get_pokedex_category(job_name):
 FACTION_SPECIAL_TEXT = {
     "遮断": "同队 ≥2 名遮断角色时激活：攻击在目标身上叠加中断条，中断条超过目标当前生命时将其眩晕 5 秒。",
     "追击": "同队 ≥2 名追击角色时激活：触发【追击】时有 50% 概率再次触发一次，触发者回复 20 生命，并使目标获得 2 秒【脆弱】（受到伤害 +25%）。",
+    "嫉妒": "同队 ≥4 名嫉妒角色时激活：嫉妒阵营角色阵亡时以 40% 最大生命复活，单个角色可复活两次。",
 }
 
 
@@ -7219,9 +7224,9 @@ TRIAD_CHARGE_PER_HIT = 10.0
 # 166 萦念祭司（萦念之愈 / 守心之念 / 万念守护）
 YEARNING_JOB_NAME = "DesignRole166_yearning_priest"
 YEARN_HEAL_RATIO = 0.70
-YEARN_VIRTUAL_FROM_HEAL = 0.80
+YEARN_VIRTUAL_FROM_HEAL = 1.20
 YEARN_VIRTUAL_CAP_RATIO = 2.00
-YEARN_VIRTUAL_DURATION = 8.0
+YEARN_VIRTUAL_DURATION = float("inf")
 YEARN_ACTIVE_HEAL_RATIO = 1.20
 YEARN_ACTIVE_VIRTUAL_RATIO = 2.00
 YEARN_GUARD_DURATION = 5.0

@@ -23689,9 +23689,9 @@ def check_yearning_priest_new():
     assert config.get("mp_mode") == "attack_count"
     assert abs(config.get("mp_rate", 0.0)) < 1e-6
     assert abs(game.YEARN_HEAL_RATIO - 0.70) < 1e-6
-    assert abs(game.YEARN_VIRTUAL_FROM_HEAL - 0.80) < 1e-6
+    assert abs(game.YEARN_VIRTUAL_FROM_HEAL - 1.20) < 1e-6
     assert abs(game.YEARN_VIRTUAL_CAP_RATIO - 2.0) < 1e-6
-    assert abs(game.YEARN_VIRTUAL_DURATION - 8.0) < 1e-6
+    assert math.isinf(game.YEARN_VIRTUAL_DURATION)
     assert abs(game.YEARN_ACTIVE_HEAL_RATIO - 1.2) < 1e-6
     assert abs(game.YEARN_ACTIVE_VIRTUAL_RATIO - 2.0) < 1e-6
     assert abs(game.YEARN_GUARD_DURATION - 5.0) < 1e-6
@@ -23710,10 +23710,10 @@ def check_yearning_priest_new():
         "普攻完全不造成伤害",
         "生命值比例最低的1名友方单位（含自身；召唤物等友方单位同样可被选中）",
         "治疗量为70%基础攻击力（24×0.7=16.8，向下取整16）",
-        "实际治疗量80%的虚念值",
+        "实际治疗量120%的虚念值",
         "目标满血且虚念已满时无任何效果、不回复充能",
         "单个目标虚念上限为萦念祭司自身最大生命值的200%（1100×2=2200）",
-        "虚念持续8秒",
+        "虚念持续时间无限",
         "优先扣除虚念",
         "生命值最低保留1点",
         "后续伤害正常结算、不再触发阈值",
@@ -23724,14 +23724,14 @@ def check_yearning_priest_new():
         "1点虚念抵扣1.5点伤害",
         "最低1点",
         "强化不可叠加，重复释放仅刷新5秒",
-        "所有虚念持续刷新8秒",
+        "所有虚念持续时间无限",
     ):
         assert phrase in description, "萦念祭司技能描述缺少: %s" % phrase
     rows = game.get_skill_damage_rows(job)
     rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
     for phrase in (
-        "萦念之愈 普攻无伤害，治疗生命比例最低友方单位（含自身）70%基础攻击=16；实际治疗80%转虚念（向下取整）；满血直接70%×80%=13",
-        "虚念 上限=萦念祭司自身最大生命200%（2200）；8秒刷新；满血且虚念已满时无效果/不充能；成功治疗/叠盾+8充能",
+        "萦念之愈 普攻无伤害，治疗生命比例最低友方单位（含自身）70%基础攻击=16；实际治疗120%转虚念（向下取整）；满血直接70%×120%=20",
+        "虚念 上限=萦念祭司自身最大生命200%（2200）；持续时间无限；满血且虚念已满时无效果/不充能；成功治疗/叠盾+8充能",
         "守心之念 护盾后优先虚念承伤（全伤害类型）；伤害≤虚念生命不变；伤害>虚念先扣虚念再扣血；扣除前虚念>0则最低保1血；虚念耗尽后正常",
         "万念守护 MP满100清零；全体友方单位治疗120%基础攻击=28；全体+200%基础攻击虚念=48（受上限）；5秒强化：虚念抵扣1点=1.5伤害且耗尽仍保1血；不可叠加只刷新",
         "主动充能 每次普攻成功触发治疗或虚念叠加+8，上限100；主动释放清零",
@@ -23802,8 +23802,8 @@ def check_yearning_priest_new():
     enemy0 = enemies0[0]
     caster0.fire_basic_attack(enemy0, state0)
     assert abs(ally0.hp - 316.0) < 1e-6, "24×0.7=16.8→16"
-    assert abs(ally0.design_yearn_virtual - 12.0) < 1e-6, "16×0.8=12.8→12"
-    assert abs(ally0.design_yearn_virtual_timer - 8.0) < 1e-6
+    assert abs(ally0.design_yearn_virtual - 19.0) < 1e-6, "16×1.2=19.2→19"
+    assert math.isinf(ally0.design_yearn_virtual_timer)
     assert abs(caster0.mp - 8.0) < 1e-6
     assert abs(enemy0.hp - 5000.0) < 1e-6, "普攻不造成伤害"
     assert abs(caster0.design_yearn_virtual) < 1e-6
@@ -23823,19 +23823,19 @@ def check_yearning_priest_new():
     state0c["design_summons"].append(summon0c)
     caster0c.fire_basic_attack(enemies0c[0], state0c)
     assert abs(summon0c.hp - 66.0) < 1e-6, "召唤物也可被治疗"
-    assert abs(summon0c.design_yearn_virtual - 12.0) < 1e-6
+    assert abs(summon0c.design_yearn_virtual - 19.0) < 1e-6
     caster0c.mp = 100.0
     caster0c.cast_skill(state0c)
     assert abs(summon0c.hp - 94.0) < 1e-6
-    assert abs(summon0c.design_yearn_virtual - 60.0) < 1e-6
+    assert abs(summon0c.design_yearn_virtual - 67.0) < 1e-6, "原19+主动48"
     assert abs(summon0c.design_yearn_guard_timer - 5.0) < 1e-6
     summon0c.design_yearn_guard_timer = 0.0
     hp0c = summon0c.hp
     summon0c.take_damage(50.0, damage_type="design_physical_probe", game_state=state0c)
     assert abs(summon0c.hp - hp0c) < 1e-6
-    assert abs(summon0c.design_yearn_virtual - 10.0) < 1e-6
+    assert abs(summon0c.design_yearn_virtual - 17.0) < 1e-6
     summon0c.update(8.1, state0c)
-    assert abs(summon0c.design_yearn_virtual) < 1e-6
+    assert abs(summon0c.design_yearn_virtual - 17.0) < 1e-6, "虚念持续时间无限，不随计时清空"
     assert abs(summon0c.design_yearn_guard_timer) < 1e-6
 
     # 满血：不治疗，只叠加 70%×80%=13；满血且虚念满：无效果、不充能
@@ -23843,7 +23843,7 @@ def check_yearning_priest_new():
     enemy1 = enemies1[0]
     caster1.fire_basic_attack(enemy1, state1)
     assert abs(caster1.hp - 1100.0) < 1e-6
-    assert abs(caster1.design_yearn_virtual - 13.0) < 1e-6, "16.8×0.8=13.44→13"
+    assert abs(caster1.design_yearn_virtual - 20.0) < 1e-6, "16.8×1.2=20.16→20"
     assert abs(caster1.mp - 8.0) < 1e-6
     caster1.design_yearn_virtual = 2200.0
     caster1.design_yearn_virtual_timer = 8.0
@@ -23855,7 +23855,7 @@ def check_yearning_priest_new():
     state1b, caster1b, _a1b, enemies1b = build(166012, caster_hp=500.0)
     caster1b.fire_basic_attack(enemies1b[0], state1b)
     assert abs(caster1b.hp - 516.0) < 1e-6
-    assert abs(caster1b.design_yearn_virtual - 12.0) < 1e-6
+    assert abs(caster1b.design_yearn_virtual - 19.0) < 1e-6
     assert abs(caster1b.mp - 8.0) < 1e-6
     # 充能上限
     state1c, caster1c, _a1c, enemies1c = build(
@@ -23906,9 +23906,9 @@ def check_yearning_priest_new():
     assert abs(target2b.design_yearn_virtual - 70.0) < 1e-6
     assert abs(target2b.hp - 1000.0) < 1e-6
 
-    # 守心强化：1点虚念抵1.5伤害；耗尽仍保底1；5秒后恢复；虚念8秒到期
+    # 守心强化：1点虚念抵1.5伤害；耗尽仍保底1；5秒后恢复；虚念持续时间无限
     target2b.design_yearn_virtual = 100.0
-    target2b.design_yearn_virtual_timer = 8.0
+    target2b.design_yearn_virtual_timer = float("inf")
     target2b.design_yearn_guard_timer = 5.0
     target2b.hp = 1000.0
     target2b.take_damage(30.0, damage_type="design_physical_probe", game_state=state2b)
@@ -23923,9 +23923,9 @@ def check_yearning_priest_new():
     assert abs(target2b.hp - 1.0) < 1e-6, "强化耗尽仍保1"
     assert abs(target2b.design_yearn_virtual) < 1e-6
     target2b.design_yearn_virtual = 100.0
-    target2b.design_yearn_virtual_timer = 8.0
+    target2b.design_yearn_virtual_timer = float("inf")
     target2b.update_yearn(8.1)
-    assert abs(target2b.design_yearn_virtual) < 1e-6, "8秒到期"
+    assert abs(target2b.design_yearn_virtual - 100.0) < 1e-6, "虚念持续时间无限"
     assert abs(target2b.design_yearn_guard_timer) < 1e-6, "5秒强化到期"
 
     # 主动：99失败；100全体治疗28+虚念48+守心5秒；不额外触发80%转化；刷新不叠
@@ -23951,8 +23951,8 @@ def check_yearning_priest_new():
     assert abs(caster4.hp - 1100.0) < 1e-6, "满血不加"
     assert abs(caster4.design_yearn_virtual - 48.0) < 1e-6
     assert abs(ally4.hp - 528.0) < 1e-6, "120%=28.8→28"
-    assert abs(ally4.design_yearn_virtual - 148.0) < 1e-6, "原100+48，无额外80%"
-    assert abs(ally4.design_yearn_virtual_timer - 8.0) < 1e-6
+    assert abs(ally4.design_yearn_virtual - 148.0) < 1e-6, "原100+48，无额外转化"
+    assert math.isinf(ally4.design_yearn_virtual_timer)
     assert abs(caster4.design_yearn_guard_timer - 5.0) < 1e-6
     assert abs(ally4.design_yearn_guard_timer - 5.0) < 1e-6
     # 不叠加，仅刷新
@@ -23971,7 +23971,7 @@ def check_yearning_priest_new():
     caster5.cast_skill(state5)
     assert abs(ally5.design_yearn_virtual - 2200.0) < 1e-6
 
-    print("[yearn] 萦念祭司新增 OK（治疗16/虚念13 / 守心1血 / 主动28+48+5秒）")
+    print("[yearn] 萦念祭司新增 OK（治疗16/虚念19 / 满血虚念20 / 守心1血 / 主动28+48+5秒）")
 
 
 def check_spring_acolyte_rework():
@@ -24234,6 +24234,89 @@ def check_spring_acolyte_rework():
     print("[spring] 涌泉祭司重做 OK（3目标42治疗 / 成功+8 / 主动25%+3秒30%减伤）")
 
 
+def check_envy_faction_revive():
+    """嫉妒阵营满4人：嫉妒角色以40%最大生命复活，单个角色最多2次。"""
+    from game.character import Character
+
+    envy_jobs = [
+        "DesignRole123_envy_priest",
+        "DesignRole124_loyalguard",
+        "DesignRole125_grudge_blade",
+        "DesignRole126_envy_prelate",
+    ]
+    assert game.ENVY_FACTION_REVIVE_REQUIRED == 4
+    assert abs(game.ENVY_FACTION_REVIVE_HP_RATIO - 0.40) < 1e-6
+    assert game.ENVY_FACTION_REVIVE_MAX == 2
+    # 阵营图鉴特殊说明已登记
+    factiondex = {entry["faction"]: entry for entry in game.get_factiondex_data()}
+    assert "嫉妒" in factiondex
+    assert "40% 最大生命复活" in factiondex["嫉妒"]["special"]
+    assert "两次" in factiondex["嫉妒"]["special"]
+
+    def build_envy(id_base, count=4):
+        state = game.create_game_state(12, False)
+        units = []
+        for index in range(count):
+            job = envy_jobs[index % len(envy_jobs)]
+            unit = Character(job, id_base + index, (400.0 + index * 30.0, 400.0), owner_id=1)
+            unit.spawn_fx_timer = 0.0
+            unit.max_hp = 1000.0
+            unit.hp = 1000.0
+            unit.physical_resistance = 1.0
+            unit.spell_resistance = 1.0
+            unit.base_physical_resistance = 1.0
+            unit.base_spell_resistance = 1.0
+            units.append(unit)
+        state["characters"] = units
+        state["design_summons"] = []
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, units
+
+    # 满4人：嫉妒角色阵亡复活两次（40%最大生命），第三次真正死亡
+    state, units = build_envy(260001)
+    dead = units[0]
+    assert getattr(dead, "faction_tag", None) == "嫉妒"
+    dead.hp = 50.0
+    dead.take_damage(1e9, damage_type="design_physical_probe", game_state=state)
+    assert dead.alive, "满4人应复活"
+    assert abs(dead.hp - 400.0) < 1e-6, "40%最大生命=400"
+    assert dead.design_envy_revive_uses == 1
+    dead.hp = 1.0
+    dead.take_damage(1e9, damage_type="design_physical_probe", game_state=state)
+    assert dead.alive, "第二次复活"
+    assert abs(dead.hp - 400.0) < 1e-6
+    assert dead.design_envy_revive_uses == 2
+    dead.hp = 1.0
+    dead.take_damage(1e9, damage_type="design_physical_probe", game_state=state)
+    assert not dead.alive, "第三次真正死亡"
+
+    # 不满4人：嫉妒角色阵亡不复活
+    state2, units2 = build_envy(260011, count=3)
+    dead2 = units2[0]
+    dead2.hp = 50.0
+    dead2.take_damage(1e9, damage_type="design_physical_probe", game_state=state2)
+    assert not dead2.alive
+    assert dead2.design_envy_revive_uses == 0
+
+    # 满4人但非嫉妒角色阵亡不复活
+    state3, units3 = build_envy(260021, count=4)
+    non_envy = Character("DesignRole79_outlaw", 260021, (300.0, 300.0), owner_id=1)
+    non_envy.spawn_fx_timer = 0.0
+    non_envy.max_hp = 1000.0
+    non_envy.hp = 50.0
+    non_envy.physical_resistance = 1.0
+    non_envy.spell_resistance = 1.0
+    non_envy.base_physical_resistance = 1.0
+    non_envy.base_spell_resistance = 1.0
+    state3["characters"].append(non_envy)
+    non_envy.take_damage(1e9, damage_type="design_physical_probe", game_state=state3)
+    assert not non_envy.alive
+    assert getattr(non_envy, "design_envy_revive_uses", 0) == 0
+
+    print("[envy] 嫉妒阵营满4人复活 OK（40%×2次 / 非嫉妒与不满4人不复活）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -24391,5 +24474,6 @@ if __name__ == "__main__":
     check_triad_hexer_rework()
     check_yearning_priest_new()
     check_spring_acolyte_rework()
+    check_envy_faction_revive()
     check_boss_portraits()
     print("ALL PASS")

@@ -258,6 +258,8 @@ class Character:
         self.soul_fire_spin_angle = 0.0
         # 嫉妒司教 123 怒火 / 记录本 / 反击 / 蓄力
         self.anger = 0
+        # 嫉妒阵营羁绊（满4人）：已用复活次数（最多2次，40%最大生命复活）
+        self.design_envy_revive_uses = 0
         self.envy_notebook = 0
         self.envy_charge_timer = 0.0
         self.envy_cast_type = None
@@ -8563,7 +8565,7 @@ class Character:
         return added
 
     def yearn_basic_heal(self, game_state=None):
-        """普攻替代：治疗生命比例最低友方；80%实际治疗转虚念；满血只叠虚念。"""
+        """普攻替代：治疗生命比例最低友方；120%实际治疗转虚念；满血只叠虚念。"""
         if not self.alive or game_state is None:
             return False
         allies = self.yearn_friendly_targets(game_state)
@@ -12625,6 +12627,40 @@ class Character:
             if self.job_name == RESURGENT_JOB_NAME and self.design_rites_revives < RESURGENT_MAX_REVIVES:
                 self.revive_as_rites(game_state)
                 return damage
+            # 嫉妒阵营羁绊（满4人）：嫉妒阵营角色以40%最大生命复活，单个角色最多2次
+            if (
+                getattr(self, "faction_tag", None) == "嫉妒"
+                and int(getattr(self, "design_envy_revive_uses", 0)) < ENVY_FACTION_REVIVE_MAX
+                and game_state is not None
+            ):
+                envy_alive = sum(
+                    1
+                    for candidate in game_state.get("characters", [])
+                    if getattr(candidate, "alive", False)
+                    and getattr(candidate, "owner_id", None) == self.owner_id
+                    and getattr(candidate, "faction_tag", None) == "嫉妒"
+                )
+                if envy_alive >= ENVY_FACTION_REVIVE_REQUIRED:
+                    self.design_envy_revive_uses = int(
+                        getattr(self, "design_envy_revive_uses", 0)
+                    ) + 1
+                    self.clear_negative_states()
+                    self.control_timer = 0.0
+                    self.control_owner_id = None
+                    self.hp = max(
+                        1.0,
+                        float(
+                            math.floor(
+                                float(self.max_hp) * ENVY_FACTION_REVIVE_HP_RATIO + 1e-9
+                            )
+                        ),
+                    )
+                    spawn_damage_text(game_state, self, 0.0, text="嫉火重燃", color=ENVY_COLOR)
+                    spawn_attack_impact(
+                        game_state, self.pos, ENVY_COLOR,
+                        radius=28, thickness=3, burst_count=16,
+                    )
+                    return damage
             self.hp = 0
             self.alive = False
             if self.job_name == OATHWARDEN_JOB_NAME:
