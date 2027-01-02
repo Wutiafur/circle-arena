@@ -10227,6 +10227,7 @@ class Character:
             and self.job_name != PUPPET_JOB_NAME
             and self.job_name != COVER_JOB_NAME
             and self.job_name != YEARNING_JOB_NAME
+            and self.job_name != SPRING_ACOLYTE_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -11555,6 +11556,12 @@ class Character:
             and getattr(source_character, "job_name", None) == VERDICT_JOB_NAME
         ):
             damage = float(math.floor(damage))
+        # 165 涌泉祭司【甘泉减伤】：护盾前结算，所有伤害-30%（不可叠加）
+        if (
+            float(getattr(self, "design_spring_guard_timer", 0.0)) > 0
+            and not ignore_damage_reductions
+        ):
+            damage *= max(0.0, 1.0 - SPRING_SURGE_GUARD_REDUCTION)
         # 143 葬仪护盾：主动技能提供的可叠加限时护盾，优先于其他护盾吸收。
         if self.design_rites_shield_hp > 0 and not ignore_shields:
             absorbed = min(self.design_rites_shield_hp, damage)
@@ -12192,9 +12199,6 @@ class Character:
         _valor = int(getattr(self, "knight_valor_stacks", 0))
         if _valor > 0 and not is_true_damage:
             damage *= max(0.0, 1.0 - _valor * KNIGHT_VALOR_REDUCTION)
-        # 涌泉祭司【甘泉涌动】：减伤 30%
-        if getattr(self, "design_spring_guard_timer", 0.0) > 0 and not is_true_damage:
-            damage *= (1.0 - SPRING_SURGE_GUARD_REDUCTION)
         # 冰霜法师被动：物理伤害 -5%，受到灼烧伤害翻倍
         if getattr(self, "job_name", None) == "Frost Mage":
             if not is_true_damage and str(damage_type).startswith("design_physical"):
@@ -13305,6 +13309,7 @@ class Character:
         # 【涌泉祭司】普攻改为群体治疗：治疗 3 名生命比例最低的队友，每人 60% 攻击力
         if self.config.get("basic_heals"):
             self.perform_group_heal(game_state)
+            self.attack_cooldown = self.get_basic_attack_cooldown()
             return
         if self.is_design_role():
             fire_design_basic_attack(self, target, game_state)
@@ -13438,30 +13443,38 @@ class Character:
         self.hp = min(self.max_hp, self.hp + heal_amount)
 
     def perform_group_heal(self, game_state, max_targets=3, ratio=0.60):
-        """群体治疗：治疗生命比例最低的至多 3 名队友，每人为 60% 攻击力。"""
+        """涌泉之愈：跳过满血，治疗生命比例最低的至多3名友方；每名60%基础攻击。"""
         if game_state is None:
             return 0
         allies = [
-            unit for unit in game_state.get("characters", [])
+            unit for unit in get_targetables(game_state)
             if getattr(unit, "alive", False)
             and getattr(unit, "owner_id", None) == self.owner_id
+            and hasattr(unit, "heal")
+            and hasattr(unit, "hp") and hasattr(unit, "max_hp")
             and unit.hp < unit.max_hp - 0.01
         ]
         if not allies:
             return 0
-        allies.sort(key=lambda unit: unit.hp / max(1.0, unit.max_hp))
-        amount = max(1.0, self.get_current_basic_damage() * ratio)
+        allies.sort(key=lambda unit: (
+            unit.hp / max(1.0, unit.max_hp),
+            (unit.pos - self.pos).length_squared(),
+        ))
+        amount = float(
+            max(1.0, math.floor(float(self.base_attack_damage) * ratio + 1e-9))
+        )
         healed = 0
         for unit in allies[:max_targets]:
-            before = unit.hp
-            unit.hp = min(unit.max_hp, unit.hp + amount)
-            if unit.hp > before:
+            actual = float(unit.heal(amount))
+            if actual > 0:
                 healed += 1
                 if game_state is not None:
                     try:
-                        game_state["heal_events"].append((pygame.Vector2(unit.pos), amount))
+                        game_state["heal_events"].append((pygame.Vector2(unit.pos), actual))
                     except (KeyError, AttributeError, TypeError):
                         pass
+        if healed >= 1:
+            self.gain_mp(8.0, "spring_group_heal")
         return healed
 
     def fire_melee_attack(self, target, game_state):
@@ -13801,15 +13814,23 @@ class Character:
 
         skill_id = self.config["skill_id"]
         if skill_id == "spring_surge":
-            # 【甘泉涌动】：全队回复 25% 最大生命，并获得 3 秒减伤 30%
-            healed_any = False
-            for unit in game_state.get("characters", []):
-                if not getattr(unit, "alive", False) or unit.owner_id != self.owner_id:
+            # 【甘泉涌动】：MP满100清空；全体友方恢复25%自身最大生命+3秒30%减伤
+            if float(self.mp) + 1e-6 < SPRING_SURGE_CHARGE_MAX:
+                return
+            self.mp = 0.0
+            for unit in get_targetables(game_state):
+                if (
+                    not getattr(unit, "alive", False)
+                    or unit.owner_id != self.owner_id
+                    or not hasattr(unit, "heal")
+                    or not hasattr(unit, "max_hp")
+                ):
                     continue
-                amount = unit.max_hp * SPRING_SURGE_HEAL_RATIO
+                amount = float(
+                    math.floor(float(unit.max_hp) * SPRING_SURGE_HEAL_RATIO + 1e-9)
+                )
                 if unit.hp < unit.max_hp:
-                    unit.hp = min(unit.max_hp, unit.hp + amount)
-                    healed_any = True
+                    unit.heal(amount)
                 try:
                     unit.design_spring_guard_timer = SPRING_SURGE_GUARD_DURATION
                 except AttributeError:
@@ -13819,8 +13840,6 @@ class Character:
                     spawn_attack_impact(game_state, self.pos, (120, 232, 190), radius=70, thickness=3, burst_count=16)
                 except (NameError, TypeError):
                     pass
-            if healed_any:
-                self.gain_mp(self.mp_cost * 0.35 if hasattr(self, "mp_cost") else 0.0, "healing")
             return
         if self.is_design_role():
             if self.silence_timer > 0:
@@ -16959,6 +16978,37 @@ class Character:
                 twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
                 pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
                 pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
+        # 165 涌泉祭司：甘泉水幕与泉眼
+        if float(getattr(self, "design_spring_guard_timer", 0.0)) > 0:
+            guard_pulse = 0.5 + 0.5 * math.sin(self.design_spring_guard_timer * 16.0)
+            pygame.draw.circle(
+                surface, (128, 218, 198),
+                center, round(self.radius + 9 + guard_pulse * 2), 2,
+            )
+            pygame.draw.circle(
+                surface, (190, 244, 232),
+                center, round(self.radius + 14), 1,
+            )
+            for ripple_index in range(3):
+                ripple_angle = math.pi * (ripple_index + 1) / 3 + self.design_spring_guard_timer
+                ripple_pos = (
+                    round(self.pos.x + math.cos(ripple_angle) * (self.radius + 18)),
+                    round(self.pos.y + math.sin(ripple_angle) * (self.radius + 18)),
+                )
+                pygame.draw.circle(surface, (166, 234, 220), ripple_pos, 2)
+        if self.job_name == SPRING_ACOLYTE_JOB_NAME:
+            spring_pulse = 0.5 + 0.5 * math.sin(self.get_current_basic_damage() * 0.2)
+            pygame.draw.circle(
+                surface, (120, 226, 204),
+                center, round(self.radius + 16 + spring_pulse * 2), 1,
+            )
+            for spring_index in range(3):
+                spring_angle = math.tau * spring_index / 3 + self.design_spring_guard_timer
+                spring_pos = (
+                    round(self.pos.x + math.cos(spring_angle) * (self.radius + 12)),
+                    round(self.pos.y - self.radius - 10 + math.sin(spring_angle) * 4),
+                )
+                pygame.draw.circle(surface, (186, 244, 228), spring_pos, 2)
         # 166 萦念祭司：虚念光带 / 守心强化 / 念力光环
         yearn_virtual_vis = float(getattr(self, "design_yearn_virtual", 0.0))
         if yearn_virtual_vis > 0:

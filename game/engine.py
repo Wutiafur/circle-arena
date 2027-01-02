@@ -1718,6 +1718,7 @@ class Summon(_TargetableProps):
         self.design_yearn_virtual_timer = 0.0
         self.design_yearn_virtual_cap = 0.0
         self.design_yearn_guard_timer = 0.0
+        self.design_spring_guard_timer = 0.0
         self.pos = pygame.Vector2(pos)
         self.vel = random_unit_vector() * 90.0
         self.radius = 8
@@ -1748,6 +1749,8 @@ class Summon(_TargetableProps):
     def take_damage(self, amount, source=None, damage_type="basic", game_state=None, ignore_shields=False, ignore_equilibrium_thresholds=False, ignore_physical_resistance=False, ignore_damage_reductions=False, force_floor=False):
         if not self.alive:
             return 0.0
+        if float(getattr(self, "design_spring_guard_timer", 0.0)) > 0 and not ignore_damage_reductions:
+            amount *= max(0.0, 1.0 - SPRING_SURGE_GUARD_REDUCTION)
         if (
             not ignore_damage_reductions
             and getattr(self, "design_cold_stacks", 0) > 0
@@ -1836,6 +1839,8 @@ class Summon(_TargetableProps):
                 self.design_yearn_virtual_timer = 0.0
         if self.design_yearn_guard_timer > 0:
             self.design_yearn_guard_timer = max(0.0, self.design_yearn_guard_timer - dt)
+        if self.design_spring_guard_timer > 0:
+            self.design_spring_guard_timer = max(0.0, self.design_spring_guard_timer - dt)
 
         self.lifetime -= dt
         if self.lifetime <= 0:
@@ -4405,6 +4410,7 @@ class DesignSummon(_TargetableProps):
         self.design_yearn_virtual_timer = 0.0
         self.design_yearn_virtual_cap = 0.0
         self.design_yearn_guard_timer = 0.0
+        self.design_spring_guard_timer = 0.0
         self.summon_type = summon_type
         self.source_character = source_character
         self.pos = pygame.Vector2(pos)
@@ -4631,6 +4637,8 @@ class DesignSummon(_TargetableProps):
         # 出生短暂无敌：幼虫 1 秒内免疫所有伤害
         if getattr(self, "spawn_grace_timer", 0.0) > 0:
             return 0.0
+        if float(getattr(self, "design_spring_guard_timer", 0.0)) > 0 and not ignore_damage_reductions:
+            amount *= max(0.0, 1.0 - SPRING_SURGE_GUARD_REDUCTION)
         if self.summon_type == "soul_blade":
             blade_amount = amount
             absorbed = blade_amount * 0.9
@@ -4835,6 +4843,8 @@ class DesignSummon(_TargetableProps):
                 self.design_yearn_virtual_timer = 0.0
         if self.design_yearn_guard_timer > 0:
             self.design_yearn_guard_timer = max(0.0, self.design_yearn_guard_timer - dt)
+        if self.design_spring_guard_timer > 0:
+            self.design_spring_guard_timer = max(0.0, self.design_spring_guard_timer - dt)
         self.lifetime -= dt
         if self.lifetime <= 1e-9:
             self.alive = False

@@ -23974,6 +23974,266 @@ def check_yearning_priest_new():
     print("[yearn] 萦念祭司新增 OK（治疗16/虚念13 / 守心1血 / 主动28+48+5秒）")
 
 
+def check_spring_acolyte_rework():
+    """涌泉祭司：群体治疗、成功充能与甘泉减伤。"""
+    from game.character import Character
+
+    job = "DesignRole200_spring_acolyte"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "涌泉祭司"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert abs(data["max_hp"] - 720.0) < 1e-6
+    assert abs(data["attack_damage"] - 70.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.2) < 1e-6
+    assert abs(data["move_speed"] - 114.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0)) < 1e-6
+    assert config.get("basic_heals")
+    assert config.get("skill_id") == "spring_surge"
+    assert abs(game.SPRING_SURGE_HEAL_RATIO - 0.25) < 1e-6
+    assert abs(game.SPRING_SURGE_GUARD_DURATION - 3.0) < 1e-6
+    assert abs(game.SPRING_SURGE_GUARD_REDUCTION - 0.30) < 1e-6
+    assert abs(game.SPRING_SURGE_CHARGE_MAX - 100.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻成功治疗至少1名友方回复8点主动充能",
+        "MP上限100",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "涌泉祭司充能文案缺少: %s" % phrase
+    active_desc = data.get("display_skill_description", "")
+    for phrase in (
+        "全队（含自身与召唤物）回复各自最大生命25%",
+        "3秒30%甘泉减伤",
+        "不可叠加只刷新",
+    ):
+        assert phrase in active_desc, "涌泉祭司主动文案缺少: %s" % phrase
+    passive_desc = data.get("display_passive_description", "")
+    for phrase in (
+        "普攻不造成伤害",
+        "生命比例最低的最多3名友方单位（含自身/召唤物）",
+        "每名60%基础攻击（70×0.6=42）",
+        "满血跳过不占名额",
+        "全场满血无效果/不充能",
+        "成功治疗至少1名+8充能",
+    ):
+        assert phrase in passive_desc, "涌泉祭司被动文案缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "涌泉之愈 普攻无伤害；按生命比例从低到高选最多3名未满血友方（含自身/召唤物），每名60%基础攻击=42；满血跳过不占名额；全满则无效果/不充能",
+        "甘泉涌动 MP满100清零；全体友方恢复各自最大生命25%；附加3秒甘泉减伤30%（不可叠加只刷新）",
+        "甘泉减伤 减伤在护盾前结算，含物理/法术/真实伤害；所有友方单位生效",
+        "主动充能 每次普攻成功治疗至少1名友方+8，上限100；主动释放清零",
+    ):
+        assert phrase in rows_text, "涌泉祭司技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        caster_hp=720.0,
+        allies=None,
+        enemies=None,
+    ):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (500.0, 500.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 720.0
+        caster.hp = float(caster_hp)
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        ally_units = []
+        for index, (hp, max_hp, pos) in enumerate(allies or []):
+            ally = Character(
+                "DesignRole79_outlaw", id_base + 10 + index, pos, owner_id=1
+            )
+            ally.spawn_fx_timer = 0.0
+            ally.max_hp = float(max_hp)
+            ally.hp = float(hp)
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.base_physical_resistance = 1.0
+            ally.base_spell_resistance = 1.0
+            units.append(ally)
+            ally_units.append(ally)
+        enemy_units = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (620.0, 500.0))]
+        ):
+            enemy = Character(
+                "DesignRole79_outlaw", id_base + 30 + index, pos, owner_id=2
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.max_hp = float(max_hp)
+            enemy.hp = float(hp)
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.base_physical_resistance = 1.0
+            enemy.base_spell_resistance = 1.0
+            units.append(enemy)
+            enemy_units.append(enemy)
+        state["characters"] = units
+        state["design_summons"] = []
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, ally_units, enemy_units
+
+    # 普攻：生命比例最低3名未满血友方各治疗42；满血跳过不占名额；不伤害敌人；+8
+    state0, caster0, allies0, enemies0 = build(
+        200001,
+        allies=[
+            (300.0, 1000.0, (530.0, 500.0)),
+            (500.0, 1000.0, (540.0, 500.0)),
+            (700.0, 1000.0, (550.0, 500.0)),
+            (900.0, 1000.0, (560.0, 500.0)),
+            (1000.0, 1000.0, (570.0, 500.0)),
+        ],
+    )
+    a0, b0, c0, d0, e0 = allies0
+    enemy0 = enemies0[0]
+    caster0.fire_basic_attack(enemy0, state0)
+    assert abs(a0.hp - 342.0) < 1e-6
+    assert abs(b0.hp - 542.0) < 1e-6
+    assert abs(c0.hp - 742.0) < 1e-6
+    assert abs(d0.hp - 900.0) < 1e-6, "第4名不治疗"
+    assert abs(e0.hp - 1000.0) < 1e-6
+    assert abs(caster0.hp - 720.0) < 1e-6
+    assert abs(caster0.mp - 8.0) < 1e-6
+    assert abs(enemy0.hp - 5000.0) < 1e-6, "普攻无伤害"
+    # 只有2名未满血：治疗2名，仍只+8
+    state1, caster1, allies1, enemies1 = build(
+        200011,
+        allies=[
+            (300.0, 1000.0, (530.0, 500.0)),
+            (500.0, 1000.0, (540.0, 500.0)),
+            (1000.0, 1000.0, (550.0, 500.0)),
+        ],
+    )
+    caster1.fire_basic_attack(enemies1[0], state1)
+    assert abs(allies1[0].hp - 342.0) < 1e-6
+    assert abs(allies1[1].hp - 542.0) < 1e-6
+    assert abs(allies1[2].hp - 1000.0) < 1e-6
+    assert abs(caster1.mp - 8.0) < 1e-6
+    # 全场满血：无任何效果、不回复充能
+    state2, caster2, _a2, enemies2 = build(200021, allies=[])
+    caster2.mp = 0.0
+    caster2.fire_basic_attack(enemies2[0], state2)
+    assert abs(caster2.hp - 720.0) < 1e-6
+    assert abs(caster2.mp) < 1e-6
+    # 自身血量最低：治疗自身
+    state2b, caster2b, _a2b, enemies2b = build(200022, caster_hp=300.0)
+    caster2b.fire_basic_attack(enemies2b[0], state2b)
+    assert abs(caster2b.hp - 342.0) < 1e-6
+    assert abs(caster2b.mp - 8.0) < 1e-6
+    # 实际治疗不足42：只回实际缺失，仍+8
+    state2c, caster2c, allies2c, enemies2c = build(
+        200023, allies=[(990.0, 1000.0, (530.0, 500.0))]
+    )
+    caster2c.fire_basic_attack(enemies2c[0], state2c)
+    assert abs(allies2c[0].hp - 1000.0) < 1e-6
+    assert abs(caster2c.mp - 8.0) < 1e-6
+    # 完全禁疗：不产生实际治疗，不充能
+    state2d, caster2d, allies2d, enemies2d = build(
+        200024, allies=[(300.0, 1000.0, (530.0, 500.0))]
+    )
+    allies2d[0].campaign_no_heal = True
+    caster2d.fire_basic_attack(enemies2d[0], state2d)
+    assert abs(allies2d[0].hp - 300.0) < 1e-6
+    assert abs(caster2d.mp) < 1e-6
+    # 召唤物也可被治疗；充能上限
+    state2e, caster2e, _a2e, enemies2e = build(200025, mp=95.0)
+    summon2e = game.DesignSummon(caster2e, "wolf", (530.0, 500.0))
+    summon2e.hp = 50.0
+    summon2e.max_hp = 1000.0
+    state2e["design_summons"].append(summon2e)
+    caster2e.fire_basic_attack(enemies2e[0], state2e)
+    assert abs(summon2e.hp - 92.0) < 1e-6
+    assert abs(caster2e.mp - 100.0) < 1e-6
+
+    # 主动：99失败；100全体25%自身最大生命治疗+3秒减伤；守护全队/召唤物；MP清零
+    state3, caster3, allies3, _enemies3 = build(200031, mp=99.0, caster_hp=500.0)
+    caster3.cast_skill(state3)
+    assert abs(caster3.mp - 99.0) < 1e-6
+    assert abs(caster3.design_spring_guard_timer) < 1e-6
+    state4, caster4, allies4, _enemies4 = build(
+        200041,
+        mp=100.0,
+        caster_hp=500.0,
+        allies=[
+            (600.0, 1000.0, (530.0, 500.0)),
+            (1000.0, 1000.0, (540.0, 500.0)),
+        ],
+    )
+    a4, b4 = allies4
+    summon4 = game.DesignSummon(caster4, "wolf", (550.0, 500.0))
+    summon4.hp = 500.0
+    summon4.max_hp = 800.0
+    state4["design_summons"].append(summon4)
+    caster4.cast_skill(state4)
+    assert abs(caster4.mp) < 1e-6
+    assert abs(caster4.hp - 680.0) < 1e-6, "720×25%=180"
+    assert abs(a4.hp - 850.0) < 1e-6, "1000×25%=250"
+    assert abs(b4.hp - 1000.0) < 1e-6, "满血不治疗"
+    assert abs(summon4.hp - 700.0) < 1e-6, "800×25%=200"
+    for unit in (caster4, a4, b4, summon4):
+        assert abs(unit.design_spring_guard_timer - 3.0) < 1e-6
+    # 不叠加，只刷新
+    a4.design_spring_guard_timer = 1.0
+    caster4.mp = 100.0
+    caster4.cast_skill(state4)
+    assert abs(a4.design_spring_guard_timer - 3.0) < 1e-6
+    assert abs(caster4.design_spring_guard_timer - 3.0) < 1e-6
+    # 无敌人也可释放（影响友方）
+    state4b, caster4b, allies4b, _e4b = build(
+        200042, mp=100.0, enemies=[], allies=[(500.0, 1000.0, (530.0, 500.0))]
+    )
+    caster4b.cast_skill(state4b)
+    assert abs(caster4b.mp) < 1e-6
+    assert abs(allies4b[0].hp - 750.0) < 1e-6
+    assert abs(allies4b[0].design_spring_guard_timer - 3.0) < 1e-6
+
+    # 甘泉减伤：护盾前结算，含真实伤害；3秒到期；不可叠加已由刷新验证
+    state5, caster5, allies5, _enemies5 = build(200051)
+    target5 = allies5[0] if allies5 else None
+    # 使用独立目标验证受击顺序
+    state5b, caster5b, allies5b, _e5b = build(
+        200052, allies=[(1000.0, 1000.0, (540.0, 500.0))]
+    )
+    t5 = allies5b[0]
+    t5.design_spring_guard_timer = 3.0
+    t5.true_shield = 50.0
+    t5.take_damage(100.0, damage_type="design_physical_probe", game_state=state5b)
+    assert abs(t5.true_shield) < 1e-6
+    assert abs(t5.hp - 980.0) < 1e-6, "先减30%→70，再盾50，生命-20"
+    t5.design_spring_guard_timer = 3.0
+    hp5 = t5.hp
+    t5.take_damage(100.0, damage_type="true_probe", game_state=state5b)
+    assert abs(t5.hp - (hp5 - 70.0)) < 1e-6, "真实伤害也减30%"
+    # 召唤物也获得减伤
+    summon5 = game.DesignSummon(caster5b, "wolf", (550.0, 500.0))
+    summon5.hp = 1000.0
+    summon5.max_hp = 1000.0
+    summon5.design_spring_guard_timer = 3.0
+    summon5.take_damage(100.0, damage_type="design_physical_probe", game_state=state5b)
+    assert abs(summon5.hp - 930.0) < 1e-6
+    # 充能：95+8→100；主动清空已验证
+    state6, caster6, _a6, enemies6 = build(
+        200061, mp=95.0, allies=[(300.0, 1000.0, (530.0, 500.0))]
+    )
+    caster6.fire_basic_attack(enemies6[0], state6)
+    assert abs(caster6.mp - 100.0) < 1e-6
+
+    print("[spring] 涌泉祭司重做 OK（3目标42治疗 / 成功+8 / 主动25%+3秒30%减伤）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -24130,5 +24390,6 @@ if __name__ == "__main__":
     check_cover_gunner_rework()
     check_triad_hexer_rework()
     check_yearning_priest_new()
+    check_spring_acolyte_rework()
     check_boss_portraits()
     print("ALL PASS")

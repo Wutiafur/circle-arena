@@ -1277,6 +1277,7 @@ TIDE_COLOR = (86, 200, 230)
 SPRING_SURGE_HEAL_RATIO = 0.25
 SPRING_SURGE_GUARD_DURATION = 3.0
 SPRING_SURGE_GUARD_REDUCTION = 0.30
+SPRING_SURGE_CHARGE_MAX = 100.0
 SPRING_ACOLYTE_JOB_NAME = "DesignRole200_spring_acolyte"
 # 119 血裔狂徒
 BLOODSUCKER_JOB_NAME = "DesignRole119_bloodsucker"
@@ -2563,7 +2564,7 @@ JOB_DEFS.update(
         },
         "DesignRole200_spring_acolyte": {
             "shape": "cross", "color": (96, 214, 168),
-            "max_hp": 720, "mp_mode": "healing", "mp_rate": 3.0,
+            "max_hp": 720, "mp_mode": "attack_count", "mp_rate": 0.0,
             "attack_type": "ranged", "attack_damage": 20, "attack_range": 280,
             "attack_interval": 1.2, "use_design_attack_speed": True,
             "projectile_speed": 320.0, "move_speed": 114.0,
@@ -5269,6 +5270,13 @@ def get_skill_damage_rows(job_name):
             ("万念守护", "MP满100清零；全体友方单位治疗120%基础攻击=28；全体+200%基础攻击虚念=48（受上限）；5秒强化：虚念抵扣1点=1.5伤害且耗尽仍保1血；不可叠加只刷新"),
             ("主动充能", "每次普攻成功触发治疗或虚念叠加+8，上限100；主动释放清零"),
         ])
+    elif job_name == SPRING_ACOLYTE_JOB_NAME:
+        rows.extend([
+            ("涌泉之愈", "普攻无伤害；按生命比例从低到高选最多3名未满血友方（含自身/召唤物），每名60%基础攻击=42；满血跳过不占名额；全满则无效果/不充能"),
+            ("甘泉涌动", "MP满100清零；全体友方恢复各自最大生命25%；附加3秒甘泉减伤30%（不可叠加只刷新）"),
+            ("甘泉减伤", "减伤在护盾前结算，含物理/法术/真实伤害；所有友方单位生效"),
+            ("主动充能", "每次普攻成功治疗至少1名友方+8，上限100；主动释放清零"),
+        ])
     elif job_name == HEX_JOB_NAME:
         rows.append(("主动基础伤害", f"{HEX_BLAST_DAMAGE:g}（法术）"))
         rows.append(("误伤概率", f"{HEX_MISFIRE_CHANCE:.0%}"))
@@ -5528,9 +5536,9 @@ CHARACTER_DATA["DesignRole200_spring_acolyte"] = {
     "attack_range": JOB_DEFS["DesignRole200_spring_acolyte"]["attack_range"],
     "attack_damage": JOB_DEFS["DesignRole200_spring_acolyte"]["attack_damage"],
     "attack_interval": JOB_DEFS["DesignRole200_spring_acolyte"]["attack_interval"],
-    "skill_name": "涌泉之愈",
-    "skill_description": "普攻不造成伤害，改为治疗 3 名生命比例最低的队友，治疗量为 60% 攻击力。",
-    "mp_charge_style": "治疗量",
+    "skill_name": "甘泉涌动",
+    "skill_description": "被动-涌泉之愈：普攻不造成伤害，改为治疗生命比例最低的最多3名友方单位（含自身/召唤物），每名60%基础攻击（70×0.6=42）；满血目标跳过且不占名额；全场满血无效果/不充能；至少治疗1名友方时+8充能。主动-甘泉涌动：MP满100清零；全体友方恢复自身最大生命25%并附加3秒30%甘泉减伤；不可叠加只刷新。",
+    "mp_charge_style": "每次普攻成功治疗至少1名友方回复8点主动充能（MP上限100、充能上限100）；主动释放后清零",
 }
 JOB_RESISTANCE_PROFILES.setdefault("DesignRole200_spring_acolyte",
                                    {"physical_resistance": 0.94, "spell_resistance": 0.88})
@@ -5557,9 +5565,9 @@ _ROLE_DESC_UPDATES_2 = {
     ),
     "DesignRole200_spring_acolyte": (
         "甘泉涌动",
-        "全队（含自身）回复 25% 最大生命，并获得 3 秒、30% 的减伤。",
+        "全队（含自身与召唤物）回复各自最大生命25%，并获得3秒30%甘泉减伤；不可叠加只刷新。",
         "涌泉之愈",
-        "普攻不造成伤害，改为治疗 3 名生命比例最低的队友，治疗量为 60% 攻击力。",
+        "普攻不造成伤害，改为治疗生命比例最低的最多3名友方单位（含自身/召唤物），每名60%基础攻击（70×0.6=42）；满血跳过不占名额；全场满血无效果/不充能；成功治疗至少1名+8充能。",
     ),
 }
 for _job2, (_s2, _d2, _p2, _pd2) in _ROLE_DESC_UPDATES_2.items():
@@ -5588,7 +5596,7 @@ _ROLE_DESC_EN_2 = {
     ),
     "DesignRole200_spring_acolyte": (
         "Spring Surge",
-        "Heals the whole team (including self) for 25% max HP and grants 3s of 30% damage reduction.",
+        "Heals all allies (including self/summons) for 25% of their own max HP and grants 30% damage reduction for 3s; refreshes only.",
     ),
 }
 for _job3, (_en_name3, _en_desc3) in _ROLE_DESC_EN_2.items():
@@ -7682,6 +7690,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole163_triad_hexer": 100.0,
     # 166 萦念祭司：主动充能/MP上限100（成功治疗或叠虚念+8）
     "DesignRole166_yearning_priest": 100.0,
+    # 165（手写）涌泉祭司：每次普攻成功治疗后+8，MP上限100
+    "DesignRole200_spring_acolyte": 100.0,
     # 54 小丑：技能固定 60 MP，每次普攻固定回复 5 MP
     "DesignRole54_jester": JOKER_BOX_MP_COST,
     # 55 榴弹炮手：技能【饱和打击】固定 90 MP
