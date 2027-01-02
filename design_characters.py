@@ -451,6 +451,15 @@ ROLE_CONFIG_OVERRIDES = {
         "attack_range": 280.0,
         "shape": "chaos_orb",
     },
+    166: {
+        "skill_token": "yearn_guard",
+        "basic_damage_kind": "spell",
+        "mp_mode": "attack_count",
+        "mp_rate": 0.0,
+        "attack_type": "ranged",
+        "attack_range": 260.0,
+        "shape": "resonance_core",
+    },
 }
 
 

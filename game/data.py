@@ -5261,6 +5261,14 @@ def get_skill_damage_rows(job_name):
             ("引爆规则", "真实伤害无视防御/所有减伤/护盾；引爆后清空全部三态；冷≥1定身1秒；无目标仍清空充能"),
             ("主动充能", "每次普攻命中敌方目标+10，上限100；释放清零"),
         ])
+    elif job_name == YEARNING_JOB_NAME:
+        rows.extend([
+            ("萦念之愈", "普攻无伤害，治疗生命比例最低友方单位（含自身）70%基础攻击=16；实际治疗80%转虚念（向下取整）；满血直接70%×80%=13"),
+            ("虚念", "上限=萦念祭司自身最大生命200%（2200）；8秒刷新；满血且虚念已满时无效果/不充能；成功治疗/叠盾+8充能"),
+            ("守心之念", "护盾后优先虚念承伤（全伤害类型）；伤害≤虚念生命不变；伤害>虚念先扣虚念再扣血；扣除前虚念>0则最低保1血；虚念耗尽后正常"),
+            ("万念守护", "MP满100清零；全体友方单位治疗120%基础攻击=28；全体+200%基础攻击虚念=48（受上限）；5秒强化：虚念抵扣1点=1.5伤害且耗尽仍保1血；不可叠加只刷新"),
+            ("主动充能", "每次普攻成功触发治疗或虚念叠加+8，上限100；主动释放清零"),
+        ])
     elif job_name == HEX_JOB_NAME:
         rows.append(("主动基础伤害", f"{HEX_BLAST_DAMAGE:g}（法术）"))
         rows.append(("误伤概率", f"{HEX_MISFIRE_CHANCE:.0%}"))
@@ -5934,6 +5942,7 @@ ROLE_APPEARANCE = {
     "DesignRole162_cover_gunner": "浅蓝灰射击服配单边护目镜，肩上背着双管枪架；手持双管突击枪，腰间挂满弹链，肩头趴着一架小型的协同瞄具。",
     "DesignRole163_triad_hexer": "翠绿长袍，袍面绣着毒、火、冰三色三相纹；手持一柄三相宝珠法杖，身周浮着三颗旋转的宝珠，指尖轮流泛着三色光华。",
     "DesignRole164_hexblast_warlock": "紫黑长袍配破碎兜帽，眼窝里燃着紫色混沌火；手持一柄扭曲的混沌法球杖，身边浮着不规则的紫黑球体，袍摆撕裂飘散。",
+    "DesignRole166_yearning_priest": "月白长袍配金色念珠，肩披轻纱；手持一柄顶端悬着乳白念环的法杖，身周浮着柔和的念力光带与半透明虚血环。",
     "DesignRole200_spring_acolyte": "青绿色祭司长袍，胸前绣着泉水纹样的十字；手持一柄水流环绕的法杖，袖口垂着水珠挂饰，周身浮着柔和的绿色治愈光点。",
 }
 
@@ -6254,6 +6263,7 @@ POKEDEX_CATEGORY_TANK = [
 ]
 POKEDEX_CATEGORY_SUPPORT = [
     "DesignRole200_spring_acolyte",
+    "DesignRole166_yearning_priest",
     "Paladin", "Druid", "DesignRole56_oracle", "DesignRole89_acoustician",
     "DesignRole104_ghost_priest", "DesignRole112_bannerbearer", "DesignRole113_soul_alchemist",
     "DesignRole114_squad_commander", "DesignRole118_tide_sprite",
@@ -7197,6 +7207,21 @@ TRIAD_RESONANCE_PER_STACK = 5.0
 TRIAD_ROOT_TIME = 1.0
 TRIAD_CHARGE_MAX = 100.0
 TRIAD_CHARGE_PER_HIT = 10.0
+
+# 166 萦念祭司（萦念之愈 / 守心之念 / 万念守护）
+YEARNING_JOB_NAME = "DesignRole166_yearning_priest"
+YEARN_HEAL_RATIO = 0.70
+YEARN_VIRTUAL_FROM_HEAL = 0.80
+YEARN_VIRTUAL_CAP_RATIO = 2.00
+YEARN_VIRTUAL_DURATION = 8.0
+YEARN_ACTIVE_HEAL_RATIO = 1.20
+YEARN_ACTIVE_VIRTUAL_RATIO = 2.00
+YEARN_GUARD_DURATION = 5.0
+YEARN_GUARD_ABSORB_MULT = 1.5
+YEARN_CHARGE_MAX = 100.0
+YEARN_CHARGE_PER_ACTION = 8.0
+YEARN_COLOR = (246, 238, 214)
+YEARN_COLOR_DEEP = (196, 170, 120)
 TRIAD_POISON_COLOR = (132, 226, 108)
 TRIAD_BURN_COLOR = (240, 104, 72)
 TRIAD_COLD_COLOR = (120, 196, 240)
@@ -7655,6 +7680,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole162_cover_gunner": 100.0,
     # 163 三相咒士：普攻命中 +10 点，上限 100（10 次命中充满）
     "DesignRole163_triad_hexer": 100.0,
+    # 166 萦念祭司：主动充能/MP上限100（成功治疗或叠虚念+8）
+    "DesignRole166_yearning_priest": 100.0,
     # 54 小丑：技能固定 60 MP，每次普攻固定回复 5 MP
     "DesignRole54_jester": JOKER_BOX_MP_COST,
     # 55 榴弹炮手：技能【饱和打击】固定 90 MP

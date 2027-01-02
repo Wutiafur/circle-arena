@@ -175,5 +175,6 @@ FIGURE_STYLES = {
     "DesignRole162_cover_gunner": ('shotgun', None, 'coat', 'hair', 'monocle'),
     "DesignRole163_triad_hexer": ('staff', None, 'robe', 'hair', ''),
     "DesignRole164_hexblast_warlock": ('staff', None, 'robe', 'hood', ''),
+    "DesignRole166_yearning_priest": ('staff', None, 'robe', 'hair', 'halo'),
     "DesignRole200_spring_acolyte": ('staff', None, 'robe', 'hair', ''),
 }

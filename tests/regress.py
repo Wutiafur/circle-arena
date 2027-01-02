@@ -23668,6 +23668,312 @@ def check_triad_hexer_rework():
     print("[triad] 三相咒士重做 OK（免疫 / 无DoT层数 / 寒冷 / 94真伤引爆）")
 
 
+def check_yearning_priest_new():
+    """萦念祭司：治疗/虚念、守心承伤与万念守护。"""
+    from game.character import Character
+
+    job = "DesignRole166_yearning_priest"
+    assert job in game.JOB_DEFS
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "萦念祭司"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert game.get_role_display_number(job) == 166
+    assert abs(data["max_hp"] - 1100.0) < 1e-6
+    assert abs(data["attack_damage"] - 24.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.3) < 1e-6
+    assert abs(data["move_speed"] - 105.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0)) < 1e-6
+    assert abs(game.YEARN_HEAL_RATIO - 0.70) < 1e-6
+    assert abs(game.YEARN_VIRTUAL_FROM_HEAL - 0.80) < 1e-6
+    assert abs(game.YEARN_VIRTUAL_CAP_RATIO - 2.0) < 1e-6
+    assert abs(game.YEARN_VIRTUAL_DURATION - 8.0) < 1e-6
+    assert abs(game.YEARN_ACTIVE_HEAL_RATIO - 1.2) < 1e-6
+    assert abs(game.YEARN_ACTIVE_VIRTUAL_RATIO - 2.0) < 1e-6
+    assert abs(game.YEARN_GUARD_DURATION - 5.0) < 1e-6
+    assert abs(game.YEARN_GUARD_ABSORB_MULT - 1.5) < 1e-6
+    assert abs(game.YEARN_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.YEARN_CHARGE_PER_ACTION - 8.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻成功触发治疗或虚念叠加后回复 8 点主动充能",
+        "MP上限100",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "萦念祭司充能文案缺少: %s" % phrase
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "普攻完全不造成伤害",
+        "生命值比例最低的1名友方单位（含自身；召唤物等友方单位同样可被选中）",
+        "治疗量为70%基础攻击力（24×0.7=16.8，向下取整16）",
+        "实际治疗量80%的虚念值",
+        "目标满血且虚念已满时无任何效果、不回复充能",
+        "单个目标虚念上限为萦念祭司自身最大生命值的200%（1100×2=2200）",
+        "虚念持续8秒",
+        "优先扣除虚念",
+        "生命值最低保留1点",
+        "后续伤害正常结算、不再触发阈值",
+        "MP满100释放并清零",
+        "全体友方单位（含自身；召唤物等同样生效）恢复120%基础攻击力生命（24×1.2=28.8→28）",
+        "附加自身基础攻击力200%的虚念（24×2=48）",
+        "随后5秒内全体获得守心强化",
+        "1点虚念抵扣1.5点伤害",
+        "最低1点",
+        "强化不可叠加，重复释放仅刷新5秒",
+        "所有虚念持续刷新8秒",
+    ):
+        assert phrase in description, "萦念祭司技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "萦念之愈 普攻无伤害，治疗生命比例最低友方单位（含自身）70%基础攻击=16；实际治疗80%转虚念（向下取整）；满血直接70%×80%=13",
+        "虚念 上限=萦念祭司自身最大生命200%（2200）；8秒刷新；满血且虚念已满时无效果/不充能；成功治疗/叠盾+8充能",
+        "守心之念 护盾后优先虚念承伤（全伤害类型）；伤害≤虚念生命不变；伤害>虚念先扣虚念再扣血；扣除前虚念>0则最低保1血；虚念耗尽后正常",
+        "万念守护 MP满100清零；全体友方单位治疗120%基础攻击=28；全体+200%基础攻击虚念=48（受上限）；5秒强化：虚念抵扣1点=1.5伤害且耗尽仍保1血；不可叠加只刷新",
+        "主动充能 每次普攻成功触发治疗或虚念叠加+8，上限100；主动释放清零",
+    ):
+        assert phrase in rows_text, "萦念祭司技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        caster_hp=1100.0,
+        enemies=None,
+        allies=None,
+    ):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (500.0, 500.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1100.0
+        caster.hp = float(caster_hp)
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        ally_units = []
+        for index, (hp, max_hp, pos) in enumerate(allies or []):
+            ally = Character(
+                "DesignRole79_outlaw", id_base + 10 + index, pos, owner_id=1
+            )
+            ally.spawn_fx_timer = 0.0
+            ally.max_hp = float(max_hp)
+            ally.hp = float(hp)
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.base_physical_resistance = 1.0
+            ally.base_spell_resistance = 1.0
+            units.append(ally)
+            ally_units.append(ally)
+        enemy_units = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (620.0, 500.0))]
+        ):
+            enemy = Character(
+                "DesignRole79_outlaw", id_base + 30 + index, pos, owner_id=2
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.max_hp = float(max_hp)
+            enemy.hp = float(hp)
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.base_physical_resistance = 1.0
+            enemy.base_spell_resistance = 1.0
+            units.append(enemy)
+            enemy_units.append(enemy)
+        state["characters"] = units
+        state["design_summons"] = []
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, ally_units, enemy_units
+
+    # 新角色注册与基础治疗：最低血量比例友方，治疗16、虚念12、+8，敌人不受伤
+    state0, caster0, allies0, enemies0 = build(
+        166001,
+        allies=[(300.0, 1000.0, (540.0, 500.0))],
+    )
+    ally0 = allies0[0]
+    enemy0 = enemies0[0]
+    caster0.fire_basic_attack(enemy0, state0)
+    assert abs(ally0.hp - 316.0) < 1e-6, "24×0.7=16.8→16"
+    assert abs(ally0.design_yearn_virtual - 12.0) < 1e-6, "16×0.8=12.8→12"
+    assert abs(ally0.design_yearn_virtual_timer - 8.0) < 1e-6
+    assert abs(caster0.mp - 8.0) < 1e-6
+    assert abs(enemy0.hp - 5000.0) < 1e-6, "普攻不造成伤害"
+    assert abs(caster0.design_yearn_virtual) < 1e-6
+    # 上限=施法者最大生命200%=2200（与目标自身血量无关）
+    state0b, caster0b, allies0b, _enemies0b = build(
+        166002, allies=[(300.0, 5000.0, (540.0, 500.0))]
+    )
+    ally0b = allies0b[0]
+    added = caster0b.yearn_add_virtual(ally0b, 5000.0)
+    assert abs(added - 2200.0) < 1e-6
+    assert abs(ally0b.design_yearn_virtual - 2200.0) < 1e-6
+    # 友方召唤物也可被普攻治疗/主动强化，并可用虚念承伤
+    state0c, caster0c, _a0c, enemies0c = build(166003)
+    summon0c = game.DesignSummon(caster0c, "wolf", (540.0, 500.0))
+    summon0c.hp = 50.0
+    summon0c.max_hp = 100.0
+    state0c["design_summons"].append(summon0c)
+    caster0c.fire_basic_attack(enemies0c[0], state0c)
+    assert abs(summon0c.hp - 66.0) < 1e-6, "召唤物也可被治疗"
+    assert abs(summon0c.design_yearn_virtual - 12.0) < 1e-6
+    caster0c.mp = 100.0
+    caster0c.cast_skill(state0c)
+    assert abs(summon0c.hp - 94.0) < 1e-6
+    assert abs(summon0c.design_yearn_virtual - 60.0) < 1e-6
+    assert abs(summon0c.design_yearn_guard_timer - 5.0) < 1e-6
+    summon0c.design_yearn_guard_timer = 0.0
+    hp0c = summon0c.hp
+    summon0c.take_damage(50.0, damage_type="design_physical_probe", game_state=state0c)
+    assert abs(summon0c.hp - hp0c) < 1e-6
+    assert abs(summon0c.design_yearn_virtual - 10.0) < 1e-6
+    summon0c.update(8.1, state0c)
+    assert abs(summon0c.design_yearn_virtual) < 1e-6
+    assert abs(summon0c.design_yearn_guard_timer) < 1e-6
+
+    # 满血：不治疗，只叠加 70%×80%=13；满血且虚念满：无效果、不充能
+    state1, caster1, _allies1, enemies1 = build(166011)
+    enemy1 = enemies1[0]
+    caster1.fire_basic_attack(enemy1, state1)
+    assert abs(caster1.hp - 1100.0) < 1e-6
+    assert abs(caster1.design_yearn_virtual - 13.0) < 1e-6, "16.8×0.8=13.44→13"
+    assert abs(caster1.mp - 8.0) < 1e-6
+    caster1.design_yearn_virtual = 2200.0
+    caster1.design_yearn_virtual_timer = 8.0
+    caster1.mp = 0.0
+    caster1.fire_basic_attack(enemy1, state1)
+    assert abs(caster1.design_yearn_virtual - 2200.0) < 1e-6
+    assert abs(caster1.mp) < 1e-6, "满血且虚念满不回复充能"
+    # 自身血量最低：治疗自身
+    state1b, caster1b, _a1b, enemies1b = build(166012, caster_hp=500.0)
+    caster1b.fire_basic_attack(enemies1b[0], state1b)
+    assert abs(caster1b.hp - 516.0) < 1e-6
+    assert abs(caster1b.design_yearn_virtual - 12.0) < 1e-6
+    assert abs(caster1b.mp - 8.0) < 1e-6
+    # 充能上限
+    state1c, caster1c, _a1c, enemies1c = build(
+        166013,
+        mp=95.0,
+        allies=[(300.0, 1000.0, (540.0, 500.0))],
+    )
+    caster1c.fire_basic_attack(enemies1c[0], state1c)
+    assert abs(caster1c.mp - 100.0) < 1e-6
+
+    # 虚念承伤：优先虚念；全伤害类型；耗尽后正常扣血；守心保底1
+    state2, caster2, allies2, _enemies2 = build(
+        166021, allies=[(1000.0, 1000.0, (540.0, 500.0))]
+    )
+    target2 = allies2[0]
+    caster2.yearn_add_virtual(target2, 100.0)
+    hp2 = target2.hp
+    target2.take_damage(50.0, damage_type="design_physical_probe", game_state=state2)
+    assert abs(target2.hp - hp2) < 1e-6
+    assert abs(target2.design_yearn_virtual - 50.0) < 1e-6
+    target2.take_damage(30.0, damage_type="true_probe", game_state=state2)
+    assert abs(target2.hp - hp2) < 1e-6
+    assert abs(target2.design_yearn_virtual - 20.0) < 1e-6, "真伤也先扣虚念"
+    target2.take_damage(100.0, damage_type="design_physical_probe", game_state=state2)
+    assert abs(target2.design_yearn_virtual) < 1e-6
+    assert abs(target2.hp - (hp2 - 80.0)) < 1e-6
+    # 守心阈值：扣除前虚念>0，生命最低1
+    target2.hp = 50.0
+    target2.design_yearn_virtual = 10.0
+    target2.design_yearn_virtual_timer = 8.0
+    target2.take_damage(100.0, damage_type="design_physical_probe", game_state=state2)
+    assert abs(target2.design_yearn_virtual) < 1e-6
+    assert abs(target2.hp - 1.0) < 1e-6
+    assert target2.alive
+    # 虚念耗尽后不再保底
+    target2.hp = 50.0
+    target2.take_damage(100.0, damage_type="design_physical_probe", game_state=state2)
+    assert not target2.alive
+    # 护盾优先于虚念
+    state2b, caster2b, allies2b, _e2b = build(
+        166022, allies=[(1000.0, 1000.0, (540.0, 500.0))]
+    )
+    target2b = allies2b[0]
+    caster2b.yearn_add_virtual(target2b, 100.0)
+    target2b.true_shield = 50.0
+    target2b.take_damage(80.0, damage_type="design_physical_probe", game_state=state2b)
+    assert abs(target2b.true_shield) < 1e-6
+    assert abs(target2b.design_yearn_virtual - 70.0) < 1e-6
+    assert abs(target2b.hp - 1000.0) < 1e-6
+
+    # 守心强化：1点虚念抵1.5伤害；耗尽仍保底1；5秒后恢复；虚念8秒到期
+    target2b.design_yearn_virtual = 100.0
+    target2b.design_yearn_virtual_timer = 8.0
+    target2b.design_yearn_guard_timer = 5.0
+    target2b.hp = 1000.0
+    target2b.take_damage(30.0, damage_type="design_physical_probe", game_state=state2b)
+    assert abs(target2b.design_yearn_virtual - 80.0) < 1e-6, "30伤害只耗20虚念"
+    target2b.take_damage(150.0, damage_type="design_physical_probe", game_state=state2b)
+    assert abs(target2b.design_yearn_virtual) < 1e-6
+    assert abs(target2b.hp - 970.0) < 1e-6, "80虚念抵120，剩余30扣血"
+    target2b.hp = 10.0
+    target2b.design_yearn_virtual = 5.0
+    target2b.design_yearn_guard_timer = 5.0
+    target2b.take_damage(100.0, damage_type="design_physical_probe", game_state=state2b)
+    assert abs(target2b.hp - 1.0) < 1e-6, "强化耗尽仍保1"
+    assert abs(target2b.design_yearn_virtual) < 1e-6
+    target2b.design_yearn_virtual = 100.0
+    target2b.design_yearn_virtual_timer = 8.0
+    target2b.update_yearn(8.1)
+    assert abs(target2b.design_yearn_virtual) < 1e-6, "8秒到期"
+    assert abs(target2b.design_yearn_guard_timer) < 1e-6, "5秒强化到期"
+
+    # 主动：99失败；100全体治疗28+虚念48+守心5秒；不额外触发80%转化；刷新不叠
+    state3, caster3, allies3, _enemies3 = build(
+        166031,
+        mp=99.0,
+        allies=[(500.0, 1000.0, (540.0, 500.0))],
+    )
+    caster3.cast_skill(state3)
+    assert abs(caster3.mp - 99.0) < 1e-6
+    assert abs(caster3.design_yearn_virtual) < 1e-6
+    state4, caster4, allies4, _enemies4 = build(
+        166041,
+        mp=100.0,
+        allies=[(500.0, 1000.0, (540.0, 500.0))],
+    )
+    ally4 = allies4[0]
+    caster4.design_yearn_guard_timer = 1.0
+    ally4.design_yearn_virtual = 100.0
+    ally4.design_yearn_virtual_timer = 1.0
+    caster4.cast_skill(state4)
+    assert abs(caster4.mp) < 1e-6
+    assert abs(caster4.hp - 1100.0) < 1e-6, "满血不加"
+    assert abs(caster4.design_yearn_virtual - 48.0) < 1e-6
+    assert abs(ally4.hp - 528.0) < 1e-6, "120%=28.8→28"
+    assert abs(ally4.design_yearn_virtual - 148.0) < 1e-6, "原100+48，无额外80%"
+    assert abs(ally4.design_yearn_virtual_timer - 8.0) < 1e-6
+    assert abs(caster4.design_yearn_guard_timer - 5.0) < 1e-6
+    assert abs(ally4.design_yearn_guard_timer - 5.0) < 1e-6
+    # 不叠加，仅刷新
+    caster4.mp = 100.0
+    caster4.cast_skill(state4)
+    assert abs(caster4.design_yearn_guard_timer - 5.0) < 1e-6
+    assert abs(ally4.design_yearn_guard_timer - 5.0) < 1e-6
+    assert abs(ally4.design_yearn_virtual - 196.0) < 1e-6, "再+48，不翻倍"
+    # 虚念上限：接近2200时只补到2200
+    state5, caster5, allies5, _e5 = build(
+        166051, mp=100.0, allies=[(500.0, 1000.0, (540.0, 500.0))]
+    )
+    ally5 = allies5[0]
+    ally5.design_yearn_virtual = 2180.0
+    ally5.design_yearn_virtual_timer = 2.0
+    caster5.cast_skill(state5)
+    assert abs(ally5.design_yearn_virtual - 2200.0) < 1e-6
+
+    print("[yearn] 萦念祭司新增 OK（治疗16/虚念13 / 守心1血 / 主动28+48+5秒）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -23823,5 +24129,6 @@ if __name__ == "__main__":
     check_necro_puppeteer_rework()
     check_cover_gunner_rework()
     check_triad_hexer_rework()
+    check_yearning_priest_new()
     check_boss_portraits()
     print("ALL PASS")

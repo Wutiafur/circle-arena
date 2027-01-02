@@ -817,6 +817,12 @@ class Character:
         self.design_triad_poison_timer = 0.0
         self.design_triad_burn_stacks = 0
         self.design_triad_burn_timer = 0.0
+        # 166 萦念祭司：虚念（虚血）/ 守心强化
+        self.design_yearn_virtual = 0.0
+        self.design_yearn_virtual_timer = 0.0
+        self.design_yearn_virtual_cap = 0.0
+        self.design_yearn_guard_timer = 0.0
+        self.design_yearn_flash = 0.0
         # 164 罪业术士：癫狂 / 最后癫狂 / 罪业
         self.design_hex_frenzy_timer = 0.0
         self.design_hex_last_frenzy = False
@@ -8519,6 +8525,144 @@ class Character:
             if self.design_cold_timer <= 1e-9:
                 self.triad_clear_cold()
 
+    def is_yearning_priest(self):
+        return self.job_name == YEARNING_JOB_NAME
+
+    def yearn_virtual_cap(self):
+        """单个友方虚念上限：萦念祭司自身最大生命200%（向下取整）。"""
+        return float(
+            math.floor(float(self.max_hp) * YEARN_VIRTUAL_CAP_RATIO + 1e-9)
+        )
+
+    def yearn_friendly_targets(self, game_state):
+        if game_state is None:
+            return [self] if getattr(self, "alive", False) else []
+        return [
+            unit
+            for unit in get_targetables(game_state)
+            if getattr(unit, "alive", False)
+            and unit.owner_id == self.owner_id
+            and hasattr(unit, "design_yearn_virtual")
+        ]
+
+    def yearn_add_virtual(self, target, amount, refresh=True):
+        """叠加虚念（向下取整）并受施法者最大生命200%上限限制。"""
+        if target is None or not getattr(target, "alive", False) or amount <= 0:
+            return 0.0
+        if not hasattr(target, "design_yearn_virtual"):
+            return 0.0
+        cap = self.yearn_virtual_cap()
+        current = max(0.0, float(getattr(target, "design_yearn_virtual", 0.0)))
+        incoming = float(math.floor(float(amount) + 1e-9))
+        new_value = min(cap, current + incoming)
+        added = max(0.0, new_value - current)
+        target.design_yearn_virtual = new_value
+        target.design_yearn_virtual_cap = cap
+        if refresh and new_value > 0:
+            target.design_yearn_virtual_timer = YEARN_VIRTUAL_DURATION
+        return added
+
+    def yearn_basic_heal(self, game_state=None):
+        """普攻替代：治疗生命比例最低友方；80%实际治疗转虚念；满血只叠虚念。"""
+        if not self.alive or game_state is None:
+            return False
+        allies = self.yearn_friendly_targets(game_state)
+        if not allies:
+            return False
+        target = min(
+            allies,
+            key=lambda unit: (
+                float(unit.hp) / max(1.0, float(unit.max_hp)),
+                (unit.pos - self.pos).length_squared(),
+            ),
+        )
+        base_attack = float(self.base_attack_damage)
+        cap = self.yearn_virtual_cap()
+        current_virtual = max(0.0, float(getattr(target, "design_yearn_virtual", 0.0)))
+        was_full = float(target.hp) >= float(target.max_hp) - 1e-6
+        if was_full and current_virtual >= cap - 1e-6:
+            return False
+        actual_heal = 0.0
+        if not was_full:
+            heal_amount = float(
+                math.floor(base_attack * YEARN_HEAL_RATIO + 1e-9)
+            )
+            actual_heal = float(target.heal(heal_amount))
+            actual_heal = float(math.floor(actual_heal + 1e-9))
+            virtual_amount = float(
+                math.floor(actual_heal * YEARN_VIRTUAL_FROM_HEAL + 1e-9)
+            )
+        else:
+            virtual_amount = float(
+                math.floor(
+                    base_attack * YEARN_HEAL_RATIO * YEARN_VIRTUAL_FROM_HEAL + 1e-9
+                )
+            )
+        added = self.yearn_add_virtual(target, virtual_amount)
+        if actual_heal <= 0 and added <= 0:
+            return False
+        if getattr(target, "design_yearn_virtual", 0.0) > 0:
+            target.design_yearn_virtual_timer = YEARN_VIRTUAL_DURATION
+        self.gain_mp(YEARN_CHARGE_PER_ACTION, "yearn_basic_success")
+        self.design_yearn_flash = 0.25
+        if game_state is not None:
+            game_state["beam_events"].append(BeamEvent(self.pos, target.pos, YEARN_COLOR))
+            spawn_attack_impact(
+                game_state, target.pos, YEARN_COLOR,
+                radius=18, thickness=2, burst_count=10,
+            )
+            if actual_heal > 0:
+                spawn_damage_text(
+                    game_state, target, 0.0,
+                    text="+%d" % int(actual_heal), color=YEARN_COLOR,
+                )
+        return True
+
+    def yearn_active_guard(self, game_state=None):
+        """主动：全体友方治疗120%攻击、虚念200%攻击、5秒守心强化并刷新虚念。"""
+        if game_state is None:
+            return False
+        allies = self.yearn_friendly_targets(game_state)
+        if not allies:
+            return False
+        base_attack = float(self.base_attack_damage)
+        heal_amount = float(
+            math.floor(base_attack * YEARN_ACTIVE_HEAL_RATIO + 1e-9)
+        )
+        virtual_amount = float(
+            math.floor(base_attack * YEARN_ACTIVE_VIRTUAL_RATIO + 1e-9)
+        )
+        for ally in allies:
+            if float(ally.hp) < float(ally.max_hp) - 1e-6:
+                ally.heal(heal_amount)
+            self.yearn_add_virtual(ally, virtual_amount)
+            ally.design_yearn_guard_timer = max(
+                float(getattr(ally, "design_yearn_guard_timer", 0.0)),
+                YEARN_GUARD_DURATION,
+            )
+            if getattr(ally, "design_yearn_virtual", 0.0) > 0:
+                ally.design_yearn_virtual_timer = YEARN_VIRTUAL_DURATION
+            ally.design_yearn_flash = max(
+                float(getattr(ally, "design_yearn_flash", 0.0)), 0.35
+            )
+        self.design_yearn_flash = 0.35
+        return True
+
+    def update_yearn(self, dt):
+        if self.design_yearn_flash > 0:
+            self.design_yearn_flash = max(0.0, self.design_yearn_flash - dt)
+        if self.design_yearn_virtual_timer > 0:
+            self.design_yearn_virtual_timer = max(
+                0.0, self.design_yearn_virtual_timer - dt
+            )
+            if self.design_yearn_virtual_timer <= 1e-9:
+                self.design_yearn_virtual = 0.0
+                self.design_yearn_virtual_timer = 0.0
+        if self.design_yearn_guard_timer > 0:
+            self.design_yearn_guard_timer = max(
+                0.0, self.design_yearn_guard_timer - dt
+            )
+
     def update_campaign_effects(self, dt, game_state=None):
         """闯关模式【再生】增益：每秒回复最大生命的固定比例。"""
         if self.campaign_regen > 0 and self.alive and self.hp < self.max_hp:
@@ -10082,6 +10226,7 @@ class Character:
             and self.job_name != LEY_JOB_NAME
             and self.job_name != PUPPET_JOB_NAME
             and self.job_name != COVER_JOB_NAME
+            and self.job_name != YEARNING_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -11884,6 +12029,32 @@ class Character:
             }
         ):
             damage = float(math.floor(damage))
+        # 166 萦念祭司【守心之念】：护盾之后优先扣虚念；守心阈值保底1血
+        yearn_virtual_before = float(getattr(self, "design_yearn_virtual", 0.0))
+        if yearn_virtual_before > 0 and damage > 0:
+            yearn_mult = (
+                YEARN_GUARD_ABSORB_MULT
+                if float(getattr(self, "design_yearn_guard_timer", 0.0)) > 0
+                else 1.0
+            )
+            yearn_capacity = yearn_virtual_before * yearn_mult
+            if damage <= yearn_capacity:
+                if yearn_mult > 1.0:
+                    yearn_spent = min(
+                        yearn_virtual_before,
+                        float(math.ceil(damage / yearn_mult - 1e-9)),
+                    )
+                else:
+                    yearn_spent = damage
+                self.design_yearn_virtual = max(
+                    0.0, yearn_virtual_before - yearn_spent
+                )
+                damage = 0.0
+            else:
+                damage = max(0.0, damage - yearn_capacity)
+                self.design_yearn_virtual = 0.0
+                # 守心阈值：扣除前虚念>0，本次HP最低保留1
+                damage = min(damage, max(0.0, float(self.hp) - 1.0))
         pre_damage_hp = self.hp
         actual_damage_taken = damage
         self.damageTaken += damage
@@ -15757,6 +15928,7 @@ class Character:
         self.update_vampire(dt, game_state)
         self.update_campaign_boss(dt, game_state)
         self.update_triad(dt)
+        self.update_yearn(dt)
         if self.design_cast_retry_cooldown > 0:
             self.design_cast_retry_cooldown = max(0.0, self.design_cast_retry_cooldown - dt)
         self.update_soul_blade(dt, game_state)
@@ -16787,6 +16959,52 @@ class Character:
                 twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
                 pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
                 pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
+        # 166 萦念祭司：虚念光带 / 守心强化 / 念力光环
+        yearn_virtual_vis = float(getattr(self, "design_yearn_virtual", 0.0))
+        if yearn_virtual_vis > 0:
+            yearn_cap_vis = max(1.0, float(getattr(self, "design_yearn_virtual_cap", 0.0)) or float(self.max_hp) * 2.0)
+            yearn_ratio_vis = clamp(yearn_virtual_vis / yearn_cap_vis, 0.0, 1.0)
+            band_width = int(round(28 + 20 * yearn_ratio_vis))
+            band_x = center[0] - band_width // 2
+            band_y = center[1] - round(self.radius) - 24
+            pygame.draw.rect(
+                surface, (58, 58, 64),
+                (band_x - 1, band_y - 1, band_width + 2, 6), border_radius=2,
+            )
+            band_color = (255, 226, 150) if getattr(self, "design_yearn_guard_timer", 0.0) > 0 else (246, 238, 214)
+            pygame.draw.rect(
+                surface, band_color,
+                (band_x, band_y, max(1, int(band_width * yearn_ratio_vis)), 4),
+                border_radius=2,
+            )
+            if getattr(self, "design_yearn_guard_timer", 0.0) > 0:
+                pygame.draw.rect(
+                    surface, (214, 176, 96),
+                    (band_x - 2, band_y - 2, band_width + 4, 8), 1, border_radius=3,
+                )
+        if getattr(self, "design_yearn_guard_timer", 0.0) > 0:
+            pygame.draw.circle(
+                surface, (222, 190, 120),
+                center, round(self.radius + 12), 2,
+            )
+            pygame.draw.circle(
+                surface, (250, 240, 208),
+                center, round(self.radius + 16), 1,
+            )
+        if self.is_yearning_priest():
+            for halo_index in range(2):
+                halo_angle = math.tau * halo_index / 2 + self.design_yearn_flash * 4.0
+                halo_pos = (
+                    round(self.pos.x + math.cos(halo_angle) * (self.radius + 18)),
+                    round(self.pos.y + math.sin(halo_angle) * (self.radius + 18)),
+                )
+                pygame.draw.circle(surface, YEARN_COLOR, halo_pos, 3)
+                pygame.draw.circle(surface, (210, 184, 132), halo_pos, 1)
+            if self.design_yearn_flash > 0:
+                pygame.draw.circle(
+                    surface, (255, 248, 220),
+                    center, round(self.radius + 20), 2,
+                )
         # 163 三相咒士：目标三态异常可视化
         triad_poison_vis = int(getattr(self, "design_triad_poison_stacks", 0))
         triad_burn_vis = int(getattr(self, "design_triad_burn_stacks", 0))

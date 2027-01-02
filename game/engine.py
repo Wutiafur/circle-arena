@@ -1325,6 +1325,31 @@ def spawn_qi_sword_return(
     return effect
 
 
+def apply_yearn_virtual_absorption(target, amount):
+    """166 萦念祭司【守心】虚念承伤（护盾后、生命前），返回剩余伤害。"""
+    if target is None or amount <= 0:
+        return amount
+    virtual_before = float(getattr(target, "design_yearn_virtual", 0.0))
+    if virtual_before <= 0:
+        return amount
+    guard_mult = (
+        YEARN_GUARD_ABSORB_MULT
+        if float(getattr(target, "design_yearn_guard_timer", 0.0)) > 0
+        else 1.0
+    )
+    capacity = virtual_before * guard_mult
+    if amount <= capacity:
+        if guard_mult > 1.0:
+            spent = min(virtual_before, float(math.ceil(amount / guard_mult - 1e-9)))
+        else:
+            spent = amount
+        target.design_yearn_virtual = max(0.0, virtual_before - spent)
+        return 0.0
+    remaining = max(0.0, amount - capacity)
+    target.design_yearn_virtual = 0.0
+    return min(remaining, max(0.0, float(target.hp) - 1.0))
+
+
 class Projectile:
     def __init__(
         self,
@@ -1689,6 +1714,10 @@ class Summon(_TargetableProps):
         self.design_triad_burn_timer = 0.0
         self.design_cold_stacks = 0
         self.design_cold_timer = 0.0
+        self.design_yearn_virtual = 0.0
+        self.design_yearn_virtual_timer = 0.0
+        self.design_yearn_virtual_cap = 0.0
+        self.design_yearn_guard_timer = 0.0
         self.pos = pygame.Vector2(pos)
         self.vel = random_unit_vector() * 90.0
         self.radius = 8
@@ -1741,6 +1770,9 @@ class Summon(_TargetableProps):
             if getattr(self, "design_break_mark", 0) > 0:
                 amount *= 1.0 + self.design_break_mark * BREAK_EXPOSE_PER_STACK
             amount = float(math.floor(amount + 1e-9))
+        amount = apply_yearn_virtual_absorption(self, amount)
+        if amount <= 0:
+            return 0.0
         pre_damage_hp = self.hp
         self.hp -= amount
         handle_equilibrium_thresholds(self, pre_damage_hp, source if hasattr(source, "on_damage_dealt") else getattr(source, "owner", None), game_state, ignore_equilibrium_thresholds=ignore_equilibrium_thresholds)
@@ -1797,6 +1829,13 @@ class Summon(_TargetableProps):
             if self.design_cold_timer <= 1e-9:
                 self.design_cold_stacks = 0
                 self.design_cold_timer = 0.0
+        if self.design_yearn_virtual_timer > 0:
+            self.design_yearn_virtual_timer = max(0.0, self.design_yearn_virtual_timer - dt)
+            if self.design_yearn_virtual_timer <= 1e-9:
+                self.design_yearn_virtual = 0.0
+                self.design_yearn_virtual_timer = 0.0
+        if self.design_yearn_guard_timer > 0:
+            self.design_yearn_guard_timer = max(0.0, self.design_yearn_guard_timer - dt)
 
         self.lifetime -= dt
         if self.lifetime <= 0:
@@ -4362,6 +4401,10 @@ class DesignSummon(_TargetableProps):
         self.design_triad_burn_timer = 0.0
         self.design_cold_stacks = 0
         self.design_cold_timer = 0.0
+        self.design_yearn_virtual = 0.0
+        self.design_yearn_virtual_timer = 0.0
+        self.design_yearn_virtual_cap = 0.0
+        self.design_yearn_guard_timer = 0.0
         self.summon_type = summon_type
         self.source_character = source_character
         self.pos = pygame.Vector2(pos)
@@ -4632,6 +4675,9 @@ class DesignSummon(_TargetableProps):
             if getattr(self, "design_break_mark", 0) > 0:
                 amount *= 1.0 + self.design_break_mark * BREAK_EXPOSE_PER_STACK
             amount = float(math.floor(amount + 1e-9))
+        amount = apply_yearn_virtual_absorption(self, amount)
+        if amount <= 0:
+            return 0.0
         pre_damage_hp = self.hp
         self.hp -= amount
         handle_equilibrium_thresholds(self, pre_damage_hp, source if hasattr(source, "on_damage_dealt") else getattr(source, "owner", None), game_state, ignore_equilibrium_thresholds=ignore_equilibrium_thresholds)
@@ -4782,6 +4828,13 @@ class DesignSummon(_TargetableProps):
             if self.design_cold_timer <= 1e-9:
                 self.design_cold_stacks = 0
                 self.design_cold_timer = 0.0
+        if self.design_yearn_virtual_timer > 0:
+            self.design_yearn_virtual_timer = max(0.0, self.design_yearn_virtual_timer - dt)
+            if self.design_yearn_virtual_timer <= 1e-9:
+                self.design_yearn_virtual = 0.0
+                self.design_yearn_virtual_timer = 0.0
+        if self.design_yearn_guard_timer > 0:
+            self.design_yearn_guard_timer = max(0.0, self.design_yearn_guard_timer - dt)
         self.lifetime -= dt
         if self.lifetime <= 1e-9:
             self.alive = False
@@ -5395,6 +5448,13 @@ def fire_design_basic_attack(attacker, target, game_state):
         return
     if getattr(attacker, "design_sparrow_host_id", None) is not None:
         return  # 雀影附着中不普攻
+    if role_num == 166:
+        # 166 萦念祭司：普攻无伤害，治疗生命比例最低友方并叠虚念/充能
+        attacker._design_cached_characters = game_state["characters"]
+        attacker.yearn_basic_heal(game_state)
+        attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
+        attacker.on_attack_committed()
+        return
     if target is None or not target.alive:
         return
     attacker._design_cached_characters = game_state["characters"]
@@ -8566,6 +8626,16 @@ def cast_design_skill(caster, game_state, token=None):
             return True
         target = min(candidates, key=lambda unit: (unit.pos - caster.pos).length_squared())
         caster.triad_detonate(target, game_state)
+    elif token == "yearn_guard":
+        # 166 萦念祭司【万念守护】：MP满100清空；全体治疗+虚念+5秒守心强化
+        if caster.mp + 1e-6 < YEARN_CHARGE_MAX:
+            return False
+        caster.mp = 0.0
+        caster.yearn_active_guard(game_state)
+        spawn_attack_impact(
+            game_state, caster.pos, YEARN_COLOR,
+            radius=34, thickness=3, burst_count=18,
+        )
     elif token == "cover_barrage":
         # 162 协同射手【全弹协同】：满充能100清零；全场存活敌方各1发追击；无敌人也清空
         if caster.mp + 1e-6 < COVER_CHARGE_MAX:
