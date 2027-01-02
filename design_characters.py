@@ -418,8 +418,8 @@ ROLE_CONFIG_OVERRIDES = {
     161: {
         "skill_token": "puppet_boost",
         "basic_damage_kind": "spell",
-        "mp_mode": "damage_dealt_scaled",
-        "mp_rate": 0.5,
+        "mp_mode": "attack_count",
+        "mp_rate": 10.0,
         "attack_type": "ranged",
         "attack_range": 280.0,
         "shape": "marionette",

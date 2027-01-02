@@ -5288,8 +5288,13 @@ def get_skill_damage_rows(job_name):
     elif job_name == LEY_JOB_NAME:
         rows.append(("震荡间隔", f"{LEY_QUAKE_INTERVAL:.1f} 秒"))
     elif job_name == PUPPET_JOB_NAME:
-        rows.append(("尸偶继承属性", f"{PUPPET_STAT_RATIO:.0%}"))
-        rows.append(("尸偶受伤递减", f"每具 {PUPPET_REDUCTION_PER:.0%}，上限 {PUPPET_REDUCTION_CAP:.0%}"))
+        rows.extend([
+            ("尸偶生成", "任意友方英雄阵亡→原地立即化偶；继承(80+1×攻击力)%全部基础属性（生命/攻击/间隔/移速/双抗/射程）与同攻击/伤害类型；无时限不自毁"),
+            ("尸偶规则", "仅自动普攻最近敌人；无技能/无追击吸血充能等附加；不触发队友阵亡/治疗被动；死亡不再生效/不可强化；仅享本体增益"),
+            ("牵丝", "每具存活尸偶使本体受到所有伤害-8%（上限32%/4具）；实时随数量变动（含真伤）"),
+            ("群魂强化", "MP满100清零；有偶→所有存活尸偶全部基础属性永久+5%（加法叠加/无上限/至尸偶死亡）；无偶→召唤(50+1×攻击力)%自属性的远程法术基础尸偶"),
+            ("主动充能", "每次普攻命中敌方目标+10，上限100；释放清零；尸偶攻击不充能"),
+        ])
     elif job_name == RAMPART_JOB_NAME:
         rows.extend([
             ("碎骨失衡", "碎骨拳命中敌方英雄→失衡2秒/减速15%；非英雄仅受伤"),
@@ -7202,6 +7207,8 @@ PUPPET_BOOST_STEP = 0.05
 PUPPET_REDUCTION_PER = 0.08
 PUPPET_REDUCTION_CAP = 0.32
 PUPPET_CHARGE_BONUS_PER = 0.15
+PUPPET_CHARGE_MAX = 100.0
+PUPPET_CHARGE_PER_ATTACK = 10.0
 PUPPET_COLOR = (196, 178, 214)
 PUPPET_COLOR_DEEP = (120, 102, 140)
 
@@ -7630,6 +7637,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole159_needle_runner": 100.0,
     # 160 地脉守望：主动充能/MP上限100（每次普攻命中+8）
     "DesignRole160_leywarden": 100.0,
+    # 161 傀儡祭司：主动充能/MP上限100（每次普攻命中+10）
+    "DesignRole161_necro_puppeteer": 100.0,
     # 163 三相咒士：普攻命中 +10 点，上限 100（10 次命中充满）
     "DesignRole163_triad_hexer": 100.0,
     # 54 小丑：技能固定 60 MP，每次普攻固定回复 5 MP
@@ -7668,6 +7677,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole97_equilibrium_arbiter": 10.0,
     # 160 地脉守望：每次普攻命中固定+8主动充能
     "DesignRole160_leywarden": 8.0,
+    # 161 傀儡祭司：每次普攻命中固定+10主动充能
+    "DesignRole161_necro_puppeteer": 10.0,
     # 142 审判悬剑者：每次普攻命中固定+10主动充能
     "DesignRole142_verdict_bearer": 10.0,
     # 143 不死葬仪者：每次普攻命中固定+8主动充能

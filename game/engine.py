@@ -4402,17 +4402,29 @@ class DesignSummon(_TargetableProps):
             src_color = getattr(source, "color", PUPPET_COLOR)
             self.color = tuple(clamp(int(channel * 0.70 + 30), 0, 255) for channel in src_color)
             self.radius = max(8, int(round(getattr(source, "radius", 12) * 0.9)))
-            self.hp = max(12.0, getattr(source, "max_hp", 100.0) * (ratio if ratio is not None else PUPPET_STAT_RATIO))
+            inherit_ratio = float(ratio if ratio is not None else PUPPET_STAT_RATIO)
+            self.puppet_inherit_ratio = inherit_ratio
+            self.hp = float(max(1, math.floor(getattr(source, "max_hp", 100.0) * inherit_ratio + 1e-9)))
             self.max_hp = self.hp
-            self.damage = max(1.0, getattr(source, "base_attack_damage", 10.0) * (ratio if ratio is not None else PUPPET_STAT_RATIO))
-            self.speed = max(60.0, getattr(source, "move_speed", 100.0) * 0.85)
+            self.damage = float(max(1, math.floor(getattr(source, "base_attack_damage", 10.0) * inherit_ratio + 1e-9)))
+            self.speed = float(max(40, math.floor(getattr(source, "move_speed", 100.0) * inherit_ratio + 1e-9)))
             self.lifetime = float("inf")
             self.attack_type = getattr(source, "base_attack_type", "melee")
-            self.projectile_speed = max(140.0, getattr(source, "base_projectile_speed", 260.0) * 0.8)
-            self.attack_range = max(28.0, getattr(source, "base_attack_range", 40.0) * 0.8)
-            self.attack_interval = max(0.25, getattr(source, "base_attack_interval", 0.8))
+            self.projectile_speed = max(140.0, float(getattr(source, "base_projectile_speed", 260.0)))
+            self.attack_range = float(max(20, math.floor(getattr(source, "base_attack_range", 40.0) * inherit_ratio + 1e-9)))
+            self.attack_interval = max(0.1, float(getattr(source, "base_attack_interval", 0.8)) * inherit_ratio)
             self.attack_damage_kind = get_damage_kind("basic", source)
+            self.physical_resistance = float(getattr(source, "physical_resistance", 1.0)) * inherit_ratio
+            self.spell_resistance = float(getattr(source, "spell_resistance", 1.0)) * inherit_ratio
             self.puppet_boost = 1.0
+            self.puppet_boost_stacks = 0
+            self.puppet_base_max_hp = self.max_hp
+            self.puppet_base_damage = self.damage
+            self.puppet_base_speed = self.speed
+            self.puppet_base_attack_interval = self.attack_interval
+            self.puppet_base_attack_range = self.attack_range
+            self.puppet_base_physical_resistance = self.physical_resistance
+            self.puppet_base_spell_resistance = self.spell_resistance
         elif summon_type == "spirit":
             source = source_character or owner
             self.shape = getattr(source, "shape", "crescent")
@@ -4464,6 +4476,63 @@ class DesignSummon(_TargetableProps):
         self.rect = pygame.Rect(0, 0, self.radius * 2, self.radius * 2)
         self.update_rect()
 
+    def puppet_apply_boost(self):
+        """群魂强化：按层数加法+5%全部基础属性；永久至尸偶死亡。"""
+        if self.summon_type != "puppet" or not getattr(self, "alive", False):
+            return False
+        self.puppet_boost_stacks = int(getattr(self, "puppet_boost_stacks", 0)) + 1
+        multiplier = 1.0 + PUPPET_BOOST_STEP * self.puppet_boost_stacks
+        self.puppet_boost = multiplier
+        old_max_hp = max(1.0, float(getattr(self, "max_hp", 1.0)))
+        old_hp = max(0.0, float(getattr(self, "hp", old_max_hp)))
+        self.max_hp = float(
+            max(
+                1,
+                math.floor(
+                    float(getattr(self, "puppet_base_max_hp", old_max_hp)) * multiplier + 1e-9
+                ),
+            )
+        )
+        hp_ratio = clamp(old_hp / old_max_hp, 0.0, 1.0)
+        self.hp = float(
+            max(1, min(self.max_hp, math.floor(self.max_hp * hp_ratio + 1e-9)))
+        )
+        self.damage = float(
+            max(
+                1,
+                math.floor(
+                    float(getattr(self, "puppet_base_damage", self.damage)) * multiplier + 1e-9
+                ),
+            )
+        )
+        self.speed = float(
+            max(
+                40,
+                math.floor(
+                    float(getattr(self, "puppet_base_speed", self.speed)) * multiplier + 1e-9
+                ),
+            )
+        )
+        self.attack_interval = max(
+            0.1,
+            float(getattr(self, "puppet_base_attack_interval", self.attack_interval)) * multiplier,
+        )
+        self.attack_range = float(
+            max(
+                20,
+                math.floor(
+                    float(getattr(self, "puppet_base_attack_range", self.attack_range)) * multiplier + 1e-9
+                ),
+            )
+        )
+        self.physical_resistance = float(
+            getattr(self, "puppet_base_physical_resistance", self.physical_resistance)
+        ) * multiplier
+        self.spell_resistance = float(
+            getattr(self, "puppet_base_spell_resistance", self.spell_resistance)
+        ) * multiplier
+        return True
+
     def update_rect(self):
         self.rect.size = (self.radius * 2, self.radius * 2)
         self.rect.center = (round(self.pos.x), round(self.pos.y))
@@ -4498,6 +4567,14 @@ class DesignSummon(_TargetableProps):
                 if self.owner is not None and hasattr(self.owner, "design_soul_blade_timer"):
                     self.owner.design_soul_blade_timer = SOUL_BLADE_RESPAWN_DELAY
             return amount
+        if self.summon_type == "puppet" and amount > 0:
+            dtype = str(damage_type).lower()
+            if "true" not in dtype:
+                if "spell" in dtype:
+                    amount *= max(0.0, float(getattr(self, "spell_resistance", 1.0)))
+                elif "physical" in dtype or dtype == "basic":
+                    amount *= max(0.0, float(getattr(self, "physical_resistance", 1.0)))
+                amount = float(math.floor(amount + 1e-9))
         # 152 碎墙力士【蛮力】：对任意敌方目标的伤害加成同样作用于召唤物
         if (
             source is not None
@@ -6532,6 +6609,8 @@ def fire_design_basic_attack(attacker, target, game_state):
                         if role_num == 150
                         else (lambda proj, tgt, dealt, hgs: attacker.gain_mp(AMMO_CHARGE_PER_ATTACK, "ammo_basic"))
                         if role_num == 157
+                        else (lambda proj, tgt, dealt, hgs: attacker.gain_mp(PUPPET_CHARGE_PER_ATTACK, "puppet_basic"))
+                        if role_num == 161
                         else None
                     ),
                 )
@@ -8428,7 +8507,10 @@ def cast_design_skill(caster, game_state, token=None):
         for unit in targets:
             caster.cover_chase(unit, game_state)
     elif token == "puppet_boost":
-        # 161 傀儡祭司：有存活尸偶 → 全体 +5%；无尸偶 → 召唤一具继承自身 20% 属性的尸偶
+        # 161 傀儡祭司：满充能100；有偶→全偶基础属性加法+5%；无偶→召唤(50+攻击)%基础尸偶
+        if caster.mp + 1e-6 < PUPPET_CHARGE_MAX:
+            return False
+        caster.mp = 0.0
         living = caster.puppet_count(game_state)
         if living <= 0:
             caster.spawn_self_puppet(game_state)

@@ -8083,7 +8083,7 @@ class Character:
         )
 
     def puppet_reduction(self, game_state=None):
-        """【牵丝】：每具存活尸偶 -6% 受伤（上限 -24%）。"""
+        """【牵丝】：每具存活尸偶 -8% 受伤（上限 -32%）。"""
         if not self.is_necropuppeteer():
             return 0.0
         n = self.puppet_count(game_state)
@@ -8091,18 +8091,29 @@ class Character:
             return 0.0
         return min(PUPPET_REDUCTION_CAP, n * PUPPET_REDUCTION_PER)
 
+    def puppet_inherit_ratio(self):
+        """队友阵亡化偶比例：80% + 1%×自身攻击力。"""
+        return PUPPET_STAT_RATIO + float(self.base_attack_damage) * 0.01
+
+    def puppet_summon_ratio(self):
+        """无偶主动召唤比例：50% + 1%×自身攻击力。"""
+        return PUPPET_SELF_RATIO + float(self.base_attack_damage) * 0.01
+
     def spawn_self_puppet(self, game_state=None):
-        """无队友死亡时，召唤一具继承自身 20% 属性的尸偶。"""
+        """无存活尸偶时主动召唤：继承自身(50+1×攻击力)%属性的远程法术尸偶。"""
         gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
         if gs is None:
             return False
         gs["design_summons"].append(
-            DesignSummon(self, "puppet", pygame.Vector2(self.pos), source_character=self, ratio=PUPPET_SELF_RATIO)
+            DesignSummon(
+                self, "puppet", pygame.Vector2(self.pos),
+                source_character=self, ratio=self.puppet_summon_ratio(),
+            )
         )
         return True
 
     def puppet_boost_all(self, game_state=None):
-        """【群魂强化】：所有存活尸偶永久 +5% 属性（无上限）。"""
+        """【群魂强化】：所有存活尸偶基础属性按层数加法+5%（无上限）。"""
         gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
         if gs is None:
             return 0
@@ -8112,12 +8123,16 @@ class Character:
                 continue
             if getattr(unit, "owner_id", None) != self.owner_id:
                 continue
-            boost = getattr(unit, "puppet_boost", 1.0) * (1.0 + PUPPET_BOOST_STEP)
-            unit.puppet_boost = boost
-            unit.damage = max(1.0, unit.damage * (1.0 + PUPPET_BOOST_STEP))
-            unit.max_hp = max(1.0, unit.max_hp * (1.0 + PUPPET_BOOST_STEP))
-            unit.hp = min(unit.max_hp, unit.hp * (1.0 + PUPPET_BOOST_STEP))
-            unit.speed = max(40.0, unit.speed * (1.0 + PUPPET_BOOST_STEP))
+            apply_boost = getattr(unit, "puppet_apply_boost", None)
+            if callable(apply_boost):
+                apply_boost()
+            else:
+                boost = getattr(unit, "puppet_boost", 1.0) * (1.0 + PUPPET_BOOST_STEP)
+                unit.puppet_boost = boost
+                unit.damage = max(1.0, unit.damage * (1.0 + PUPPET_BOOST_STEP))
+                unit.max_hp = max(1.0, unit.max_hp * (1.0 + PUPPET_BOOST_STEP))
+                unit.hp = min(unit.max_hp, unit.hp * (1.0 + PUPPET_BOOST_STEP))
+                unit.speed = max(40.0, unit.speed * (1.0 + PUPPET_BOOST_STEP))
             boosted += 1
         return boosted
 
@@ -9930,11 +9945,6 @@ class Character:
                 self.gain_mp(self.config["mp_rate"], "damage_dealt")
             elif self.config["mp_mode"] == "damage_dealt_scaled":
                 base_mp = damage * self.config["mp_rate"]
-                # 161 傀儡祭司：每具存活尸偶使充能速度 +15%
-                if self.is_necropuppeteer():
-                    n = self.puppet_count(runtime._LIVE_GAME_STATE)
-                    if n > 0:
-                        base_mp *= 1.0 + PUPPET_CHARGE_BONUS_PER * n
                 self.gain_mp(base_mp, "damage_dealt_scaled")
         if self.is_sunfire_blademaster():
             self.sunfire_damage_reduction_stacks = min(
@@ -9991,6 +10001,7 @@ class Character:
             and self.job_name != AMMO_JOB_NAME
             and self.job_name != SCATTER_JOB_NAME
             and self.job_name != LEY_JOB_NAME
+            and self.job_name != PUPPET_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -10091,9 +10102,22 @@ class Character:
         if self.is_hex_warlock() and fallen.owner_id == self.owner_id and fallen is not self:
             self.heal(self.max_hp * HEX_SACRIFICE_HEAL)
             self.design_hex_stain = min(HEX_STAIN_MAX, int(self.design_hex_stain) + 1)
-        # 161 傀儡祭司【尸偶】：队友阵亡时原地化作尸偶（继承 60% 属性，战斗到死亡）
-        if self.is_necropuppeteer() and fallen.owner_id == self.owner_id and game_state is not None:
-            game_state["design_summons"].append(DesignSummon(self, "puppet", pygame.Vector2(fallen.pos), source_character=fallen))
+        # 161 傀儡祭司【尸偶】：任意友方英雄阵亡时原地化作尸偶（80%+1%×攻击力）
+        if (
+            self.is_necropuppeteer()
+            and self.alive
+            and fallen is not self
+            and isinstance(fallen, Character)
+            and fallen.owner_id == self.owner_id
+            and game_state is not None
+        ):
+            game_state["design_summons"].append(
+                DesignSummon(
+                    self, "puppet", pygame.Vector2(fallen.pos),
+                    source_character=fallen,
+                    ratio=self.puppet_inherit_ratio(),
+                )
+            )
         if self.config["mp_mode"] == "death_count":
             self.gain_mp(self.config["mp_rate"], "death_count")
         # 101 白虎【血影追击】：带裂伤敌人阵亡 → +40% 充能
@@ -11235,8 +11259,8 @@ class Character:
         # 164 罪业术士【癫狂】：双抗 +100%（受到伤害减半）
         if self.is_hex_warlock() and self.hex_frenzied() and not is_true_damage:
             damage *= HEX_FRENZY_TAKEN_RATIO
-        # 161 傀儡祭司【牵丝】：每具存活尸偶 -6% 受伤（上限 -24%）
-        if self.is_necropuppeteer() and not is_true_damage and damage > 0:
+        # 161 傀儡祭司【牵丝】：每具存活尸偶 -8% 受伤（上限 -32%），所有伤害
+        if self.is_necropuppeteer() and damage > 0:
             reduce_ratio = self.puppet_reduction(game_state)
             if reduce_ratio > 0:
                 damage *= max(0.0, 1.0 - reduce_ratio)
@@ -11774,6 +11798,7 @@ class Character:
                 SCATTER_JOB_NAME,
                 NEEDLE_JOB_NAME,
                 LEY_JOB_NAME,
+                PUPPET_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -16680,6 +16705,52 @@ class Character:
                 twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
                 pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
                 pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
+        # 161 傀儡祭司：牵丝灵魂屏障与尸偶魂焰
+        if self.is_necropuppeteer():
+            live_state = runtime._LIVE_GAME_STATE
+            puppet_units = []
+            if live_state is not None:
+                puppet_units = [
+                    unit for unit in live_state.get("design_summons", [])
+                    if getattr(unit, "summon_type", "") == "puppet"
+                    and getattr(unit, "alive", False)
+                    and getattr(unit, "owner_id", None) == self.owner_id
+                ]
+            reduction = self.puppet_reduction(live_state)
+            if reduction > 0:
+                barrier_pulse = 0.5 + 0.5 * math.sin(self.get_current_basic_damage() + reduction * 40)
+                pygame.draw.circle(
+                    surface, (154, 128, 184),
+                    center, round(self.radius + 10 + reduction * 18 + barrier_pulse * 2), 2,
+                )
+                pygame.draw.circle(
+                    surface, (196, 178, 214),
+                    center, round(self.radius + 15 + reduction * 24), 1,
+                )
+            for puppet_index, puppet_unit in enumerate(puppet_units):
+                thread_color = (104, 82, 136) if puppet_index % 2 == 0 else (142, 112, 166)
+                pygame.draw.line(
+                    surface, thread_color, center,
+                    (round(puppet_unit.pos.x), round(puppet_unit.pos.y)), 1,
+                )
+                soul_center = (
+                    round(puppet_unit.pos.x),
+                    round(puppet_unit.pos.y - getattr(puppet_unit, "radius", 10) - 5),
+                )
+                pygame.draw.circle(surface, (62, 38, 88), soul_center, 5)
+                pygame.draw.circle(surface, (186, 140, 230), soul_center, 3)
+                stack_count = int(getattr(puppet_unit, "puppet_boost_stacks", 0))
+                for stack_index in range(min(5, stack_count)):
+                    pip = (soul_center[0] - 8 + stack_index * 4, soul_center[1] - 9)
+                    pygame.draw.circle(surface, (224, 188, 250), pip, 1)
+                if stack_count > 0:
+                    for wisp_index in range(2):
+                        wisp_angle = math.tau * wisp_index / 2 + stack_count * 0.5
+                        wisp = (
+                            round(puppet_unit.pos.x + math.cos(wisp_angle) * 14),
+                            round(puppet_unit.pos.y + math.sin(wisp_angle) * 14),
+                        )
+                        pygame.draw.circle(surface, (156, 112, 204), wisp, 2)
         # 160 地脉守望：岩壳（护盾越厚壳越亮）+ 引动符文
         if self.is_leywarden() and self.true_shield > 0:
             ratio = clamp(self.true_shield / max(1.0, self.ley_shield_cap()), 0.0, 1.0)

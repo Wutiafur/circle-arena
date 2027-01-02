@@ -22775,6 +22775,293 @@ def check_leywarden_rework():
     print("[ley] 地脉守望重做 OK（震荡/岩盾岩甲 / 主动60+1秒晕 / 引动重置）")
 
 
+def check_necro_puppeteer_rework():
+    """傀儡祭司：尸偶继承、牵丝、群魂强化与充能。"""
+    from game.character import Character
+
+    job = "DesignRole161_necro_puppeteer"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "傀儡祭司"
+    assert data.get("category") == "辅助"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 1050.0) < 1e-6
+    assert abs(data["attack_damage"] - 20.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.1) < 1e-6
+    assert abs(data["move_speed"] - 100.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert abs(game.PUPPET_STAT_RATIO - 0.80) < 1e-6
+    assert abs(game.PUPPET_SELF_RATIO - 0.50) < 1e-6
+    assert abs(game.PUPPET_BOOST_STEP - 0.05) < 1e-6
+    assert abs(game.PUPPET_REDUCTION_PER - 0.08) < 1e-6
+    assert abs(game.PUPPET_REDUCTION_CAP - 0.32) < 1e-6
+    assert abs(game.PUPPET_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.PUPPET_CHARGE_PER_ATTACK - 10.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻命中敌方目标回复 10 点主动充能",
+        "MP上限100",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "傀儡祭司充能文案缺少: %s" % phrase
+    assert "充能速度" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "任意友方英雄阵亡时",
+        "继承该阵亡英雄全部基础属性的（80+1×傀儡祭司攻击力）%",
+        "攻击类型与伤害类型与原队友一致",
+        "尸偶仅可普攻，无技能，不触发追击/吸血/充能等普攻附加",
+        "无时限、不自毁",
+        "尸偶为友方召唤物，不触发其他队友阵亡/治疗类被动，仅享受本体增益",
+        "每有1具存活尸偶，自身受到的所有伤害降低8%；最多32%（4具及以上达到上限）",
+        "真实伤害同样降低",
+        "MP满100释放并清零",
+        "所有存活尸偶全部基础属性永久提升5%",
+        "每次独立按基础值加法叠加，持续至该尸偶死亡",
+        "继承自身全部基础属性的（50+1×傀儡祭司攻击力）%",
+        "攻击类型为远程、伤害类型为法术",
+        "死亡尸偶不参与强化，新召唤的基础尸偶从0层开始",
+    ):
+        assert phrase in description, "傀儡祭司技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "尸偶生成 任意友方英雄阵亡→原地立即化偶；继承(80+1×攻击力)%全部基础属性（生命/攻击/间隔/移速/双抗/射程）与同攻击/伤害类型；无时限不自毁",
+        "尸偶规则 仅自动普攻最近敌人；无技能/无追击吸血充能等附加；不触发队友阵亡/治疗被动；死亡不再生效/不可强化；仅享本体增益",
+        "牵丝 每具存活尸偶使本体受到所有伤害-8%（上限32%/4具）；实时随数量变动（含真伤）",
+        "群魂强化 MP满100清零；有偶→所有存活尸偶全部基础属性永久+5%（加法叠加/无上限/至尸偶死亡）；无偶→召唤(50+1×攻击力)%自属性的远程法术基础尸偶",
+        "主动充能 每次普攻命中敌方目标+10，上限100；释放清零；尸偶攻击不充能",
+    ):
+        assert phrase in rows_text, "傀儡祭司技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        caster_pos=(500.0, 500.0),
+        allies=None,
+        enemies=None,
+        puppets=None,
+    ):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, caster_pos, owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1050.0
+        caster.hp = 1050.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        ally_units = []
+        for index, spec in enumerate(allies or []):
+            role, pos = spec
+            ally = Character(role, id_base + 20 + index, pos, owner_id=1)
+            ally.spawn_fx_timer = 0.0
+            ally.max_hp = 1250.0
+            ally.hp = 1250.0
+            ally.physical_resistance = 0.70
+            ally.spell_resistance = 0.60
+            ally.base_physical_resistance = 0.70
+            ally.base_spell_resistance = 0.60
+            units.append(ally)
+            ally_units.append(ally)
+        enemy_units = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (600.0, 500.0))]
+        ):
+            enemy = Character(
+                "DesignRole79_outlaw", id_base + 40 + index, pos, owner_id=2
+            )
+            enemy.spawn_fx_timer = 0.0
+            enemy.max_hp = float(max_hp)
+            enemy.hp = float(hp)
+            enemy.physical_resistance = 1.0
+            enemy.spell_resistance = 1.0
+            enemy.base_physical_resistance = 1.0
+            enemy.base_spell_resistance = 1.0
+            units.append(enemy)
+            enemy_units.append(enemy)
+        state["characters"] = units
+        state["design_summons"] = []
+        for index, spec in enumerate(puppets or []):
+            source = caster if spec.get("self", True) else (
+                ally_units[spec.get("ally_index", 0)] if ally_units else caster
+            )
+            summon = game.DesignSummon(
+                caster, "puppet", spec.get("pos", caster.pos),
+                source_character=source, ratio=spec.get("ratio", 0.70),
+            )
+            summon.hp = float(spec.get("hp", summon.max_hp))
+            state["design_summons"].append(summon)
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, ally_units, enemy_units
+
+    # 队友阵亡→原地化偶；80+1×攻击(20)=100%继承全部基础属性
+    state0, caster0, allies0, enemies0 = build(
+        161001,
+        allies=[("DesignRole156_breakpoint_duelist", (540.0, 500.0))],
+    )
+    ally0 = allies0[0]
+    ally0.hp = 0.0
+    ally0.alive = False
+    caster0.on_character_death(ally0, state0)
+    assert len(state0["design_summons"]) == 1
+    puppet0 = state0["design_summons"][0]
+    assert puppet0.summon_type == "puppet"
+    assert puppet0.source_character is ally0
+    assert abs(puppet0.pos.x - 540.0) < 1e-6
+    assert abs(puppet0.max_hp - 1250.0) < 1e-6
+    assert abs(puppet0.damage - 24.0) < 1e-6
+    assert abs(puppet0.attack_interval - 0.85) < 1e-6
+    assert abs(puppet0.speed - 115.0) < 1e-6
+    assert abs(puppet0.attack_range - 50.0) < 1e-6
+    assert abs(puppet0.physical_resistance - 0.70) < 1e-6
+    assert abs(puppet0.spell_resistance - 0.60) < 1e-6
+    assert puppet0.attack_type == "melee"
+    assert puppet0.attack_damage_kind == "physical"
+    assert puppet0.lifetime == float("inf")
+    assert caster0.puppet_count(state0) == 1
+    # 尸体附近敌人：尸偶自动普攻，不提供充能/不触发普攻附加
+    enemy0 = enemies0[0]
+    enemy0.pos.update(580.0, 500.0)
+    caster0.mp = 0.0
+    puppet0.attack_cooldown = 0.0
+    puppet0.update(0.01, state0)
+    assert abs(enemy0.hp - (5000.0 - 24.0)) < 1e-6
+    assert abs(caster0.mp) < 1e-6, "尸偶普攻不充能"
+    # 尸偶死亡不再计数/不可强化
+    puppet0.alive = False
+    assert caster0.puppet_count(state0) == 0
+    caster0.puppet_boost_all(state0)
+
+    # 无偶主动：MP100清空，召唤70%=50+20基础尸偶；远程法术
+    state1, caster1, _allies1, _enemies1 = build(
+        161011, mp=100.0, enemies=[]
+    )
+    caster1.physical_resistance = 0.85
+    caster1.spell_resistance = 0.80
+    caster1.cast_skill(state1)
+    assert abs(caster1.mp) < 1e-6
+    assert len(state1["design_summons"]) == 1
+    base_puppet = state1["design_summons"][0]
+    assert abs(base_puppet.max_hp - 735.0) < 1e-6
+    assert abs(base_puppet.damage - 14.0) < 1e-6
+    assert abs(base_puppet.speed - 70.0) < 1e-6
+    assert abs(base_puppet.attack_range - 196.0) < 1e-6
+    assert abs(base_puppet.attack_interval - 0.77) < 1e-6
+    assert abs(base_puppet.physical_resistance - 0.85 * 0.70) < 1e-6
+    assert abs(base_puppet.spell_resistance - 0.80 * 0.70) < 1e-6
+    assert base_puppet.attack_type == "ranged"
+    assert base_puppet.attack_damage_kind == "spell"
+    assert base_puppet.puppet_boost_stacks == 0
+    # 99充能不能释放
+    state1b, caster1b, _a1b, _e1b = build(161012, mp=99.0, enemies=[])
+    caster1b.cast_skill(state1b)
+    assert abs(caster1b.mp - 99.0) < 1e-6
+    assert len(state1b["design_summons"]) == 0
+
+    # 有偶主动：所有存活尸偶基础属性加法+5%；第二次按基础+10%；HP百分比保持
+    state2, caster2, allies2, _enemies2 = build(
+        161021,
+        mp=100.0,
+        allies=[("DesignRole156_breakpoint_duelist", (540.0, 500.0))],
+    )
+    ally2 = allies2[0]
+    ally2.hp = 0.0
+    ally2.alive = False
+    caster2.on_character_death(ally2, state2)
+    boosted_puppet = state2["design_summons"][0]
+    boosted_puppet.hp = 625.0
+    caster2.mp = 100.0
+    caster2.cast_skill(state2)
+    assert abs(caster2.mp) < 1e-6
+    assert boosted_puppet.puppet_boost_stacks == 1
+    assert abs(boosted_puppet.max_hp - 1312.0) < 1e-6, "1250×1.05=1312.5→1312"
+    assert abs(boosted_puppet.hp - 656.0) < 1e-6, "50%生命保持"
+    assert abs(boosted_puppet.damage - 25.0) < 1e-6, "24×1.05=25.2→25"
+    assert abs(boosted_puppet.speed - 120.0) < 1e-6
+    assert abs(boosted_puppet.attack_range - 52.0) < 1e-6
+    assert abs(boosted_puppet.attack_interval - 0.85 * 1.05) < 1e-6
+    assert abs(boosted_puppet.physical_resistance - 0.70 * 1.05) < 1e-6
+    assert abs(boosted_puppet.spell_resistance - 0.60 * 1.05) < 1e-6
+    caster2.mp = 100.0
+    caster2.cast_skill(state2)
+    assert boosted_puppet.puppet_boost_stacks == 2
+    assert abs(boosted_puppet.max_hp - 1375.0) < 1e-6, "1250×1.10=1375（加法非复利）"
+    assert abs(boosted_puppet.damage - 26.0) < 1e-6, "24×1.10=26.4→26"
+    assert abs(boosted_puppet.speed - 126.0) < 1e-6
+    assert abs(boosted_puppet.attack_range - 55.0) < 1e-6
+    assert abs(boosted_puppet.attack_interval - 0.85 * 1.10) < 1e-6
+    assert abs(boosted_puppet.physical_resistance - 0.70 * 1.10) < 1e-6
+    assert abs(boosted_puppet.spell_resistance - 0.60 * 1.10) < 1e-6
+    # 新偶从0层开始；死亡偶不参与强化
+    state2b, caster2b, _a2b, _e2b = build(161022, mp=100.0, enemies=[])
+    caster2b.spawn_self_puppet(state2b)
+    new_puppet = state2b["design_summons"][0]
+    assert new_puppet.puppet_boost_stacks == 0
+    caster2b.mp = 100.0
+    caster2b.cast_skill(state2b)
+    assert new_puppet.puppet_boost_stacks == 1
+    new_puppet.alive = False
+    caster2b.mp = 100.0
+    caster2b.cast_skill(state2b)
+    assert new_puppet.puppet_boost_stacks == 1
+    assert caster2b.puppet_count(state2b) == 1, "无偶时主动应召唤新基础偶"
+
+    # 牵丝：每具-8%，4具封顶32%，含真伤，死亡实时减少
+    state3, caster3, _a3, _e3 = build(161031)
+    for index in range(4):
+        caster3.spawn_self_puppet(state3)
+    assert caster3.puppet_count(state3) == 4
+    hp3 = caster3.hp
+    caster3.take_damage(100.0, damage_type="design_physical_probe", game_state=state3)
+    assert abs(caster3.hp - (hp3 - 68.0)) < 1e-6, "4具-32%"
+    hp3 = caster3.hp
+    caster3.take_damage(100.0, damage_type="true_probe", game_state=state3)
+    assert abs(caster3.hp - (hp3 - 68.0)) < 1e-6, "真伤也减"
+    state3["design_summons"][0].alive = False
+    assert caster3.puppet_count(state3) == 3
+    hp3 = caster3.hp
+    caster3.take_damage(100.0, damage_type="design_physical_probe", game_state=state3)
+    assert abs(caster3.hp - (hp3 - 76.0)) < 1e-6, "3具-24%"
+    for index in range(2):
+        caster3.spawn_self_puppet(state3)
+    assert caster3.puppet_count(state3) == 5
+    hp3 = caster3.hp
+    caster3.take_damage(100.0, damage_type="design_physical_probe", game_state=state3)
+    assert abs(caster3.hp - (hp3 - 68.0)) < 1e-6, "5具仍封顶32%"
+
+    # 普攻命中+10，尸偶不额外影响充能；MP上限100
+    state4, caster4, _a4, enemies4 = build(161041)
+    caster4.spawn_self_puppet(state4)
+    state4["design_summons"][0].attack_cooldown = 999.0
+    target4 = enemies4[0]
+    caster4.fire_basic_attack(target4, state4)
+    for _ in range(80):
+        state4["elapsed_time"] += 0.02
+        game.update_world_lists(state4, 0.02)
+        if target4.hp < 5000.0 - 1e-6:
+            break
+    assert abs(target4.hp - (5000.0 - 20.0)) < 1e-6
+    assert abs(caster4.mp - 10.0) < 1e-6, "尸偶不提供充能增速/额外充能"
+    state4b, caster4b, _a4b, enemies4b = build(161042, mp=95.0)
+    caster4b.fire_basic_attack(enemies4b[0], state4b)
+    for _ in range(80):
+        state4b["elapsed_time"] += 0.02
+        game.update_world_lists(state4b, 0.02)
+        if enemies4b[0].hp < 5000.0 - 1e-6:
+            break
+    assert abs(caster4b.mp - 100.0) < 1e-6
+
+    print("[puppet] 傀儡祭司重做 OK（80+攻击继承 / 加法群魂 / 牵丝8% / 主动70%基础偶）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -22927,5 +23214,6 @@ if __name__ == "__main__":
     check_scattergunner_rework()
     check_needle_runner_rework()
     check_leywarden_rework()
+    check_necro_puppeteer_rework()
     check_boss_portraits()
     print("ALL PASS")
