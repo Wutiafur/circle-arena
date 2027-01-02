@@ -391,8 +391,8 @@ ROLE_CONFIG_OVERRIDES = {
     158: {
         "skill_token": "scattergunner_blast",
         "basic_damage_kind": "physical",
-        "mp_mode": "damage_dealt_scaled",
-        "mp_rate": 0.4,
+        "mp_mode": "attack_count",
+        "mp_rate": 8.0,
         "attack_type": "ranged",
         "attack_range": 260.0,
         "shape": "wide_muzzle",

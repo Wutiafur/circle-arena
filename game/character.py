@@ -774,10 +774,12 @@ class Character:
         # 158 破片枪手：弹匣 / 装填 / 碎甲 / 全弹倾泻
         self.design_scatter_shells = SCATTER_SHELLS
         self.design_scatter_reload = 0.0
+        self.design_scatter_reload_total = 0.0
         self.design_scatter_hits = {}
         self.design_scatter_break_timer = 0.0
         self.design_scatter_break_amp = 0.0
         self.design_scatter_fast_used = False
+        self.design_scatter_fast_pending = False
         self.design_scatter_blast_left = 0
         self.design_scatter_blast_timer = 0.0
         self.design_scatter_flash = 0.0
@@ -7625,7 +7627,15 @@ class Character:
         if not self.is_scattergunner():
             return
         duration = SCATTER_RELOAD_TIME if seconds is None else seconds
+        # 快装：本弹匣任意一次霰弹有目标命中≥4枚，则本次装填-0.5秒（每次装填仅一次）
+        if self.design_scatter_fast_pending:
+            duration = max(0.5, duration - SCATTER_FAST_RELOAD_CUT)
+            self.design_scatter_fast_used = True
+        else:
+            self.design_scatter_fast_used = False
+        self.design_scatter_fast_pending = False
         self.design_scatter_reload = max(0.5, duration)
+        self.design_scatter_reload_total = self.design_scatter_reload
         self.design_scatter_shells = 0
 
     def scatter_register_hit(self, target, game_state=None):
@@ -7635,10 +7645,9 @@ class Character:
         key = id(target)
         self.design_scatter_hits[key] = int(self.design_scatter_hits.get(key, 0)) + 1
         hits = self.design_scatter_hits[key]
-        # 快装：本发霰弹对同一目标命中达到阈值时，本次装填 -0.5 秒（每发最多一次）
-        if hits >= SCATTER_FAST_RELOAD_HITS and not self.design_scatter_fast_used and self.design_scatter_reload > 0:
-            self.design_scatter_fast_used = True
-            self.design_scatter_reload = max(0.5, self.design_scatter_reload - SCATTER_FAST_RELOAD_CUT)
+        # 快装：任一次霰弹中任意目标命中≥4，记入本弹匣，供下一次装填减0.5秒
+        if hits >= SCATTER_FAST_RELOAD_HITS:
+            self.design_scatter_fast_pending = True
         if hits >= 2 and hasattr(target, "design_scatter_break_timer"):
             amp = min(SCATTER_BREAK_LIFT_CAP, (hits - 1) * SCATTER_BREAK_LIFT_PER)
             if amp > target.design_scatter_break_amp:
@@ -7646,7 +7655,7 @@ class Character:
             target.design_scatter_break_timer = SCATTER_BREAK_DURATION
 
     def scatter_fire_volley(self, direction, damage, game_state, hits_counter=None):
-        """射出 12 枚扇形弹丸（±15°，共 30°）。"""
+        """12枚±15°均匀射线→每目标命中1~6枚；逐枚结算后才触发碎甲与快装标记。"""
         if game_state is None:
             return
         direction = pygame.Vector2(direction)
@@ -7655,31 +7664,117 @@ class Character:
         direction = direction.normalize()
         if hits_counter is not None:
             hits_counter.clear()
-        self.design_scatter_fast_used = False
-
-        def _pellet_on_hit(projectile, hit_target, dealt, hit_game_state):
-            if dealt > 0 and isinstance(hit_target, Character):
-                self.scatter_register_hit(hit_target, hit_game_state)
-
+        self.design_scatter_flash = 0.18
         half = SCATTER_SPREAD_DEG * 0.5
+        ray_angles = []
         for index in range(SCATTER_PELLETS):
-            # 在 30 度散射范围内随机散布（每颗弹丸独立取角）
-            offset = random.uniform(-half, half)
-            pellet_dir = direction.rotate(offset)
+            if SCATTER_PELLETS <= 1:
+                ray_angles.append(0.0)
+            else:
+                ray_angles.append(
+                    -half + SCATTER_SPREAD_DEG * index / (SCATTER_PELLETS - 1)
+                )
+        targets = [
+            unit
+            for unit in get_targetables(game_state)
+            if getattr(unit, "alive", False)
+            and unit.owner_id != self.owner_id
+        ]
+        ray_hits = {}
+        for angle in ray_angles:
+            ray_dir = direction.rotate(angle)
+            best_target = None
+            best_projection = None
+            for unit in targets:
+                if not getattr(unit, "alive", False):
+                    continue
+                rel = unit.pos - self.pos
+                projection = rel.dot(ray_dir)
+                if projection < -getattr(unit, "radius", 0.0) or projection > SCATTER_PELLET_RANGE:
+                    continue
+                perpendicular = abs(rel.x * ray_dir.y - rel.y * ray_dir.x)
+                if perpendicular > getattr(unit, "radius", 0.0):
+                    continue
+                if best_projection is None or projection < best_projection:
+                    best_projection = projection
+                    best_target = unit
+            if best_target is not None:
+                key = id(best_target)
+                ray_hits[key] = ray_hits.get(key, 0) + 1
+        pellet_damage = float(max(0.0, math.floor(float(damage) + 1e-9)))
+        for unit in targets:
+            key = id(unit)
+            raw_hits = int(ray_hits.get(key, 0))
+            if raw_hits <= 0:
+                continue
+            distance = (unit.pos - self.pos).length()
+            distance_ratio = clamp(distance / max(1.0, SCATTER_PELLET_RANGE), 0.0, 1.0)
+            max_by_distance = int(
+                SCATTER_MAX_PELLET_HITS - math.floor(distance_ratio * 5.0 + 1e-9)
+            )
+            max_by_distance = max(
+                SCATTER_MIN_PELLET_HITS,
+                min(SCATTER_MAX_PELLET_HITS, max_by_distance),
+            )
+            hit_count = max(1, min(max_by_distance, raw_hits))
+            if hits_counter is not None:
+                hits_counter[key] = hit_count
+            applied_hits = 0
+            for _ in range(hit_count):
+                if not unit.alive:
+                    break
+                unit.take_damage(
+                    pellet_damage,
+                    source=self,
+                    damage_type="design_physical_scatter_pellet",
+                    game_state=game_state,
+                )
+                applied_hits += 1
+            if applied_hits >= SCATTER_FAST_RELOAD_HITS:
+                self.design_scatter_fast_pending = True
+            if (
+                isinstance(unit, Character)
+                and applied_hits >= 2
+                and unit.alive
+            ):
+                amp = min(
+                    SCATTER_BREAK_LIFT_CAP,
+                    (applied_hits - 1) * SCATTER_BREAK_LIFT_PER,
+                )
+                if amp > unit.design_scatter_break_amp:
+                    unit.design_scatter_break_amp = amp
+                unit.design_scatter_break_timer = SCATTER_BREAK_DURATION
+            if game_state is not None:
+                spawn_attack_impact(
+                    game_state, unit.pos, SCATTER_COLOR_DEEP,
+                    radius=10, thickness=2, burst_count=max(3, applied_hits + 2),
+                )
+        # 视觉弹丸：12条均匀射线；真实伤害已在命中枚数判定中即时结算
+        for angle in ray_angles:
             spawn_design_projectile(
                 self,
                 game_state,
-                pellet_dir,
-                damage,
-                "design_physical_scatter_pellet",
+                direction.rotate(angle),
+                0.0,
+                "design_visual_scatter_pellet",
                 SCATTER_COLOR,
                 speed=SCATTER_PELLET_SPEED,
                 max_range=SCATTER_PELLET_RANGE,
-                on_hit=_pellet_on_hit,
             )
-        self.design_scatter_flash = 0.18
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.06)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 3.0)
+
+    def scatter_interrupt_blast(self):
+        """倾泻中受到硬控：终止倾泻，剩余子弹回弹匣，不触发9秒装填。"""
+        if not self.is_scattergunner() or self.design_scatter_blast_left <= 0:
+            return False
+        self.design_scatter_shells = max(
+            int(self.design_scatter_shells),
+            int(self.design_scatter_blast_left),
+        )
+        self.design_scatter_blast_left = 0
+        self.design_scatter_blast_timer = 0.0
+        return True
 
     def update_scattergun(self, dt, game_state=None):
         """158 破片枪手：装填计时 / 全弹倾泻推进 / 碎甲计时。"""
@@ -7687,35 +7782,51 @@ class Character:
             self.design_scatter_flash = max(0.0, self.design_scatter_flash - dt)
         if self.design_scatter_break_timer > 0:
             self.design_scatter_break_timer = max(0.0, self.design_scatter_break_timer - dt)
-            if self.design_scatter_break_timer == 0:
+            if self.design_scatter_break_timer <= 1e-9:
+                self.design_scatter_break_timer = 0.0
                 self.design_scatter_break_amp = 0.0
         if not self.is_scattergunner():
             return
         if self.design_scatter_reload > 0:
             self.design_scatter_reload = max(0.0, self.design_scatter_reload - dt)
-            if self.design_scatter_reload == 0:
+            if self.design_scatter_reload <= 1e-9:
+                self.design_scatter_reload = 0.0
                 self.design_scatter_shells = SCATTER_SHELLS
         # 全弹倾泻
         if self.design_scatter_blast_left <= 0:
             return
         self.design_scatter_blast_timer -= dt
-        if self.design_scatter_blast_timer > 0:
+        if self.design_scatter_blast_timer > 1e-9:
             return
-        if not self.alive or game_state is None:
+        if not self.alive:
             self.design_scatter_blast_left = 0
+            self.design_scatter_blast_timer = 0.0
+            return
+        if game_state is None:
             return
         target = select_nearest_enemy(self, game_state["characters"])
         if target is None:
+            self.design_scatter_shells = max(
+                int(self.design_scatter_shells),
+                int(self.design_scatter_blast_left),
+            )
             self.design_scatter_blast_left = 0
+            self.design_scatter_blast_timer = 0.0
             return
         direction = target.pos - self.pos
         if direction.length_squared() <= 1e-6:
             direction = random_unit_vector()
-        self.scatter_fire_volley(direction, SCATTER_PELLET_DAMAGE * SCATTER_BLAST_DAMAGE_MULT, game_state, self.design_scatter_hits)
+        burst_damage = float(
+            math.floor(
+                float(self.base_attack_damage) * SCATTER_BLAST_DAMAGE_MULT + 1e-9
+            )
+        )
+        self.scatter_fire_volley(direction, burst_damage, game_state, self.design_scatter_hits)
         self.design_scatter_blast_left -= 1
         self.design_scatter_blast_timer = SCATTER_BLAST_INTERVAL
         if self.design_scatter_blast_left <= 0:
             self.scatter_begin_reload(SCATTER_BLAST_RELOAD)
+            self.design_scatter_blast_timer = 0.0
 
     def is_needle_runner(self):
         return self.job_name == NEEDLE_JOB_NAME
@@ -9855,6 +9966,7 @@ class Character:
             and self.job_name != MEDIC_JOB_NAME
             and self.job_name != BREAKPOINT_JOB_NAME
             and self.job_name != AMMO_JOB_NAME
+            and self.job_name != SCATTER_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -10283,6 +10395,8 @@ class Character:
         self.stun_timer = max(self.stun_timer, duration)
         if self.is_rampart_breaker():
             self.rampart_interrupt_charge()
+        if self.is_scattergunner():
+            self.scatter_interrupt_blast()
 
     def apply_root(self, duration):
         if self.control_immunity_timer > 0 or self.job_name == DREAMWEAVER_JOB_NAME:
@@ -10292,6 +10406,8 @@ class Character:
         self.root_timer = max(self.root_timer, duration)
         if self.is_rampart_breaker():
             self.rampart_interrupt_charge()
+        if self.is_scattergunner():
+            self.scatter_interrupt_blast()
 
     def try_pickup_weapon(self, weapon_orb):
         if not self.alive or not weapon_orb.alive or not self.can_pick_up_weapons():
@@ -11371,7 +11487,7 @@ class Character:
         if self.design_needle_pinhole > 0 and not is_true_damage:
             damage *= 1.0 + self.design_needle_pinhole * NEEDLE_PINHOLE_AMP
         # 158 破片枪手【碎甲】：单次霰弹多枚命中后受到伤害提升（上限 +20%）
-        if self.design_scatter_break_timer > 0 and self.design_scatter_break_amp > 0 and not is_true_damage:
+        if self.design_scatter_break_timer > 0 and self.design_scatter_break_amp > 0:
             damage *= 1.0 + self.design_scatter_break_amp
         # 156 破军剑客【见血】：每层【破】使受到该角色的所有伤害 +5%
         if source_character is not None and source_character.is_breakpoint_duelist() and self.design_break_mark > 0:
@@ -11631,6 +11747,7 @@ class Character:
                 MEDIC_JOB_NAME,
                 BREAKPOINT_JOB_NAME,
                 AMMO_JOB_NAME,
+                SCATTER_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -12239,6 +12356,9 @@ class Character:
                 self.design_medic_stance_tick = 0.0
             if self.is_ammo_relay():
                 self.end_ammo_support()
+            if self.is_scattergunner():
+                self.design_scatter_blast_left = 0
+                self.design_scatter_blast_timer = 0.0
             if self.job_name == BASTION_JOB_NAME:
                 self.set_bastion_charge(0.0)
             if self.job_name == COLOSSUS_JOB_NAME:
@@ -16544,6 +16664,78 @@ class Character:
             surface.blit(shell, shell.get_rect(center=center))
         if self.is_leywarden() and self.design_ley_empower > 0:
             pygame.draw.circle(surface, LEY_COLOR_DEEP, center, round(self.radius + 12), 2)
+        # 158 破片枪手：目标碎甲裂纹
+        scatter_amp = float(getattr(self, "design_scatter_break_amp", 0.0))
+        scatter_break_timer = float(getattr(self, "design_scatter_break_timer", 0.0))
+        if scatter_amp > 0 and scatter_break_timer > 0:
+            crack_count = max(2, min(6, int(round(scatter_amp / 0.02)) + 1))
+            crack_color = (255, 176, 72) if scatter_amp >= SCATTER_BREAK_LIFT_CAP - 1e-6 else (196, 112, 48)
+            for crack_index in range(crack_count):
+                angle = -0.9 + crack_index * (1.8 / max(1, crack_count - 1))
+                inner = (
+                    round(self.pos.x + math.cos(angle) * self.radius * 0.25),
+                    round(self.pos.y + math.sin(angle) * self.radius * 0.25),
+                )
+                outer = (
+                    round(self.pos.x + math.cos(angle) * (self.radius + 5)),
+                    round(self.pos.y + math.sin(angle) * (self.radius + 5)),
+                )
+                pygame.draw.line(surface, crack_color, inner, outer, 2)
+                mid = (
+                    round((inner[0] + outer[0]) / 2 + 3),
+                    round((inner[1] + outer[1]) / 2 - 3),
+                )
+                pygame.draw.line(surface, (255, 224, 160), mid, outer, 1)
+            pygame.draw.circle(
+                surface, crack_color,
+                center, round(self.radius + 4 + scatter_amp * 30), 1,
+            )
+        # 158 破片枪手：弹匣/装填/倾泻/枪口火光
+        if self.is_scattergunner():
+            if self.design_scatter_blast_left > 0:
+                heat_pulse = 0.5 + 0.5 * math.sin(self.design_scatter_blast_timer * 18.0)
+                pygame.draw.circle(
+                    surface, (214, 94, 36),
+                    center, round(self.radius + 10 + heat_pulse * 4), 3,
+                )
+            if self.design_scatter_flash > 0:
+                flash_alpha = clamp(self.design_scatter_flash / 0.18, 0.0, 1.0)
+                muzzle = (
+                    round(self.pos.x + self.radius + 4),
+                    round(self.pos.y - 3),
+                )
+                for flash_index in range(3):
+                    flash_end = (
+                        round(self.pos.x + self.radius + 16 + flash_index * 8 + flash_alpha * 8),
+                        round(self.pos.y - 9 + flash_index * 8),
+                    )
+                    pygame.draw.line(surface, (255, 196, 84), muzzle, flash_end, 2)
+            # 8发弹匣指示点
+            for shell_index in range(SCATTER_SHELLS):
+                pip_x = center[0] - 21 + shell_index * 6
+                pip_y = center[1] + self.radius + 13
+                if shell_index < int(self.design_scatter_shells):
+                    pygame.draw.circle(surface, (206, 160, 88), (pip_x, pip_y), 2)
+                else:
+                    pygame.draw.circle(surface, (74, 80, 92), (pip_x, pip_y), 2)
+            if self.design_scatter_reload > 0 and self.design_scatter_reload_total > 0:
+                reload_ratio = clamp(1.0 - self.design_scatter_reload / self.design_scatter_reload_total, 0.0, 1.0)
+                bar_width = 50
+                bar_x = center[0] - bar_width // 2
+                bar_y = center[1] + self.radius + 20
+                pygame.draw.rect(surface, (42, 46, 56), (bar_x - 1, bar_y - 1, bar_width + 2, 6), border_radius=2)
+                pygame.draw.rect(surface, (112, 124, 146), (bar_x, bar_y, bar_width, 4), border_radius=2)
+                pygame.draw.rect(
+                    surface,
+                    (236, 196, 92) if self.design_scatter_fast_used else (150, 178, 210),
+                    (bar_x, bar_y, max(1, int(bar_width * reload_ratio)), 4),
+                    border_radius=2,
+                )
+            if self.design_scatter_fast_pending or self.design_scatter_fast_used:
+                pygame.draw.circle(
+                    surface, (238, 214, 126),
+                    center, self.radius + 8, 1,
+                )
         # 157 弹药中继师：弹幕支援战术弹药架 / 护盾 / 雷达波
         if self.is_ammo_relay() and self.design_ammo_state:
             radar_ratio = clamp(self.design_ammo_timer / max(0.01, AMMO_DURATION), 0.0, 1.0)

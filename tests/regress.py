@@ -21823,6 +21823,352 @@ def check_ammo_relay_rework():
     print("[ammo] 弹药中继师重做 OK（420%弹伤 / 5发20秒 / 协同普攻 / 3秒自动 / 目标转移）")
 
 
+def check_scattergunner_rework():
+    """破片枪手：弹匣、命中1~6、碎甲、快装与全弹倾泻。"""
+    from game.character import Character
+
+    job = "DesignRole158_scattergunner"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "破片枪手"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远物"
+    assert abs(data["max_hp"] - 1000.0) < 1e-6
+    assert abs(data["attack_damage"] - 7.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.0) < 1e-6
+    assert abs(data["move_speed"] - 105.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 8.0) < 1e-6
+    assert game.SCATTER_SHELLS == 8
+    assert game.SCATTER_PELLETS == 12
+    assert abs(game.SCATTER_SPREAD_DEG - 30.0) < 1e-6
+    assert abs(game.SCATTER_PELLET_DAMAGE - 7.0) < 1e-6
+    assert abs(game.SCATTER_RELOAD_TIME - 5.0) < 1e-6
+    assert abs(game.SCATTER_FAST_RELOAD_CUT - 0.5) < 1e-6
+    assert game.SCATTER_FAST_RELOAD_HITS == 4
+    assert abs(game.SCATTER_BREAK_LIFT_PER - 0.02) < 1e-6
+    assert abs(game.SCATTER_BREAK_LIFT_CAP - 0.20) < 1e-6
+    assert abs(game.SCATTER_BREAK_DURATION - 3.0) < 1e-6
+    assert abs(game.SCATTER_BLAST_DAMAGE_MULT - 2.0) < 1e-6
+    assert abs(game.SCATTER_BLAST_INTERVAL - 0.2) < 1e-6
+    assert abs(game.SCATTER_BLAST_RELOAD - 9.0) < 1e-6
+    assert abs(game.SCATTER_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.SCATTER_CHARGE_PER_ATTACK - 8.0) < 1e-6
+    assert game.SCATTER_MIN_PELLET_HITS == 1
+    assert game.SCATTER_MAX_PELLET_HITS == 6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每完成一次霰弹射击",
+        "回复 8 点主动充能",
+        "MP上限100",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "破片枪手充能文案缺少: %s" % phrase
+    assert "每造成10伤害" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "弹匣8发",
+        "12枚±15°均匀扇形弹丸",
+        "单个目标单次最少命中1枚（最远距离）、最多6枚（贴脸近距离）",
+        "打空后进入5秒装填",
+        "受到的所有伤害提升 2%×(n−1)，最高20%，持续3秒，再次触发刷新",
+        "仅对敌方英雄生效",
+        "单次霰弹中任意敌方目标被命中≥4枚时",
+        "本次弹匣打空后的装填时间减少0.5秒（5→4.5；主动倾泻的9秒同样可减为8.5）",
+        "每次装填最多触发1次",
+        "MP满100且弹匣≥1时释放并清零",
+        "每发间隔0.2秒",
+        "单枚伤害翻倍为200%基础攻击力（7→14）",
+        "倾泻不回复充能",
+        "立即进入9秒装填",
+        "倾泻中自身受到击晕、击飞、石化等硬控时立即终止",
+        "剩余子弹回弹匣且不触发9秒装填",
+    ):
+        assert phrase in description, "破片枪手技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "霰弹弹丸 12枚±15°均匀；单目标1~6枚；常态单枚100%基础攻击=7（主动200%=14）；每发消耗1弹匣",
+        "碎甲 同一敌方英雄单次霰弹命中n枚→弹丸结算后受到所有伤害+2%×(n-1)（上限20%/3秒/刷新）；仅英雄",
+        "快装 单次霰弹任意敌方目标≥4枚→本次装填-0.5秒（5→4.5/9→8.5）；每次装填仅一次",
+        "全弹倾泻 MP满100且弹匣≥1释放清零；每0.2秒打空剩余；单枚200%=14；打光后9秒装填；不回复充能",
+        "倾泻打断 击晕/击飞/石化等硬控立即终止；已发射保留；余弹留匣；不触发9秒装填",
+        "主动充能 每次完成霰弹（消耗1发）+8，上限100；释放清零；倾泻不回充",
+    ):
+        assert phrase in rows_text, "破片枪手技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        shells=8,
+        caster_pos=(300.0, 300.0),
+        enemies=None,
+        design_summons=None,
+    ):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, caster_pos, owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1000.0
+        caster.hp = 1000.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.design_scatter_shells = int(shells)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (340.0, 300.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 20 + index, pos, owner_id=2
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["design_summons"] = []
+        summons = []
+        for spec in design_summons or []:
+            owner = targets[spec.get("owner_index", 0)] if targets else Character(
+                "DesignRole79_outlaw", id_base + 90, (700.0, 700.0), owner_id=2
+            )
+            summon = game.DesignSummon(owner, "wolf", spec["pos"])
+            summon.hp = float(spec.get("hp", summon.hp))
+            summon.max_hp = float(spec.get("max_hp", summon.max_hp))
+            owner.design_scatter_break_amp = float(spec.get("amp", 0.0))
+            owner.design_scatter_break_timer = float(spec.get("timer", 0.0))
+            state["design_summons"].append(summon)
+            summons.append(summon)
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, targets, summons
+
+    # 近距贴脸：6枚上限；碎甲2%×5=10%；本次伤害不吃新碎甲；快装标记；+8
+    state0, caster0, enemies0, _summons0 = build(158001)
+    target0 = enemies0[0]
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(target0.hp - (5000.0 - 42.0)) < 1e-6, "6枚×7，碎甲结算在弹丸之后"
+    assert caster0.design_scatter_shells == 7
+    assert abs(caster0.mp - 8.0) < 1e-6
+    assert abs(target0.design_scatter_break_amp - 0.10) < 1e-6
+    assert abs(target0.design_scatter_break_timer - 3.0) < 1e-6
+    assert caster0.design_scatter_fast_pending
+    assert caster0.design_scatter_hits.get(id(target0)) == 6
+    assert len(state0["projectiles"]) == 12
+    # 视觉弹丸为零伤害，不重复结算
+    for _ in range(10):
+        state0["elapsed_time"] += 0.05
+        game.update_world_lists(state0, 0.05)
+    assert abs(target0.hp - (5000.0 - 42.0)) < 1e-6
+
+    # 远距260：1枚下限；不触发碎甲/快装
+    state1, caster1, enemies1, _summons1 = build(
+        158011, enemies=[(5000.0, 5000.0, (560.0, 300.0))]
+    )
+    target1 = enemies1[0]
+    caster1.fire_basic_attack(target1, state1)
+    assert abs(target1.hp - 4993.0) < 1e-6
+    assert abs(target1.design_scatter_break_amp) < 1e-6
+    assert abs(target1.design_scatter_break_timer) < 1e-6
+    assert not caster1.design_scatter_fast_pending
+    assert caster1.design_scatter_hits.get(id(target1)) == 1
+    assert abs(caster1.mp - 8.0) < 1e-6
+
+    # 非英雄：可命中并入快装判定，但不触发碎甲
+    state2, caster2, _enemies2, summons2 = build(
+        158021,
+        enemies=[],
+        design_summons=[{"pos": (340.0, 300.0), "hp": 5000.0, "max_hp": 5000.0}],
+    )
+    summon2 = summons2[0]
+    caster2.fire_basic_attack(summon2, state2)
+    assert abs(summon2.hp - (5000.0 - 42.0)) < 1e-6
+    assert caster2.design_scatter_fast_pending
+    assert caster2.design_scatter_hits.get(id(summon2)) == 6
+    assert abs(getattr(summon2, "design_scatter_break_amp", 0.0)) < 1e-6
+    assert abs(getattr(summon2, "design_scatter_break_timer", 0.0)) < 1e-6
+
+    # 碎甲：叠加后所有伤害+10%（含真伤）；3秒到期
+    target_hp_before = target0.hp
+    target0.take_damage(100.0, source=caster0, damage_type="design_physical_probe", game_state=state0)
+    assert abs(target0.hp - (target_hp_before - 110.0)) < 1e-6
+    target_hp_before = target0.hp
+    target0.take_damage(100.0, source=caster0, damage_type="true_probe", game_state=state0)
+    assert abs(target0.hp - (target_hp_before - 110.0)) < 1e-6
+    # 刷新：已有更高值保持、计时回到3秒
+    target0.design_scatter_break_timer = 1.0
+    caster0.design_scatter_fast_pending = False
+    caster0.design_scatter_shells = 8
+    caster0.fire_basic_attack(target0, state0)
+    assert abs(target0.design_scatter_break_amp - 0.10) < 1e-6
+    assert abs(target0.design_scatter_break_timer - 3.0) < 1e-6
+    target0.update_scattergun(3.1, state0)
+    assert abs(target0.design_scatter_break_timer) < 1e-6
+    assert abs(target0.design_scatter_break_amp) < 1e-6
+
+    # 中距命中n枚→2%×(n-1)（400距离100→5枚；540距离240→2枚）
+    state3, caster3, enemies3, _summons3 = build(
+        158031,
+        enemies=[
+            (5000.0, 5000.0, (400.0, 300.0)),
+            (5000.0, 5000.0, (540.0, 300.0)),
+        ],
+    )
+    near3, far3 = enemies3
+    # 需要两个独立霰弹，分别命中；第二个目标在首次射向右方时也会在扇形内，故单独建局
+    caster3.fire_basic_attack(near3, state3)
+    assert caster3.design_scatter_hits.get(id(near3)) == 5, caster3.design_scatter_hits
+    assert abs(near3.design_scatter_break_amp - 0.08) < 1e-6
+    state3b, caster3b, enemies3b, _summons3b = build(
+        158032, enemies=[(5000.0, 5000.0, (540.0, 300.0))]
+    )
+    far3b = enemies3b[0]
+    caster3b.fire_basic_attack(far3b, state3b)
+    assert caster3b.design_scatter_hits.get(id(far3b)) == 2, caster3b.design_scatter_hits
+    assert abs(far3b.design_scatter_break_amp - 0.02) < 1e-6
+    assert abs(far3b.hp - (5000.0 - 14.0)) < 1e-6
+
+    # 碎甲上限20%（手动注册12次命中）；快装任意目标≥4
+    state4, caster4, enemies4, _summons4 = build(158041)
+    target4 = enemies4[0]
+    for _ in range(12):
+        caster4.scatter_register_hit(target4, state4)
+    assert abs(target4.design_scatter_break_amp - 0.20) < 1e-6
+    assert abs(target4.design_scatter_break_timer - 3.0) < 1e-6
+    assert caster4.design_scatter_fast_pending
+
+    # 快装：本弹匣任一次≥4→装填空匣5→4.5；每次装填仅一次
+    state5, caster5, enemies5, _summons5 = build(158051, shells=1)
+    target5 = enemies5[0]
+    caster5.fire_basic_attack(target5, state5)
+    assert caster5.design_scatter_shells == 0
+    assert abs(caster5.design_scatter_reload - 4.5) < 1e-6
+    assert caster5.design_scatter_fast_used
+    assert not caster5.design_scatter_fast_pending
+    # 装填中无法普攻/主动；计时结束补满8发
+    hp5 = target5.hp
+    mp5 = caster5.mp
+    caster5.fire_basic_attack(target5, state5)
+    assert abs(target5.hp - hp5) < 1e-6
+    assert abs(caster5.mp - mp5) < 1e-6
+    caster5.mp = 100.0
+    caster5.cast_skill(state5)
+    assert abs(caster5.mp - 100.0) < 1e-6
+    assert caster5.design_scatter_blast_left == 0
+    caster5.update_scattergun(4.4, state5)
+    assert caster5.design_scatter_shells == 0
+    caster5.update_scattergun(0.1, state5)
+    assert abs(caster5.design_scatter_reload) < 1e-6
+    assert caster5.design_scatter_shells == 8
+    # 远距1枚未触发快装：空匣5秒；多次≥4仍只减一次
+    state6, caster6, enemies6, _summons6 = build(
+        158061, shells=1, enemies=[(5000.0, 5000.0, (560.0, 300.0))]
+    )
+    caster6.fire_basic_attack(enemies6[0], state6)
+    assert abs(caster6.design_scatter_reload - 5.0) < 1e-6
+    state7, caster7, enemies7, _summons7 = build(158071, shells=2)
+    caster7.fire_basic_attack(enemies7[0], state7)
+    assert caster7.design_scatter_fast_pending
+    caster7.fire_basic_attack(enemies7[0], state7)
+    assert caster7.design_scatter_shells == 0
+    assert abs(caster7.design_scatter_reload - 4.5) < 1e-6
+
+    # 充能：完成霰弹+8；命中不论；上限100
+    state8, caster8, enemies8, _summons8 = build(158081, mp=95.0)
+    caster8.fire_basic_attack(enemies8[0], state8)
+    assert abs(caster8.mp - 100.0) < 1e-6
+
+    # 主动：99充能失败；满充能+匣空失败；满充能+匣≥1成功清空
+    state9, caster9, _enemies9, _summons9 = build(158091, mp=99.0, shells=3)
+    caster9.cast_skill(state9)
+    assert abs(caster9.mp - 99.0) < 1e-6
+    assert caster9.design_scatter_blast_left == 0
+    state10, caster10, _enemies10, _summons10 = build(158101, mp=100.0, shells=0)
+    caster10.cast_skill(state10)
+    assert abs(caster10.mp - 100.0) < 1e-6
+    state11, caster11, _enemies11, _summons11 = build(158111, mp=100.0, shells=3)
+    caster11.cast_skill(state11)
+    assert abs(caster11.mp) < 1e-6
+    assert caster11.design_scatter_blast_left == 3
+    assert caster11.design_scatter_shells == 0
+
+    # 倾泻：立即第一发；每0.2秒；200%=14；碎甲刷新；打光后9秒装填（快装→8.5）；不回充
+    state12, caster12, enemies12, _summons12 = build(158121, mp=100.0, shells=3)
+    target12 = enemies12[0]
+    caster12.cast_skill(state12)
+    caster12.update_scattergun(0.0, state12)
+    assert caster12.design_scatter_blast_left == 2
+    assert abs(caster12.design_scatter_blast_timer - 0.2) < 1e-6
+    assert abs(target12.hp - (5000.0 - 84.0)) < 1e-6
+    assert abs(target12.design_scatter_break_amp - 0.10) < 1e-6
+    caster12.update_scattergun(0.19, state12)
+    assert caster12.design_scatter_blast_left == 2
+    caster12.update_scattergun(0.01, state12)
+    assert caster12.design_scatter_blast_left == 1
+    assert abs(target12.hp - (5000.0 - 84.0 - 90.0)) < 1e-6, "第二发吃10%碎甲"
+    caster12.update_scattergun(0.2, state12)
+    assert caster12.design_scatter_blast_left == 0
+    assert caster12.design_scatter_shells == 0
+    assert abs(caster12.design_scatter_reload - 8.5) < 1e-6, "倾泻9秒-快装0.5"
+    assert abs(target12.hp - (5000.0 - 84.0 - 90.0 - 90.0)) < 1e-6
+    assert abs(caster12.mp) < 1e-6, "倾泻不回充能"
+
+    # 倾泻打断：击晕终止；剩余2发回匣；不触发9秒装填；已发射伤害保留
+    state13, caster13, enemies13, _summons13 = build(158131, mp=100.0, shells=3)
+    target13 = enemies13[0]
+    caster13.cast_skill(state13)
+    caster13.update_scattergun(0.0, state13)
+    assert abs(target13.hp - (5000.0 - 84.0)) < 1e-6
+    caster13.apply_stun(0.5)
+    assert caster13.design_scatter_blast_left == 0
+    assert caster13.design_scatter_shells == 2
+    assert abs(caster13.design_scatter_reload) < 1e-6
+    assert abs(caster13.design_scatter_blast_timer) < 1e-6
+    caster13.update_scattergun(1.0, state13)
+    assert abs(target13.hp - (5000.0 - 84.0)) < 1e-6
+    # 石化（定身）同样打断
+    state14, caster14, enemies14, _summons14 = build(158141, mp=100.0, shells=2)
+    caster14.cast_skill(state14)
+    caster14.update_scattergun(0.0, state14)
+    caster14.apply_root(0.5)
+    assert caster14.design_scatter_shells == 1
+    assert caster14.design_scatter_blast_left == 0
+    assert abs(caster14.design_scatter_reload) < 1e-6
+    # 控制免疫不打断；装填中的硬控不影响装填
+    state15, caster15, _enemies15, _summons15 = build(158151, mp=100.0, shells=2)
+    caster15.cast_skill(state15)
+    caster15.update_scattergun(0.0, state15)
+    caster15.control_immunity_timer = 1.0
+    caster15.apply_stun(0.5)
+    assert caster15.design_scatter_blast_left == 1, "控制免疫不打断"
+    caster15.control_immunity_timer = 0.0
+    caster15.design_scatter_blast_left = 0
+    caster15.design_scatter_reload = 5.0
+    caster15.apply_stun(0.5)
+    assert abs(caster15.design_scatter_reload - 5.0) < 1e-6
+    # 主动无敌人：清空充能后余弹退回；不进入9秒装填
+    state16, caster16, _enemies16, _summons16 = build(158161, mp=100.0, shells=3, enemies=[])
+    caster16.cast_skill(state16)
+    assert abs(caster16.mp) < 1e-6
+    caster16.update_scattergun(0.0, state16)
+    assert caster16.design_scatter_blast_left == 0
+    assert caster16.design_scatter_shells == 3
+    assert abs(caster16.design_scatter_reload) < 1e-6
+
+    print("[scatter] 破片枪手重做 OK（1~6枚 / 碎甲 / 快装4.5 / 倾泻14 / 打断保弹）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -21972,5 +22318,6 @@ if __name__ == "__main__":
     check_battle_medic_rework()
     check_breakpoint_duelist_rework()
     check_ammo_relay_rework()
+    check_scattergunner_rework()
     check_boss_portraits()
     print("ALL PASS")

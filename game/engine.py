@@ -6008,7 +6008,11 @@ def fire_design_basic_attack(attacker, target, game_state):
         direction = direction.normalize()
         attacker.design_scatter_shells -= 1
         notify_bullet_used(attacker, target, game_state)
-        attacker.scatter_fire_volley(direction, SCATTER_PELLET_DAMAGE, game_state, attacker.design_scatter_hits)
+        pellet_damage = float(
+            math.floor(float(attacker.base_attack_damage) + 1e-9)
+        )
+        attacker.scatter_fire_volley(direction, pellet_damage, game_state, attacker.design_scatter_hits)
+        attacker.gain_mp(SCATTER_CHARGE_PER_ATTACK, "scatter_shot")
         if attacker.design_scatter_shells <= 0:
             attacker.scatter_begin_reload()
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
@@ -8455,9 +8459,12 @@ def cast_design_skill(caster, game_state, token=None):
             return False
         spawn_attack_impact(game_state, target.pos, NEEDLE_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "scattergunner_blast":
-        # 158 破片枪手【全弹倾泻】：打光弹匣剩余子弹，每发弹丸伤害 ×2，之后 8 秒装填
+        # 158 破片枪手【全弹倾泻】：满充能且弹匣≥1；打光剩余子弹（每发200%），之后9秒装填
+        if caster.mp + 1e-6 < SCATTER_CHARGE_MAX:
+            return False
         if caster.design_scatter_reload > 0 or caster.design_scatter_shells <= 0:
             return False
+        caster.mp = 0.0
         caster.design_scatter_blast_left = caster.design_scatter_shells
         caster.design_scatter_blast_timer = 0.0
         caster.design_scatter_shells = 0

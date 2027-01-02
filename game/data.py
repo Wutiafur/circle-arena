@@ -5257,9 +5257,14 @@ def get_skill_damage_rows(job_name):
         rows.append(("弹匣容量", f"{NEEDLE_MAGAZINE} 发"))
         rows.append(("装填时间", f"{NEEDLE_RELOAD_TIME:.1f} 秒"))
     elif job_name == SCATTER_JOB_NAME:
-        rows.append(("霰弹单枚伤害", f"{SCATTER_PELLET_DAMAGE:g}"))
-        rows.append(("弹匣容量", f"{SCATTER_SHELLS} 发"))
-        rows.append(("装填时间", f"{SCATTER_RELOAD_TIME:.1f} 秒"))
+        rows.extend([
+            ("霰弹弹丸", "12枚±15°均匀；单目标1~6枚；常态单枚100%基础攻击=7（主动200%=14）；每发消耗1弹匣"),
+            ("碎甲", "同一敌方英雄单次霰弹命中n枚→弹丸结算后受到所有伤害+2%×(n-1)（上限20%/3秒/刷新）；仅英雄"),
+            ("快装", "单次霰弹任意敌方目标≥4枚→本次装填-0.5秒（5→4.5/9→8.5）；每次装填仅一次"),
+            ("全弹倾泻", "MP满100且弹匣≥1释放清零；每0.2秒打空剩余；单枚200%=14；打光后9秒装填；不回复充能"),
+            ("倾泻打断", "击晕/击飞/石化等硬控立即终止；已发射保留；余弹留匣；不触发9秒装填"),
+            ("主动充能", "每次完成霰弹（消耗1发）+8，上限100；释放清零；倾泻不回充"),
+        ])
     elif job_name == AMMO_JOB_NAME:
         rows.extend([
             ("联动追击", "任意友方追击逐段判定；状态且有弹→消耗1发（目标已死/无弹/无状态不消耗），420%基础攻击追击法伤（24→100）"),
@@ -7241,8 +7246,12 @@ SCATTER_BREAK_LIFT_PER = 0.02
 SCATTER_BREAK_LIFT_CAP = 0.20
 SCATTER_BREAK_DURATION = 3.0
 SCATTER_BLAST_DAMAGE_MULT = 2.0
-SCATTER_BLAST_INTERVAL = 0.08
+SCATTER_BLAST_INTERVAL = 0.20
 SCATTER_BLAST_RELOAD = 9.0
+SCATTER_CHARGE_MAX = 100.0
+SCATTER_CHARGE_PER_ATTACK = 8.0
+SCATTER_MIN_PELLET_HITS = 1
+SCATTER_MAX_PELLET_HITS = 6
 SCATTER_COLOR = (150, 166, 190)
 SCATTER_COLOR_DEEP = (94, 106, 126)
 AMMO_JOB_NAME = "DesignRole157_ammo_relay"
@@ -7564,6 +7573,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole156_breakpoint_duelist": 100.0,
     # 157 弹药中继师：主动充能/MP上限100（每次普攻命中+8）
     "DesignRole157_ammo_relay": 100.0,
+    # 158 破片枪手：主动充能/MP上限100（每次完成霰弹+8）
+    "DesignRole158_scattergunner": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽
     "DesignRole141_mana_jurist": 130.0,
     # 巨兽：挨打频率极高，80 点池子会被固定抽蓝过度克制，回调到 90
@@ -7660,6 +7671,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole156_breakpoint_duelist": 10.0,
     # 157 弹药中继师：每次普攻命中敌方固定+8主动充能
     "DesignRole157_ammo_relay": 8.0,
+    # 158 破片枪手：每次完成霰弹固定+8主动充能
+    "DesignRole158_scattergunner": 8.0,
 }
 
 
