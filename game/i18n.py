@@ -18,6 +18,7 @@ TEXTS = {
     "menu.start": {"zh": "死斗战", "en": "DEATHMATCH"},
     "menu.pokedex": {"zh": "图鉴", "en": "Codex"},
     "menu.duel": {"zh": "擂台模式", "en": "Duel"},
+    "menu.random_duel": {"zh": "随机擂台", "en": "Random Duel"},
     "menu.effects": {"zh": "效果图鉴", "en": "Effects"},
     "menu.ban": {"zh": "禁用角色 ({}/{})", "en": "Ban ({}/{})"},
     "menu.faction": {"zh": "阵营图鉴", "en": "Factions"},
@@ -27,8 +28,8 @@ TEXTS = {
     "menu.settings": {"zh": "设置", "en": "Settings"},
     "menu.weapon_drops": {"zh": "关闭定时武器掉落", "en": "Disable timed weapon drops"},
     "menu.footer": {
-        "zh": "已收录 {} 名角色 · 圆环斗场 v0.9.5.137",
-        "en": "{} characters · Circle Arena v0.9.5.137",
+        "zh": "已收录 {} 名角色 · 圆环斗场 v0.9.5.138",
+        "en": "{} characters · Circle Arena v0.9.5.138",
     },
     "menu.keyboard_hint": {"zh": "方向键 / Tab 选择 · Enter 确认", "en": "Arrows / Tab to move · Enter to confirm"},
     "menu.language": {"zh": "EN", "en": "中文"},

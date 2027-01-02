@@ -229,7 +229,7 @@ def check_menu_rect_consistency():
     import game.ui as ui_mod
 
     rects = ui_mod.get_menu_button_rects()
-    required = ("start", "pokedex", "duel", "effects", "faction", "ban", "win_rate", "campaign")
+    required = ("start", "pokedex", "duel", "random_duel", "effects", "faction", "ban", "win_rate", "campaign")
     missing = [name for name in required if name not in rects]
     assert not missing, f"菜单缺少按钮: {missing}"
 
@@ -24336,6 +24336,63 @@ def check_envy_faction_revive():
     print("[envy] 嫉妒阵营满4人复活 OK（40%×2次 / 非嫉妒与不满4人不复活）")
 
 
+def check_random_duel():
+    """随机擂台：随机组队函数、菜单入口与渲染冒烟。"""
+    import game.loops as loops_mod
+    import game.ui as ui_mod
+    import game.runtime as runtime_mod
+    from game import i18n as i18n_mod
+
+    rects = ui_mod.get_menu_button_rects()
+    assert "random_duel" in rects, "主菜单缺少随机擂台按钮"
+    assert "random_duel" in ui_mod.MENU_FOCUS_ORDER, "键盘焦点顺序缺少随机擂台"
+    for lang in ("zh", "en"):
+        i18n_mod.set_language(lang)
+        assert i18n_mod.t("menu.random_duel"), "随机擂台文案缺失: %s" % lang
+
+    ordered = game.get_pokedex_ordered_names()
+    # 数量边界 + 无重复
+    assert loops_mod.random_duel_team(0) == []
+    team8 = loops_mod.random_duel_team(8)
+    assert len(team8) == 8 and len(set(team8)) == 8, "8 人无重复"
+    assert len(loops_mod.random_duel_team(len(ordered) + 5)) == len(ordered), "池不足时截断"
+    # exclude 生效（红蓝互斥）
+    excl = set(ordered[:3])
+    assert not (set(loops_mod.random_duel_team(50, exclude=excl)) & excl), "exclude 未生效"
+    # respect_ban：清空禁用集合后确定性验证排除/纳入
+    saved_ban = set(runtime_mod._DISABLED_ROLE_KEYS)
+    runtime_mod._DISABLED_ROLE_KEYS.clear()
+    try:
+        victim = ordered[0]
+        runtime_mod._DISABLED_ROLE_KEYS.add(victim)
+        r_ban = loops_mod.random_duel_team(len(ordered) + 5, respect_ban=True)
+        assert victim not in r_ban and len(r_ban) == len(ordered) - 1, "respect_ban=True 未排除禁用角色"
+        r_noban = loops_mod.random_duel_team(len(ordered) + 5, respect_ban=False)
+        assert len(r_noban) == len(ordered), "respect_ban=False 应纳入禁用角色"
+    finally:
+        runtime_mod._DISABLED_ROLE_KEYS.clear()
+        runtime_mod._DISABLED_ROLE_KEYS.update(saved_ban)
+
+    # 渲染冒烟：中英文主菜单含随机擂台按钮，不抛错
+    if pygame.display.get_surface() is None:
+        pygame.display.set_mode((880, 880))
+    screen = pygame.Surface((880, 880))
+    title_font = ui_mod.create_ui_font(24, bold=True)
+    subtitle_font = ui_mod.create_ui_font(18)
+    body_font = ui_mod.create_ui_font(16)
+    button_font = ui_mod.create_ui_font(28, bold=True)
+    original_language = i18n_mod.get_language()
+    try:
+        for lang in ("zh", "en"):
+            i18n_mod.set_language(lang)
+            drawn = ui_mod.draw_menu(screen, title_font, subtitle_font, button_font, 8, "random_duel", True, 0)
+            assert "random_duel" in drawn
+    finally:
+        i18n_mod.set_language(original_language)
+
+    print("[random duel] 随机擂台 OK（随机组队 / 菜单入口 / 中英渲染冒烟）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -24494,5 +24551,6 @@ if __name__ == "__main__":
     check_yearning_priest_new()
     check_spring_acolyte_rework()
     check_envy_faction_revive()
+    check_random_duel()
     check_boss_portraits()
     print("ALL PASS")

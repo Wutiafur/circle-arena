@@ -248,6 +248,13 @@ def _draw_menu_icon(surface, kind, center, color, scale=1.0):
         pygame.draw.line(surface, color, point(-8, -9), point(-8, 9), width)
         flag = [point(-8, -8), point(8, -4), point(-8, 2)]
         pygame.draw.polygon(surface, color, flag, width)
+    elif kind == "random_duel":
+        # 骰子图标 + 右上角重掷箭头
+        die = [point(-8, -8), point(8, -8), point(8, 8), point(-8, 8)]
+        pygame.draw.lines(surface, color, True, die, width)
+        pygame.draw.circle(surface, color, point(-4, -4), max(1, width - 1))
+        pygame.draw.circle(surface, color, point(4, 4), max(1, width - 1))
+        pygame.draw.circle(surface, color, point(0, 0), max(1, width - 1))
     elif kind == "settings":
         pygame.draw.circle(surface, color, point(0, 0), int(round(6 * scale)), width)
         pygame.draw.circle(surface, color, point(0, 0), int(round(2 * scale)), max(1, width - 1))
@@ -309,6 +316,7 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     start_rect = rects["start"]
     pokedex_rect = rects["pokedex"]
     duel_rect = rects["duel"]
+    random_duel_rect = rects["random_duel"]
     effects_rect = rects["effects"]
     ban_rect = rects["ban"]
     faction_rect = rects["faction"]
@@ -413,6 +421,7 @@ def draw_menu(screen, title_font, subtitle_font, button_font, player_count, hove
     _draw_menu_mode_button(screen, ban_rect, i18n.t("menu.ban_count", disabled_count), "ban", (232, 96, 96), hover_name == "ban")
     _draw_menu_mode_button(screen, faction_rect, i18n.t("menu.faction"), "faction", (176, 150, 240), hover_name == "faction")
     _draw_menu_mode_button(screen, win_rate_rect, i18n.t("menu.win_rate"), "win_rate", (255, 214, 120), hover_name == "win_rate")
+    _draw_menu_mode_button(screen, random_duel_rect, i18n.t("menu.random_duel"), "random_duel", (120, 210, 220), hover_name == "random_duel")
     _draw_menu_mode_button(screen, campaign_rect, i18n.t("menu.campaign"), "campaign", (255, 214, 120),
                            hover_name == "campaign", special=True)
 
@@ -470,7 +479,8 @@ def get_menu_button_rects():
         "ban": pygame.Rect(298, 504, 190, 50),
         "faction": pygame.Rect(96, 562, 190, 50),
         "win_rate": pygame.Rect(298, 562, 190, 50),
-        "campaign": pygame.Rect(96, 624, 392, 58),
+        "random_duel": pygame.Rect(96, 620, 190, 50),
+        "campaign": pygame.Rect(298, 620, 190, 50),
         "language": pygame.Rect(SCREEN_WIDTH - 116, 24, 96, 34),
         "settings": pygame.Rect(388, 290, 124, 36),
         "weapon_drops": pygame.Rect(72, 288, 308, 40),
@@ -479,7 +489,7 @@ def get_menu_button_rects():
 
 MENU_FOCUS_ORDER = (
     "start", "pokedex", "duel", "effects", "ban", "faction", "win_rate",
-    "campaign", "weapon_drops", "settings", "minus", "plus", "language",
+    "random_duel", "campaign", "weapon_drops", "settings", "minus", "plus", "language",
 )
 
 
