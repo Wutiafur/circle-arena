@@ -5246,9 +5246,13 @@ def get_skill_damage_rows(job_name):
         return [("技能首段伤害", "%g" % auto_value)]
     rows = []
     if job_name == COVER_JOB_NAME:
-        rows.append(("追击单次伤害", f"攻击力 × {COVER_CHASE_RATIO:.0%}"))
-        rows.append(("追击冷却", f"{COVER_CHASE_COOLDOWN:.2f} 秒"))
-        rows.append(("主动效果", "对全场每名敌人各打出 1 次追击"))
+        rows.extend([
+            ("子弹事件", "任意队友完成弹药扣除计1次（普攻/连发/霰弹扣1、消耗弹匣的主动速射、扣弹额外射击）；追击/流弹/不扣弹技能/召唤物/换弹不计；自身普攻不计自身但计其他协同射手"),
+            ("协同射击", "队友耗弹→对队友目标1发追击，150%基础攻击物理（14→21，必中）；全局冷却0.35秒；不耗弹/不充能/不触发弹药被动"),
+            ("流弹", "每1发队友耗弹独立5%追加1次追击（14→21）；无视冷却；多连发逐发独立"),
+            ("主动-全弹协同", "MP满100清零；全场所有存活敌方（含召唤物）各受1发150%追击=21；不触发协同/流弹，不计耗弹；无敌人仍清空充能"),
+            ("主动充能", "每次自身普攻命中+10，上限100；释放清零；追击/主动不充能"),
+        ])
     elif job_name == TRIAD_JOB_NAME:
         rows.append(("引爆公式", f"毒层×{TRIAD_POISON_PER_STACK:g} + 灼层×{TRIAD_BURN_PER_STACK:g} + 寒层×{TRIAD_COLD_PER_STACK:g}"))
         rows.append(("三态共鸣", f"三种俱全时 + 总层数 × {TRIAD_RESONANCE_PER_STACK:g}"))
@@ -7198,8 +7202,11 @@ COVER_CHASE_COOLDOWN = 0.35
 COVER_STRAY_CHANCE = 0.05
 COVER_MAGAZINE = 20
 COVER_RELOAD_TIME = 2.0
+COVER_CHARGE_MAX = 100.0
+COVER_CHARGE_PER_ATTACK = 10.0
 COVER_COLOR = (150, 172, 200)
 COVER_COLOR_DEEP = (96, 112, 138)
+COVER_STREAM_COLOR = (222, 246, 255)
 PUPPET_JOB_NAME = "DesignRole161_necro_puppeteer"
 PUPPET_STAT_RATIO = 0.80
 PUPPET_SELF_RATIO = 0.50
@@ -7639,6 +7646,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole160_leywarden": 100.0,
     # 161 傀儡祭司：主动充能/MP上限100（每次普攻命中+10）
     "DesignRole161_necro_puppeteer": 100.0,
+    # 162 协同射手：主动充能/MP上限100（每次普攻命中+10）
+    "DesignRole162_cover_gunner": 100.0,
     # 163 三相咒士：普攻命中 +10 点，上限 100（10 次命中充满）
     "DesignRole163_triad_hexer": 100.0,
     # 54 小丑：技能固定 60 MP，每次普攻固定回复 5 MP
@@ -7679,6 +7688,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole160_leywarden": 8.0,
     # 161 傀儡祭司：每次普攻命中固定+10主动充能
     "DesignRole161_necro_puppeteer": 10.0,
+    # 162 协同射手：每次普攻命中固定+10主动充能
+    "DesignRole162_cover_gunner": 10.0,
     # 142 审判悬剑者：每次普攻命中固定+10主动充能
     "DesignRole142_verdict_bearer": 10.0,
     # 143 不死葬仪者：每次普攻命中固定+8主动充能

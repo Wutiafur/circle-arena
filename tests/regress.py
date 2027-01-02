@@ -23062,6 +23062,295 @@ def check_necro_puppeteer_rework():
     print("[puppet] 傀儡祭司重做 OK（80+攻击继承 / 加法群魂 / 牵丝8% / 主动70%基础偶）")
 
 
+def check_cover_gunner_rework():
+    """协同射手：子弹消耗事件、协同射击、流弹与全弹协同。"""
+    from game.character import Character
+    import game.character as character_module
+
+    job = "DesignRole162_cover_gunner"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "协同射手"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远物"
+    assert abs(data["max_hp"] - 950.0) < 1e-6
+    assert abs(data["attack_damage"] - 14.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.9) < 1e-6
+    assert abs(data["move_speed"] - 105.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert game.COVER_MAGAZINE == 20
+    assert abs(game.COVER_RELOAD_TIME - 2.0) < 1e-6
+    assert abs(game.COVER_CHASE_RATIO - 1.5) < 1e-6
+    assert abs(game.COVER_CHASE_COOLDOWN - 0.35) < 1e-6
+    assert abs(game.COVER_STRAY_CHANCE - 0.05) < 1e-6
+    assert abs(game.COVER_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.COVER_CHARGE_PER_ATTACK - 10.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻命中敌方目标回复 10 点主动充能",
+        "MP上限100",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "协同射手充能文案缺少: %s" % phrase
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "任意队友消耗子弹射击时立即触发",
+        "150%基础攻击力物理伤害（14×1.5=21，默认必中、视为追击类别）",
+        "内置冷却0.35秒（自身全局）",
+        "所有追击不视为消耗子弹、不消耗自身弹药、不提供主动充能",
+        "任意队友每消耗1发子弹，独立进行5%概率判定",
+        "无视协同射击冷却",
+        "多连发逐发独立判定，可连续触发",
+        "MP满100释放并清零",
+        "立即对场上所有存活敌方单位（含召唤物/装置）各射出1发追击",
+        "每发150%基础攻击力物理（14×1.5=21）",
+        "主动追击不触发协同/流弹，也不视为消耗子弹",
+        "无敌人时仍清空充能、无伤害",
+    ):
+        assert phrase in description, "协同射手技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "子弹事件 任意队友完成弹药扣除计1次（普攻/连发/霰弹扣1、消耗弹匣的主动速射、扣弹额外射击）；追击/流弹/不扣弹技能/召唤物/换弹不计；自身普攻不计自身但计其他协同射手",
+        "协同射击 队友耗弹→对队友目标1发追击，150%基础攻击物理（14→21，必中）；全局冷却0.35秒；不耗弹/不充能/不触发弹药被动",
+        "流弹 每1发队友耗弹独立5%追加1次追击（14→21）；无视冷却；多连发逐发独立",
+        "主动-全弹协同 MP满100清零；全场所有存活敌方（含召唤物）各受1发150%追击=21；不触发协同/流弹，不计耗弹；无敌人仍清空充能",
+        "主动充能 每次自身普攻命中+10，上限100；释放清零；追击/主动不充能",
+    ):
+        assert phrase in rows_text, "协同射手技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        cover_count=1,
+        shooter=True,
+        enemies=None,
+        design_summons=None,
+    ):
+        state = game.create_game_state(12, False)
+        gunners = []
+        units = []
+        for index in range(cover_count):
+            gunner = Character(job, id_base + index, (500.0 + index * 24.0, 500.0), owner_id=1)
+            gunner.spawn_fx_timer = 0.0
+            gunner.max_hp = 950.0
+            gunner.hp = 950.0
+            gunner.max_mp = 100.0
+            gunner.mp = float(mp if index == 0 else 0.0)
+            gunner.design_cover_mag = game.COVER_MAGAZINE
+            gunner.physical_resistance = 1.0
+            gunner.spell_resistance = 1.0
+            gunner.base_physical_resistance = 1.0
+            gunner.base_spell_resistance = 1.0
+            units.append(gunner)
+            gunners.append(gunner)
+        ally_shooter = None
+        if shooter:
+            ally_shooter = Character(
+                "DesignRole159_needle_runner", id_base + 10, (460.0, 500.0), owner_id=1
+            )
+            ally_shooter.spawn_fx_timer = 0.0
+            ally_shooter.design_needle_mag = 100
+            units.append(ally_shooter)
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (600.0, 500.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 20 + index, pos, owner_id=2
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["design_summons"] = []
+        summons = []
+        for spec in design_summons or []:
+            owner = targets[spec.get("owner_index", 0)] if targets else Character(
+                "DesignRole79_outlaw", id_base + 90, (700.0, 700.0), owner_id=2
+            )
+            summon = game.DesignSummon(owner, "wolf", spec["pos"])
+            summon.hp = float(spec.get("hp", summon.hp))
+            summon.max_hp = float(spec.get("max_hp", summon.max_hp))
+            state["design_summons"].append(summon)
+            summons.append(summon)
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, gunners, ally_shooter, targets, summons
+
+    old_chance = character_module.COVER_STRAY_CHANCE
+    character_module.COVER_STRAY_CHANCE = 0.0
+    try:
+        # 队友子弹事件：协同射击150%=21，启动0.35秒冷却；不耗弹/不充能
+        state0, gunners0, shooter0, enemies0, _summons0 = build(162001)
+        gunner0 = gunners0[0]
+        target0 = enemies0[0]
+        game.notify_bullet_used(shooter0, target0, state0)
+        assert abs(target0.hp - (5000.0 - 21.0)) < 1e-6
+        assert abs(gunner0.design_cover_cd - 0.35) < 1e-6
+        assert gunner0.design_cover_mag == 20, "追击不耗弹"
+        assert abs(gunner0.mp) < 1e-6, "追击不充能"
+        # 冷却期间队友再耗弹：不再触发协同
+        game.notify_bullet_used(shooter0, target0, state0)
+        assert abs(target0.hp - (5000.0 - 21.0)) < 1e-6
+        # 冷却结束再次触发
+        gunner0.update_cover(0.35, state0)
+        game.notify_bullet_used(shooter0, target0, state0)
+        assert abs(target0.hp - (5000.0 - 42.0)) < 1e-6
+        # 自身普攻不计入自身被动
+        state0b, gunners0b, _shooter0b, enemies0b, _s0b = build(162002)
+        gunner0b = gunners0b[0]
+        game.notify_bullet_used(gunner0b, enemies0b[0], state0b)
+        assert abs(enemies0b[0].hp - 5000.0) < 1e-6
+        assert abs(gunner0b.design_cover_cd) < 1e-6
+        # 两个协同射手：同一队友耗弹，各自独立触发（+42）
+        state0c, gunners0c, shooter0c, enemies0c, _s0c = build(162003, cover_count=2)
+        game.notify_bullet_used(shooter0c, enemies0c[0], state0c)
+        assert abs(enemies0c[0].hp - (5000.0 - 42.0)) < 1e-6
+        assert all(abs(g.design_cover_cd - 0.35) < 1e-6 for g in gunners0c)
+
+        # 流弹：5%独立；冷却期间仍可触发；无视冷却；不触发协同/额外流弹
+        character_module.COVER_STRAY_CHANCE = 1.0
+        state1, gunners1, shooter1, enemies1, _s1 = build(162011)
+        gunner1 = gunners1[0]
+        target1 = enemies1[0]
+        gunner1.design_cover_cd = 0.35
+        game.notify_bullet_used(shooter1, target1, state1)
+        assert abs(target1.hp - (5000.0 - 21.0)) < 1e-6, "冷却中仍触发流弹"
+        assert abs(gunner1.design_cover_cd - 0.35) < 1e-6
+        # 冷却就绪+流弹必中：协同21+流弹21=42
+        gunner1.design_cover_cd = 0.0
+        game.notify_bullet_used(shooter1, target1, state1)
+        assert abs(target1.hp - (5000.0 - 21.0 - 42.0)) < 1e-6
+        # 追击本身不触发协同/流弹
+        cd_before = gunner1.design_cover_cd
+        hp_before = target1.hp
+        gunner1.cover_chase(target1, state1)
+        assert abs(target1.hp - (hp_before - 21.0)) < 1e-6
+        assert abs(gunner1.design_cover_cd - cd_before) < 1e-6
+        character_module.COVER_STRAY_CHANCE = 0.0
+
+        # 多连发逐发独立：两次队友耗弹→两次流弹（冷却已用）
+        character_module.COVER_STRAY_CHANCE = 1.0
+        state2, gunners2, shooter2, enemies2, _s2 = build(162021)
+        gunner2 = gunners2[0]
+        target2 = enemies2[0]
+        gunner2.design_cover_cd = 0.35
+        game.notify_bullet_used(shooter2, target2, state2)
+        game.notify_bullet_used(shooter2, target2, state2)
+        assert abs(target2.hp - (5000.0 - 42.0)) < 1e-6, "每发独立流弹"
+        character_module.COVER_STRAY_CHANCE = 0.0
+
+        # 主动：99失败；100无敌人仍清空；100有敌人各21（含召唤物），不触发被动
+        state3, gunners3, _shooter3, _enemies3, _s3 = build(162031, mp=99.0)
+        gunners3[0].cast_skill(state3)
+        assert abs(gunners3[0].mp - 99.0) < 1e-6
+        state3b, gunners3b, _shooter3b, _enemies3b, _s3b = build(
+            162032, mp=100.0, enemies=[]
+        )
+        gunners3b[0].cast_skill(state3b)
+        assert abs(gunners3b[0].mp) < 1e-6
+        character_module.COVER_STRAY_CHANCE = 1.0
+        state4, gunners4, _shooter4, enemies4, summons4 = build(
+            162041,
+            mp=100.0,
+            enemies=[
+                (5000.0, 5000.0, (600.0, 500.0)),
+                (5000.0, 5000.0, (620.0, 500.0)),
+            ],
+            design_summons=[{"pos": (580.0, 500.0), "hp": 100.0, "max_hp": 100.0}],
+        )
+        gunner4 = gunners4[0]
+        t4a, t4b = enemies4
+        s4 = summons4[0]
+        cd4 = gunner4.design_cover_cd
+        mag4 = gunner4.design_cover_mag
+        gunner4.cast_skill(state4)
+        assert abs(gunner4.mp) < 1e-6
+        assert abs(t4a.hp - (5000.0 - 21.0)) < 1e-6
+        assert abs(t4b.hp - (5000.0 - 21.0)) < 1e-6
+        assert abs(s4.hp - (100.0 - 21.0)) < 1e-6
+        assert abs(gunner4.design_cover_cd - cd4) < 1e-6, "主动不改变协同冷却"
+        assert gunner4.design_cover_mag == mag4
+        character_module.COVER_STRAY_CHANCE = 0.0
+
+        # 普攻命中+10；自身普攻不触发自身被动；会触发同队其他协同射手
+        state5, gunners5, _shooter5, enemies5, _s5 = build(162051)
+        gunner5 = gunners5[0]
+        target5 = enemies5[0]
+        gunner5.fire_basic_attack(target5, state5)
+        for _ in range(80):
+            state5["elapsed_time"] += 0.02
+            game.update_world_lists(state5, 0.02)
+            if target5.hp < 5000.0 - 1e-6:
+                break
+        assert abs(target5.hp - (5000.0 - 14.0)) < 1e-6, "仅基础伤害，无自身追击"
+        assert abs(gunner5.mp - 10.0) < 1e-6
+        assert gunner5.design_cover_mag == 19
+        state5b, gunners5b, _shooter5b, enemies5b, _s5b = build(
+            162052, cover_count=2
+        )
+        gunner5a, gunner5b = gunners5b
+        target5b = enemies5b[0]
+        gunner5a.fire_basic_attack(target5b, state5b)
+        assert abs(target5b.hp - (5000.0 - 21.0)) < 1e-6, "其他协同射手立即追击"
+        assert abs(gunner5b.design_cover_cd - 0.35) < 1e-6
+        assert abs(gunner5a.design_cover_cd) < 1e-6
+        for _ in range(80):
+            state5b["elapsed_time"] += 0.02
+            game.update_world_lists(state5b, 0.02)
+            if target5b.hp < 5000.0 - 21.0 - 14.0 + 1e-6:
+                break
+        assert abs(target5b.hp - (5000.0 - 21.0 - 14.0)) < 1e-6
+        # 充能上限100
+        state5c, gunners5c, _shooter5c, enemies5c, _s5c = build(162053, mp=95.0)
+        gunner5c = gunners5c[0]
+        gunner5c.fire_basic_attack(enemies5c[0], state5c)
+        for _ in range(80):
+            state5c["elapsed_time"] += 0.02
+            game.update_world_lists(state5c, 0.02)
+            if gunner5c.mp > 95.0:
+                break
+        assert abs(gunner5c.mp - 100.0) < 1e-6
+
+        # 破片枪手主动每发消耗弹匣也触发协同（2发倾泻逐发事件）
+        state6, gunners6, _shooter6, enemies6, _s6 = build(162061)
+        gunner6 = gunners6[0]
+        target6 = enemies6[0]
+        scatter6 = Character("DesignRole158_scattergunner", 162061, (500.0, 500.0), owner_id=1)
+        scatter6.spawn_fx_timer = 0.0
+        scatter6.max_hp = 1000.0
+        scatter6.hp = 1000.0
+        scatter6.max_mp = 100.0
+        scatter6.mp = 100.0
+        scatter6.design_scatter_shells = 2
+        scatter6.physical_resistance = 1.0
+        scatter6.spell_resistance = 1.0
+        scatter6.base_physical_resistance = 1.0
+        scatter6.base_spell_resistance = 1.0
+        state6["characters"].append(scatter6)
+        scatter6.cast_skill(state6)
+        assert scatter6.design_scatter_blast_left == 2
+        scatter6.update_scattergun(0.0, state6)
+        assert abs(gunner6.design_cover_cd - 0.35) < 1e-6, "倾泻扣弹触发协同"
+        assert abs(gunner6.design_cover_mag) < 1e-6 or gunner6.design_cover_mag == 20
+        # 倾泻未命中不影响事件：第二发在冷却中，不追加协同；仅流弹可
+        character_module.COVER_STRAY_CHANCE = 0.0
+    finally:
+        character_module.COVER_STRAY_CHANCE = old_chance
+
+    print("[cover] 协同射手重做 OK（子弹事件 / 协同21 / 流弹5% / 主动全场21）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -23215,5 +23504,6 @@ if __name__ == "__main__":
     check_needle_runner_rework()
     check_leywarden_rework()
     check_necro_puppeteer_rework()
+    check_cover_gunner_rework()
     check_boss_portraits()
     print("ALL PASS")

@@ -7821,6 +7821,7 @@ class Character:
                 float(self.base_attack_damage) * SCATTER_BLAST_DAMAGE_MULT + 1e-9
             )
         )
+        notify_bullet_used(self, target, game_state)
         self.scatter_fire_volley(direction, burst_damage, game_state, self.design_scatter_hits)
         self.design_scatter_blast_left -= 1
         self.design_scatter_blast_timer = SCATTER_BLAST_INTERVAL
@@ -8139,16 +8140,27 @@ class Character:
     def is_cover_gunner(self):
         return self.job_name == COVER_JOB_NAME
 
-    def cover_chase(self, target, game_state=None, multiplier=1.0):
-        """【追击】：对目标打出一次追击伤害（不消耗弹药、不给 MP）。"""
+    def cover_chase(self, target, game_state=None, multiplier=1.0, bright=False):
+        """【追击】：150%基础攻击物理；必中、不耗弹、不给MP、不触发任何弹药/协同被动。"""
         if target is None or not getattr(target, "alive", False):
             return 0.0
         gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
-        amount = self.get_current_basic_damage() * COVER_CHASE_RATIO * multiplier
+        amount = float(
+            math.floor(
+                float(self.base_attack_damage) * COVER_CHASE_RATIO * multiplier + 1e-9
+            )
+        )
         dealt = target.take_damage(amount, source=self, damage_type="design_physical_cover_chase", game_state=gs)
         if gs is not None and dealt > 0:
-            gs["beam_events"].append(BeamEvent(self.pos, target.pos, COVER_COLOR))
-            spawn_attack_impact(gs, target.pos, COVER_COLOR_DEEP, radius=10, thickness=2, burst_count=6)
+            beam_color = COVER_STREAM_COLOR if bright else COVER_COLOR
+            impact_color = COVER_COLOR if bright else COVER_COLOR_DEEP
+            gs["beam_events"].append(BeamEvent(self.pos, target.pos, beam_color))
+            spawn_attack_impact(
+                gs, target.pos, impact_color,
+                radius=12 if bright else 10,
+                thickness=3 if bright else 2,
+                burst_count=10 if bright else 6,
+            )
         return dealt
 
     def _cover_pick_target(self, target, game_state):
@@ -8180,7 +8192,7 @@ class Character:
             self.design_cover_flash = 0.2
         # 被动2：流弹（每发子弹 5% 概率，无视冷却）
         if random.random() < COVER_STRAY_CHANCE:
-            self.cover_chase(self._cover_pick_target(target, game_state), game_state)
+            self.cover_chase(self._cover_pick_target(target, game_state), game_state, bright=True)
             self.design_cover_flash = 0.25
 
     def cover_begin_reload(self):
@@ -10002,6 +10014,7 @@ class Character:
             and self.job_name != SCATTER_JOB_NAME
             and self.job_name != LEY_JOB_NAME
             and self.job_name != PUPPET_JOB_NAME
+            and self.job_name != COVER_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -11799,6 +11812,7 @@ class Character:
                 NEEDLE_JOB_NAME,
                 LEY_JOB_NAME,
                 PUPPET_JOB_NAME,
+                COVER_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -16705,6 +16719,44 @@ class Character:
                 twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
                 pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
                 pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
+        # 162 协同射手：双管/弹匣/协同冷却/流弹枪口
+        if self.is_cover_gunner():
+            if self.design_cover_flash > 0:
+                flash_alpha = clamp(self.design_cover_flash / 0.25, 0.0, 1.0)
+                for barrel_index in range(2):
+                    muzzle = (
+                        round(self.pos.x + self.radius + 4),
+                        round(self.pos.y - 6 + barrel_index * 10),
+                    )
+                    muzzle_end = (
+                        round(muzzle[0] + 8 + flash_alpha * 8),
+                        round(muzzle[1] - 3 + barrel_index * 6),
+                    )
+                    pygame.draw.line(surface, COVER_STREAM_COLOR, muzzle, muzzle_end, 2)
+            for bullet_index in range(COVER_MAGAZINE):
+                pip_col = bullet_index % 10
+                pip_row = bullet_index // 10
+                pip_x = center[0] - 24 + pip_col * 5
+                pip_y = center[1] + self.radius + 12 + pip_row * 4
+                if bullet_index < int(self.design_cover_mag):
+                    pygame.draw.circle(surface, COVER_COLOR, (pip_x, pip_y), 2)
+                else:
+                    pygame.draw.circle(surface, (62, 74, 92), (pip_x, pip_y), 2)
+            if self.design_cover_reload > 0:
+                reload_ratio = clamp(1.0 - self.design_cover_reload / max(0.01, COVER_RELOAD_TIME), 0.0, 1.0)
+                bar_width = 48
+                bar_x = center[0] - bar_width // 2
+                bar_y = center[1] + self.radius + 23
+                pygame.draw.rect(surface, (38, 48, 64), (bar_x - 1, bar_y - 1, bar_width + 2, 6), border_radius=2)
+                pygame.draw.rect(surface, (102, 126, 154), (bar_x, bar_y, bar_width, 4), border_radius=2)
+                pygame.draw.rect(surface, (168, 208, 238), (bar_x, bar_y, max(1, int(bar_width * reload_ratio)), 4), border_radius=2)
+            if self.design_cover_cd > 0:
+                cd_ratio = clamp(1.0 - self.design_cover_cd / max(0.01, COVER_CHASE_COOLDOWN), 0.0, 1.0)
+                pygame.draw.arc(
+                    surface, (132, 188, 232),
+                    pygame.Rect(center[0] - round(self.radius + 8), center[1] - round(self.radius + 8), round((self.radius + 8) * 2), round((self.radius + 8) * 2)),
+                    -math.pi * 0.5, -math.pi * 0.5 + math.tau * cd_ratio, 2,
+                )
         # 161 傀儡祭司：牵丝灵魂屏障与尸偶魂焰
         if self.is_necropuppeteer():
             live_state = runtime._LIVE_GAME_STATE

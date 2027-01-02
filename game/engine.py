@@ -6026,6 +6026,9 @@ def fire_design_basic_attack(attacker, target, game_state):
             COVER_COLOR,
             speed=820.0,
             max_range=attacker.get_current_attack_range(),
+            on_hit=lambda proj, tgt, dealt, hgs: attacker.gain_mp(
+                COVER_CHARGE_PER_ATTACK, "cover_basic"
+            ),
         )
         if attacker.design_cover_mag <= 0:
             attacker.cover_begin_reload()
@@ -6459,6 +6462,7 @@ def fire_design_basic_attack(attacker, target, game_state):
             blast_radius = attacker.config.get("attack_aoe_radius", GRENADIER_BLAST_RADIUS)
             blast_damage = attacker.get_current_basic_damage() * GRENADIER_BASIC_ATTACK_RATIO
             attacker.design_grenadier_ammo = max(0, int(attacker.design_grenadier_ammo) - 1)
+            notify_bullet_used(attacker, target, game_state)
             if attacker.design_grenadier_ammo <= 0:
                 attacker.design_grenadier_ammo = 0
                 attacker.design_grenadier_reload_timer = GRENADIER_RELOAD_TIME
@@ -8500,10 +8504,11 @@ def cast_design_skill(caster, game_state, token=None):
             return False
         caster.triad_detonate(target, game_state)
     elif token == "cover_barrage":
-        # 162 协同射手【全弹协同】：立即对场上所有敌人各打出 1 发追击
-        targets = [unit for unit in get_targetables(game_state) if getattr(unit, "alive", False) and unit.owner_id != caster.owner_id]
-        if not targets:
+        # 162 协同射手【全弹协同】：满充能100清零；全场存活敌方各1发追击；无敌人也清空
+        if caster.mp + 1e-6 < COVER_CHARGE_MAX:
             return False
+        caster.mp = 0.0
+        targets = [unit for unit in get_targetables(game_state) if getattr(unit, "alive", False) and unit.owner_id != caster.owner_id]
         for unit in targets:
             caster.cover_chase(unit, game_state)
     elif token == "puppet_boost":
