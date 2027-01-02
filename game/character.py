@@ -7839,16 +7839,17 @@ class Character:
         self.design_needle_mag = 0
 
     def needle_register_bullet(self):
-        """每打出 1 发：累加每 5 发 1 点 MP。"""
+        """统计打出的针刺弹（MP改由命中每发+0.5结算）。"""
         self.design_needle_bullet_count += 1
-        if self.design_needle_bullet_count % NEEDLE_MP_PER_BULLETS == 0:
-            self.gain_mp(1.0, "needle_bullets")
 
     def needle_register_hit(self, target, game_state=None):
-        """【针孔】：同一目标累计 10 发叠 1 层。"""
+        """每发命中+0.5MP；同一敌方英雄累计10发叠1层针孔（满层停止计数）。"""
         if target is None or not getattr(target, "alive", False):
             return
-        if not hasattr(target, "design_needle_pinhole"):
+        self.gain_mp(NEEDLE_CHARGE_PER_HIT, "needle_hit")
+        if not isinstance(target, Character) or not hasattr(target, "design_needle_pinhole"):
+            return
+        if int(target.design_needle_pinhole) >= NEEDLE_PINHOLE_MAX:
             return
         key = id(target)
         self.design_needle_hit_counts[key] = int(self.design_needle_hit_counts.get(key, 0)) + 1
@@ -7866,8 +7867,8 @@ class Character:
         if game_state is not None:
             enemies = [
                 unit
-                for unit in game_state.get("characters", [])
-                if getattr(unit, "alive", False) and unit.owner_id != self.owner_id and isinstance(unit, Character)
+                for unit in get_targetables(game_state)
+                if getattr(unit, "alive", False) and unit.owner_id != self.owner_id
             ]
             if enemies:
                 nearest = min(enemies, key=lambda unit: (unit.pos - pos).length_squared())
@@ -7893,10 +7894,6 @@ class Character:
                 "top": pygame.Vector2(0.0, 1.0),
                 "bottom": pygame.Vector2(0.0, -1.0),
             }[wall]
-            if enemy_dir is not None:
-                blended = wall_dir * 0.8 + enemy_dir * 0.2
-                if blended.length_squared() > 1e-6:
-                    return blended.normalize()
             return wall_dir
         if enemy_dir is not None:
             return enemy_dir
@@ -7926,6 +7923,7 @@ class Character:
                 "target": target,
                 "timer": NEEDLE_BOMB_DELAY,
                 "recorded": 0.0,
+                "anchor_pos": None,
             }
         )
         return True
@@ -7945,19 +7943,36 @@ class Character:
         if self.design_needle_bombs:
             exploded = []
             for bomb in self.design_needle_bombs:
+                pre_target = bomb.get("target")
+                if (
+                    pre_target is not None
+                    and not getattr(pre_target, "alive", False)
+                    and bomb.get("anchor_pos") is None
+                ):
+                    # 目标死亡：炸弹立即脱落在死亡位置，后续不再跟随目标
+                    bomb["anchor_pos"] = pygame.Vector2(pre_target.pos)
                 bomb["timer"] -= dt
                 if bomb["timer"] > 0:
                     continue
                 target = bomb["target"]
                 anchor = None
+                stored_anchor = bomb.get("anchor_pos")
+                if stored_anchor is not None:
+                    anchor = pygame.Vector2(stored_anchor)
                 if target is not None and getattr(target, "alive", False):
                     anchor = pygame.Vector2(target.pos)
-                elif target is not None:
+                elif target is not None and anchor is None:
                     anchor = pygame.Vector2(target.pos)
                 if anchor is None:
                     exploded.append(bomb)
                     continue
-                amount = NEEDLE_BOMB_BASE + bomb["recorded"] * NEEDLE_BOMB_RECORD_RATIO
+                amount = float(
+                    math.floor(
+                        NEEDLE_BOMB_BASE
+                        + bomb["recorded"] * NEEDLE_BOMB_RECORD_RATIO
+                        + 1e-9
+                    )
+                )
                 if game_state is not None:
                     spawn_attack_impact(game_state, anchor, NEEDLE_COLOR, radius=NEEDLE_BOMB_RADIUS, thickness=5, burst_count=26)
                     game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.18)
@@ -7965,7 +7980,7 @@ class Character:
                     for unit in get_targetables(game_state):
                         if not unit.alive or unit.owner_id == self.owner_id:
                             continue
-                        if (unit.pos - anchor).length() > NEEDLE_BOMB_RADIUS + getattr(unit, "radius", 0.0):
+                        if (unit.pos - anchor).length() > NEEDLE_BOMB_RADIUS:
                             continue
                         unit.take_damage(amount, source=self, damage_type="design_spell_needle_bomb", game_state=game_state)
                 exploded.append(bomb)
@@ -11412,7 +11427,7 @@ class Character:
                     spawn_attack_impact(game_state, self.pos, NEEDLE_COLOR, radius=16, thickness=2, burst_count=8)
                 return 0.0
         # 159 针刺游骑：闪身后的短暂无敌
-        if self.design_needle_invuln > 0 and not is_true_damage:
+        if self.design_needle_invuln > 0:
             return 0.0
         # 150 电弧织者：电能环持续期间自身受到的所有伤害 -40%
         if self.is_arcweaver() and self.design_arc_ring_timer > 0:
@@ -11484,7 +11499,7 @@ class Character:
         if self.design_vulnerable_timer > 0 and not is_true_damage:
             damage *= 1.0 + PURSUIT_VULNERABLE_AMP
         # 159 针刺游骑【针孔】：每层使受到的所有伤害 +4%
-        if self.design_needle_pinhole > 0 and not is_true_damage:
+        if self.design_needle_pinhole > 0:
             damage *= 1.0 + self.design_needle_pinhole * NEEDLE_PINHOLE_AMP
         # 158 破片枪手【碎甲】：单次霰弹多枚命中后受到伤害提升（上限 +20%）
         if self.design_scatter_break_timer > 0 and self.design_scatter_break_amp > 0:
@@ -11748,6 +11763,7 @@ class Character:
                 BREAKPOINT_JOB_NAME,
                 AMMO_JOB_NAME,
                 SCATTER_JOB_NAME,
+                NEEDLE_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -11755,7 +11771,11 @@ class Character:
         actual_damage_taken = damage
         self.damageTaken += damage
         # 159 针刺游骑【溯伤炸弹】：把本次伤害记入挂在该目标身上的炸弹
-        if game_state is not None and damage > 0:
+        if (
+            game_state is not None
+            and damage > 0
+            and damage_type != "design_spell_needle_bomb"
+        ):
             for unit in game_state.get("characters", []):
                 if getattr(unit, "alive", False) and getattr(unit, "is_needle_runner", None) is not None and unit.is_needle_runner():
                     unit.needle_record_damage(self, damage)
@@ -16664,6 +16684,81 @@ class Character:
             surface.blit(shell, shell.get_rect(center=center))
         if self.is_leywarden() and self.design_ley_empower > 0:
             pygame.draw.circle(surface, LEY_COLOR_DEEP, center, round(self.radius + 12), 2)
+        # 159 针刺游骑：目标针孔标记
+        needle_layers = int(getattr(self, "design_needle_pinhole", 0))
+        if needle_layers > 0:
+            for hole_index in range(needle_layers):
+                hole_angle = math.tau * hole_index / max(1, needle_layers) - math.pi * 0.5
+                hole_pos = (
+                    round(self.pos.x + math.cos(hole_angle) * (self.radius * 0.55)),
+                    round(self.pos.y + math.sin(hole_angle) * (self.radius * 0.55)),
+                )
+                pygame.draw.circle(surface, (122, 28, 38), hole_pos, 3)
+                pygame.draw.circle(surface, (206, 72, 74), hole_pos, 1)
+            pygame.draw.circle(
+                surface, (176, 52, 62),
+                center, round(self.radius + 4 + needle_layers), 1,
+            )
+            if needle_layers >= NEEDLE_PINHOLE_MAX:
+                halo_radius = self.radius + 9 + 2 * math.sin(self.design_needle_pinhole_timer * 6.0)
+                pygame.draw.circle(surface, (232, 120, 104), center, round(halo_radius), 2)
+        # 159 针刺游骑：闪身残影/无敌力场/炸弹计数
+        if self.is_needle_runner():
+            if self.design_needle_flash > 0:
+                trail_alpha = clamp(self.design_needle_flash / 0.25, 0.0, 1.0)
+                for trail_index in range(3):
+                    trail_offset = (self.radius + 6) * (trail_index + 1) * 0.7
+                    trail_center = (
+                        round(self.pos.x - trail_offset),
+                        round(self.pos.y + trail_index * 2),
+                    )
+                    pygame.draw.circle(
+                        surface, (176, 224, 234),
+                        trail_center, max(2, round(self.radius * (0.55 - trail_index * 0.12))), 1,
+                    )
+                pygame.draw.line(
+                    surface, (206, 240, 244),
+                    (center[0] - self.radius - 8, center[1]),
+                    (int(self.pos.x - self.radius - 22 - trail_alpha * 14), center[1] + 3), 2,
+                )
+            if self.design_needle_invuln > 0:
+                invuln_pulse = 0.5 + 0.5 * math.sin(self.design_needle_invuln * 36.0)
+                pygame.draw.circle(
+                    surface, (150, 216, 244),
+                    center, round(self.radius + 8 + invuln_pulse * 2), 2,
+                )
+            for bomb in self.design_needle_bombs:
+                bomb_target = bomb.get("target")
+                if bomb_target is None:
+                    continue
+                if getattr(bomb_target, "alive", False):
+                    bomb_pos = pygame.Vector2(bomb_target.pos)
+                elif bomb.get("anchor_pos") is not None:
+                    bomb_pos = pygame.Vector2(bomb["anchor_pos"])
+                else:
+                    bomb_pos = pygame.Vector2(bomb_target.pos)
+                bomb_center = (round(bomb_pos.x), round(bomb_pos.y - self.radius - 8))
+                pygame.draw.line(
+                    surface, (92, 124, 176),
+                    center, bomb_center, 1,
+                )
+                pygame.draw.circle(surface, (34, 52, 88), bomb_center, 6)
+                pygame.draw.circle(surface, (110, 156, 216), bomb_center, 6, 1)
+                recorded = float(bomb.get("recorded", 0.0))
+                lit_pips = min(4, int(recorded / 40.0))
+                for pip_index in range(4):
+                    pip_center = (bomb_center[0] - 6 + pip_index * 4, bomb_center[1] - 11)
+                    pygame.draw.circle(
+                        surface,
+                        (236, 86, 72) if pip_index < lit_pips else (72, 82, 106),
+                        pip_center, 1,
+                    )
+                timer_ratio = clamp(float(bomb.get("timer", 0.0)) / max(0.01, NEEDLE_BOMB_DELAY), 0.0, 1.0)
+                pygame.draw.arc(
+                    surface, (206, 120, 96),
+                    pygame.Rect(bomb_center[0] - 9, bomb_center[1] - 9, 18, 18),
+                    0.0, math.tau * timer_ratio, 2,
+                )
         # 158 破片枪手：目标碎甲裂纹
         scatter_amp = float(getattr(self, "design_scatter_break_amp", 0.0))
         scatter_break_timer = float(getattr(self, "design_scatter_break_timer", 0.0))

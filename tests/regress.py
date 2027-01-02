@@ -22169,6 +22169,364 @@ def check_scattergunner_rework():
     print("[scatter] 破片枪手重做 OK（1~6枚 / 碎甲 / 快装4.5 / 倾泻14 / 打断保弹）")
 
 
+def check_needle_runner_rework():
+    """针刺游骑：闪身、针孔、溯伤炸弹与充能。"""
+    from game.character import Character
+
+    job = "DesignRole159_needle_runner"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "针刺游骑"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远物"
+    assert abs(data["max_hp"] - 850.0) < 1e-6
+    assert abs(data["attack_damage"] - 1.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.06) < 1e-6
+    assert abs(data["move_speed"] - 130.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(game.NEEDLE_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.NEEDLE_CHARGE_PER_HIT - 0.5) < 1e-6
+    assert game.NEEDLE_MAGAZINE == 100
+    assert abs(game.NEEDLE_RELOAD_TIME - 3.0) < 1e-6
+    assert abs(game.NEEDLE_DODGE_COOLDOWN - 2.0) < 1e-6
+    assert abs(game.NEEDLE_DODGE_DISTANCE - 130.0) < 1e-6
+    assert abs(game.NEEDLE_DODGE_INVULN - 0.25) < 1e-6
+    assert game.NEEDLE_PINHOLE_HITS == 10
+    assert game.NEEDLE_PINHOLE_MAX == 5
+    assert abs(game.NEEDLE_PINHOLE_DURATION - 6.0) < 1e-6
+    assert abs(game.NEEDLE_PINHOLE_AMP - 0.04) < 1e-6
+    assert abs(game.NEEDLE_BOMB_DELAY - 5.0) < 1e-6
+    assert abs(game.NEEDLE_BOMB_RADIUS - 60.0) < 1e-6
+    assert abs(game.NEEDLE_BOMB_BASE - 150.0) < 1e-6
+    assert abs(game.NEEDLE_BOMB_RECORD_RATIO - 0.6) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每命中1发子弹回复 0.5 点主动充能",
+        "MP上限100",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "针刺游骑充能文案缺少: %s" % phrase
+    assert "每打出 5 发子弹" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "内置冷却2秒",
+        "完全闪避本次伤害（真实伤害同样可闪）",
+        "沿远离最近敌方单位的方向位移130距离（最近敌方单位含召唤物/装置；若贴近场地墙体则改为沿远离墙体的方向）",
+        "获得0.25秒无敌（真实伤害同样免疫）",
+        "冷却期间不触发、伤害正常结算",
+        "闪避不消耗弹药、不打断当前射击/装填",
+        "累计被自身普攻命中10发子弹叠1层【针孔】，最多5层；满层后命中计数不再累计",
+        "每层使目标受到的所有伤害 +4%（满5层+20%，全队所有来源均受益，真实伤害同样提升）",
+        "每层持续6秒，每次叠新层刷新全部层数",
+        "仅敌方英雄生效",
+        "MP满100释放并清零",
+        "向最近敌方英雄投掷炸弹，附着5秒后准时爆炸（不可提前引爆）",
+        "爆炸半径60，对范围内所有敌方单位造成法术伤害",
+        "基础伤害150（标称1500%基础攻击档，按原设计150点对齐）",
+        "目标附着5秒内受到的所有来源伤害总和×60%",
+        "伤害向下取整",
+        "目标死亡时炸弹脱落在死亡位置并继续计时至5秒后爆炸",
+    ):
+        assert phrase in description, "针刺游骑技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "针刺弹 单发100%基础攻击=1物理；0.06秒/发；弹匣100发/打空3秒装填",
+        "闪身 冷却2秒；受任意伤害（含真伤/DoT每跳）自动全额闪避；远离最近敌方单位（含召唤物）或纯远离墙体位移130+边界钳制；0.25秒无敌（含真伤）",
+        "针孔 同一敌方英雄累计命中10发叠1层，上限5层；满层停止计数；每层使目标受所有伤害+4%（满层+20%，全队/真伤）；每层6秒，新层刷新全部",
+        "溯伤炸弹 MP满100清零；向最近敌方英雄投掷；5秒后必爆；半径60所有敌方单位法伤=150（原设计对齐）+5秒内目标所有来源伤害×60%；向下取整",
+        "炸弹规则 不可提前引爆；目标死亡脱落在死亡位置继续计时爆炸；无其他敌人仍正常结算",
+        "主动充能 自身普攻每命中1发子弹+0.5MP，上限100；释放清零",
+    ):
+        assert phrase in rows_text, "针刺游骑技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        caster_pos=(500.0, 500.0),
+        enemies=None,
+        design_summons=None,
+        allies=None,
+    ):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, caster_pos, owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 850.0
+        caster.hp = 850.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.design_needle_mag = game.NEEDLE_MAGAZINE
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        targets = []
+        for index, spec in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (540.0, 500.0))]
+        ):
+            hp, max_hp, pos = spec
+            target = Character(
+                "DesignRole79_outlaw", id_base + 20 + index, pos, owner_id=2
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        for index, spec in enumerate(allies or []):
+            ally = Character(
+                "DesignRole79_outlaw", id_base + 60 + index, spec[0], owner_id=1
+            )
+            ally.spawn_fx_timer = 0.0
+            ally.max_hp = 5000.0
+            ally.hp = 5000.0
+            ally.physical_resistance = 1.0
+            ally.spell_resistance = 1.0
+            ally.base_physical_resistance = 1.0
+            ally.base_spell_resistance = 1.0
+            units.append(ally)
+        state["characters"] = units
+        state["design_summons"] = []
+        summons = []
+        for spec in design_summons or []:
+            owner = targets[spec.get("owner_index", 0)] if targets else Character(
+                "DesignRole79_outlaw", id_base + 90, (700.0, 700.0), owner_id=2
+            )
+            summon = game.DesignSummon(owner, "wolf", spec["pos"])
+            summon.hp = float(spec.get("hp", summon.hp))
+            summon.max_hp = float(spec.get("max_hp", summon.max_hp))
+            state["design_summons"].append(summon)
+            summons.append(summon)
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, targets, summons
+
+    # 普攻命中：1伤害、+0.5MP、针孔计数1
+    state0, caster0, enemies0, _summons0 = build(159001)
+    target0 = enemies0[0]
+    caster0.fire_basic_attack(target0, state0)
+    for _ in range(20):
+        state0["elapsed_time"] += 0.02
+        game.update_world_lists(state0, 0.02)
+        if target0.hp < 5000.0 - 1e-6:
+            break
+    assert abs(target0.hp - 4999.0) < 1e-6
+    assert abs(caster0.mp - 0.5) < 1e-6
+    assert caster0.design_needle_mag == 99
+    assert caster0.design_needle_hit_counts.get(id(target0)) == 1
+    assert target0.design_needle_pinhole == 0
+
+    # 针孔：10发/层，叠新层刷新6秒；满层停止命中计数
+    state1, caster1, enemies1, _summons1 = build(159011)
+    target1 = enemies1[0]
+    for _ in range(9):
+        caster1.needle_register_hit(target1, state1)
+    assert target1.design_needle_pinhole == 0
+    assert abs(caster1.mp - 4.5) < 1e-6
+    caster1.needle_register_hit(target1, state1)
+    assert target1.design_needle_pinhole == 1
+    assert abs(target1.design_needle_pinhole_timer - 6.0) < 1e-6
+    assert caster1.design_needle_hit_counts.get(id(target1), 0) == 0
+    target1.design_needle_pinhole_timer = 1.0
+    for _ in range(10):
+        caster1.needle_register_hit(target1, state1)
+    assert target1.design_needle_pinhole == 2
+    assert abs(target1.design_needle_pinhole_timer - 6.0) < 1e-6
+    for _ in range(30):
+        caster1.needle_register_hit(target1, state1)
+    assert target1.design_needle_pinhole == 5
+    assert abs(target1.design_needle_pinhole_timer - 6.0) < 1e-6
+    target1.design_needle_pinhole_timer = 2.0
+    for _ in range(10):
+        caster1.needle_register_hit(target1, state1)
+    assert target1.design_needle_pinhole == 5
+    assert abs(target1.design_needle_pinhole_timer - 2.0) < 1e-6, "满层后不再叠层/不刷新"
+    assert caster1.design_needle_hit_counts.get(id(target1), 0) == 0
+    # 满层针孔全队/真伤 +20%
+    state1b, caster1b, enemies1b, _summons1b = build(
+        159012,
+        allies=[((700.0, 700.0),)],
+    )
+    target1b = enemies1b[0]
+    other_source = state1b["characters"][-1]
+    target1b.design_needle_pinhole = 5
+    target1b.design_needle_pinhole_timer = 6.0
+    hp_before = target1b.hp
+    target1b.take_damage(100.0, source=other_source, damage_type="design_physical_probe", game_state=state1b)
+    assert abs(target1b.hp - (hp_before - 120.0)) < 1e-6
+    hp_before = target1b.hp
+    target1b.take_damage(100.0, source=other_source, damage_type="true_probe", game_state=state1b)
+    assert abs(target1b.hp - (hp_before - 120.0)) < 1e-6
+    target1b.update_needle_pinhole(6.1)
+    assert target1b.design_needle_pinhole == 0
+    assert abs(target1b.design_needle_pinhole_timer) < 1e-6
+    # 非英雄：命中可充能，但不叠针孔
+    state1c, caster1c, _enemies1c, summons1c = build(
+        159013,
+        enemies=[],
+        design_summons=[{"pos": (550.0, 500.0), "hp": 5000.0, "max_hp": 5000.0}],
+    )
+    summon1c = summons1c[0]
+    caster1c.needle_register_hit(summon1c, state1c)
+    assert abs(caster1c.mp - 0.5) < 1e-6
+    assert abs(getattr(summon1c, "design_needle_pinhole", 0.0)) < 1e-6
+
+    # 闪身：全额闪避（含真伤），位移130，0.25秒无敌，2秒冷却；不耗弹
+    state2, caster2, enemies2, _summons2 = build(159021)
+    enemy2 = enemies2[0]
+    caster2.design_needle_mag = 50
+    start_pos = pygame.Vector2(caster2.pos)
+    caster2.take_damage(100.0, source=enemy2, damage_type="design_physical_probe", game_state=state2)
+    assert abs(caster2.hp - 850.0) < 1e-6, "全额闪避"
+    assert abs(caster2.pos.x - (start_pos.x - 130.0)) < 1e-6
+    assert abs(caster2.pos.y - start_pos.y) < 1e-6
+    assert abs(caster2.design_needle_dodge_cd - 2.0) < 1e-6
+    assert abs(caster2.design_needle_invuln - 0.25) < 1e-6
+    assert caster2.design_needle_mag == 50, "不消耗弹药"
+    dodge_pos = pygame.Vector2(caster2.pos)
+    caster2.take_damage(100.0, source=enemy2, damage_type="true_probe", game_state=state2)
+    assert abs(caster2.hp - 850.0) < 1e-6, "无敌期间真伤也闪避"
+    assert caster2.pos == dodge_pos
+    caster2.update_needle(0.24, state2)
+    caster2.take_damage(100.0, source=enemy2, damage_type="true_probe", game_state=state2)
+    assert abs(caster2.hp - 850.0) < 1e-6
+    caster2.update_needle(0.01, state2)
+    caster2.update_needle(0.1, state2)
+    caster2.take_damage(100.0, source=enemy2, damage_type="design_physical_probe", game_state=state2)
+    assert abs(caster2.hp - 750.0) < 1e-6, "冷却中正常受伤"
+    assert abs(caster2.design_needle_dodge_cd - 1.65) < 1e-6
+    # 冷却结束后真伤再次触发闪身
+    caster2.update_needle(1.65, state2)
+    caster2.take_damage(100.0, source=enemy2, damage_type="true_probe", game_state=state2)
+    assert abs(caster2.hp - 750.0) < 1e-6
+    assert abs(caster2.pos.x - (dodge_pos.x - 130.0)) < 1e-6
+    # 装填中也可闪身，且不打断装填
+    state2b, caster2b, enemies2b, _summons2b = build(159022)
+    caster2b.design_needle_reload = 1.5
+    caster2b.design_needle_mag = 0
+    caster2b.take_damage(100.0, source=enemies2b[0], damage_type="design_physical_probe", game_state=state2b)
+    assert abs(caster2b.hp - 850.0) < 1e-6
+    assert abs(caster2b.design_needle_reload - 1.5) < 1e-6
+    assert caster2b.design_needle_mag == 0
+    # 靠墙：沿远离墙体方向（左墙→向右），不被敌人方向带偏
+    wall_x = game.ARENA_RECT.left + 20.0 + 2.0
+    state2c, caster2c, enemies2c, _summons2c = build(
+        159023,
+        caster_pos=(wall_x, 500.0),
+        enemies=[(5000.0, 5000.0, (wall_x + 100.0, 300.0))],
+    )
+    caster2c.take_damage(100.0, source=enemies2c[0], damage_type="design_physical_probe", game_state=state2c)
+    assert abs(caster2c.pos.y - 500.0) < 1e-6, "靠墙时纯远离墙体方向"
+    assert abs(caster2c.pos.x - (wall_x + game.NEEDLE_DODGE_DISTANCE)) < 1e-6
+    # 最近敌人包含召唤物
+    state2d, caster2d, enemies2d, summons2d = build(
+        159024,
+        enemies=[(5000.0, 5000.0, (800.0, 500.0))],
+        design_summons=[{"pos": (450.0, 500.0), "hp": 100.0, "max_hp": 100.0}],
+    )
+    caster2d.take_damage(100.0, source=enemies2d[0], damage_type="design_physical_probe", game_state=state2d)
+    assert abs(caster2d.pos.x - 630.0) < 1e-6, "远离最近召唤物"
+    assert abs(caster2d.pos.y - 500.0) < 1e-6
+
+    # 主动：99失败；100但无英雄失败不扣；100且有目标成功清空
+    state3, caster3, enemies3, _summons3 = build(159031, mp=99.0)
+    caster3.cast_skill(state3)
+    assert abs(caster3.mp - 99.0) < 1e-6
+    assert len(caster3.design_needle_bombs) == 0
+    state3b, caster3b, _enemies3b, _summons3b = build(
+        159032, mp=100.0, enemies=[], design_summons=[{"pos": (540.0, 500.0), "hp": 100.0, "max_hp": 100.0}]
+    )
+    caster3b.cast_skill(state3b)
+    assert abs(caster3b.mp - 100.0) < 1e-6
+    assert len(caster3b.design_needle_bombs) == 0
+    state4, caster4, enemies4, _summons4 = build(159041, mp=100.0)
+    target4 = enemies4[0]
+    caster4.cast_skill(state4)
+    assert abs(caster4.mp) < 1e-6
+    assert len(caster4.design_needle_bombs) == 1
+    bomb4 = caster4.design_needle_bombs[0]
+    assert bomb4["target"] is target4
+    assert abs(bomb4["timer"] - 5.0) < 1e-6
+    # 记录所有来源、5秒内不提前爆炸、向下取整；并可在4.9秒后命中
+    target4.take_damage(7.0, source=_summons4[0].owner if _summons4 else caster4, damage_type="design_physical_probe", game_state=state4)
+    # 上一行 source 同队时 target.take_damage 仍会记录；改用明确其他来源
+    assert abs(bomb4["recorded"] - 7.0) < 1e-6
+    target4.take_damage(100.0, damage_type="true_probe", game_state=state4)
+    assert abs(bomb4["recorded"] - 107.0) < 1e-6
+    target4.take_damage(30.0, source=caster4, damage_type="design_physical_probe", game_state=state4)
+    assert abs(bomb4["recorded"] - 137.0) < 1e-6
+    hp_target4 = target4.hp
+    caster4.update_needle(4.9, state4)
+    assert len(caster4.design_needle_bombs) == 1
+    assert abs(target4.hp - hp_target4) < 1e-6
+    caster4.update_needle(0.1, state4)
+    assert len(caster4.design_needle_bombs) == 0
+    assert abs(target4.hp - (hp_target4 - 232.0)) < 1e-6, "150+137×0.6=232.2→232"
+
+    # 爆炸范围60：范围内英雄/召唤物都受伤，60外不受伤
+    state5, caster5, enemies5, summons5 = build(
+        159051,
+        mp=100.0,
+        enemies=[
+            (5000.0, 5000.0, (540.0, 500.0)),
+            (5000.0, 5000.0, (600.0, 500.0)),
+            (5000.0, 5000.0, (602.0, 500.0)),
+        ],
+        design_summons=[{"pos": (590.0, 500.0), "hp": 5000.0, "max_hp": 5000.0}],
+    )
+    t5a, t5b, t5c = enemies5
+    s5 = summons5[0]
+    caster5.cast_skill(state5)
+    caster5.update_needle(5.0, state5)
+    assert abs(t5a.hp - (5000.0 - 150.0)) < 1e-6, "目标本体"
+    assert abs(t5b.hp - (5000.0 - 150.0)) < 1e-6, "60边界"
+    assert abs(s5.hp - (5000.0 - 150.0)) < 1e-6, "召唤物"
+    assert abs(t5c.hp - 5000.0) < 1e-6, "60外"
+
+    # 目标死亡：炸弹脱落至死亡位置，继续计时；死亡位置冻结
+    state6, caster6, enemies6, _summons6 = build(
+        159061,
+        mp=100.0,
+        enemies=[
+            (10.0, 5000.0, (540.0, 500.0)),
+            (5000.0, 5000.0, (580.0, 500.0)),
+            (5000.0, 5000.0, (800.0, 500.0)),
+        ],
+    )
+    dead_target6, other6, far6 = enemies6
+    caster6.cast_skill(state6)
+    bomb6 = caster6.design_needle_bombs[0]
+    assert abs(caster6.mp) < 1e-6
+    dead_target6.take_damage(100.0, source=other6, damage_type="design_physical_probe", game_state=state6)
+    assert not dead_target6.alive
+    assert abs(bomb6["recorded"] - 100.0) < 1e-6
+    anchor_pos = pygame.Vector2(dead_target6.pos)
+    caster6.update_needle(0.0, state6)
+    dead_target6.pos.update(700.0, 700.0)
+    caster6.update_needle(4.9, state6)
+    assert len(caster6.design_needle_bombs) == 1
+    caster6.update_needle(0.2, state6)
+    assert len(caster6.design_needle_bombs) == 0
+    assert abs(other6.hp - (5000.0 - 210.0)) < 1e-6, "150+100×0.6=210，爆炸在死亡位置"
+    assert abs(far6.hp - 5000.0) < 1e-6
+
+    # MP：命中+0.5；上限100；普攻未命中不获得（直接验证登记）
+    state7, caster7, enemies7, _summons7 = build(159071, mp=99.5)
+    caster7.needle_register_hit(enemies7[0], state7)
+    assert abs(caster7.mp - 100.0) < 1e-6
+    caster7.needle_register_hit(enemies7[0], state7)
+    assert abs(caster7.mp - 100.0) < 1e-6
+
+    print("[needle] 针刺游骑重做 OK（闪身 / 针孔 / 溯伤炸弹 / 0.5充能）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -22319,5 +22677,6 @@ if __name__ == "__main__":
     check_breakpoint_duelist_rework()
     check_ammo_relay_rework()
     check_scattergunner_rework()
+    check_needle_runner_rework()
     check_boss_portraits()
     print("ALL PASS")

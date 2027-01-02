@@ -5973,7 +5973,7 @@ def fire_design_basic_attack(attacker, target, game_state):
         notify_bullet_used(attacker, target, game_state)
 
         def _needle_on_hit(projectile, hit_target, dealt, hit_game_state):
-            if dealt > 0 and isinstance(hit_target, Character):
+            if dealt > 0:
                 attacker.needle_register_hit(hit_target, hit_game_state)
 
         spawn_design_projectile(
@@ -8451,12 +8451,15 @@ def cast_design_skill(caster, game_state, token=None):
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.2)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 7.0)
     elif token == "needle_bomb":
-        # 159 针刺游骑【溯伤炸弹】：向最近敌人投置炸弹，5 秒后必爆
+        # 159 针刺游骑【溯伤炸弹】：满充能100且最近敌方英雄存在；投置后清零
+        if caster.mp + 1e-6 < NEEDLE_CHARGE_MAX:
+            return False
         target = select_nearest_enemy(caster, game_state["characters"])
         if target is None:
             return False
         if not caster.needle_place_bomb(target):
             return False
+        caster.mp = 0.0
         spawn_attack_impact(game_state, target.pos, NEEDLE_COLOR, radius=18, thickness=3, burst_count=10)
     elif token == "scattergunner_blast":
         # 158 破片枪手【全弹倾泻】：满充能且弹匣≥1；打光剩余子弹（每发200%），之后9秒装填

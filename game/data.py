@@ -5254,8 +5254,14 @@ def get_skill_damage_rows(job_name):
         rows.append(("癫狂攻速", f"攻击间隔 ×{HEX_FRENZY_ATTACK_MULT:g}"))
         rows.append(("最后癫狂", f"普攻 ×{HEX_LAST_DAMAGE_MULT:g}、间隔 ×{HEX_LAST_ATTACK_MULT:g}"))
     elif job_name == NEEDLE_JOB_NAME:
-        rows.append(("弹匣容量", f"{NEEDLE_MAGAZINE} 发"))
-        rows.append(("装填时间", f"{NEEDLE_RELOAD_TIME:.1f} 秒"))
+        rows.extend([
+            ("针刺弹", "单发100%基础攻击=1物理；0.06秒/发；弹匣100发/打空3秒装填"),
+            ("闪身", "冷却2秒；受任意伤害（含真伤/DoT每跳）自动全额闪避；远离最近敌方单位（含召唤物）或纯远离墙体位移130+边界钳制；0.25秒无敌（含真伤）"),
+            ("针孔", "同一敌方英雄累计命中10发叠1层，上限5层；满层停止计数；每层使目标受所有伤害+4%（满层+20%，全队/真伤）；每层6秒，新层刷新全部"),
+            ("溯伤炸弹", "MP满100清零；向最近敌方英雄投掷；5秒后必爆；半径60所有敌方单位法伤=150（原设计对齐）+5秒内目标所有来源伤害×60%；向下取整"),
+            ("炸弹规则", "不可提前引爆；目标死亡脱落在死亡位置继续计时爆炸；无其他敌人仍正常结算"),
+            ("主动充能", "自身普攻每命中1发子弹+0.5MP，上限100；释放清零"),
+        ])
     elif job_name == SCATTER_JOB_NAME:
         rows.extend([
             ("霰弹弹丸", "12枚±15°均匀；单目标1~6枚；常态单枚100%基础攻击=7（主动200%=14）；每发消耗1弹匣"),
@@ -7230,6 +7236,8 @@ NEEDLE_BOMB_DELAY = 5.0
 NEEDLE_BOMB_RADIUS = 60.0
 NEEDLE_BOMB_BASE = 150.0
 NEEDLE_BOMB_RECORD_RATIO = 0.6
+NEEDLE_CHARGE_MAX = 100.0
+NEEDLE_CHARGE_PER_HIT = 0.5
 NEEDLE_COLOR = (206, 240, 244)
 NEEDLE_COLOR_DEEP = (120, 176, 190)
 SCATTER_JOB_NAME = "DesignRole158_scattergunner"
@@ -7607,8 +7615,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole148_twinshade": 100.0,
     # 149 共鸣咏者：主动充能/MP上限100
     "DesignRole149_resonance_chanter": 100.0,
-    # 159 针刺游骑：每 5 发子弹 1 点 MP，一轮弹匣（100 发）正好充满 20 点上限
-    "DesignRole159_needle_runner": 20.0,
+    # 159 针刺游骑：主动充能/MP上限100（每发命中+0.5）
+    "DesignRole159_needle_runner": 100.0,
     # 163 三相咒士：普攻命中 +10 点，上限 100（10 次命中充满）
     "DesignRole163_triad_hexer": 100.0,
     # 54 小丑：技能固定 60 MP，每次普攻固定回复 5 MP
