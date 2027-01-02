@@ -8009,22 +8009,30 @@ class Character:
         return min(LEY_ARMOR_CAP, (self.true_shield / 100.0) * LEY_ARMOR_PER_100)
 
     def ley_quake(self, game_state):
-        """【地脉震荡】：半径 80 造成伤害，并把 50% 伤害转为护盾。"""
+        """【地脉震荡】：半径80；英雄伤害50%/非英雄25%转岩盾（向下取整）。"""
         if game_state is None or not self.alive:
             return 0.0
         radius = LEY_QUAKE_RADIUS
-        damage = LEY_EMPOWER_DAMAGE if self.design_ley_empower > 0 else LEY_QUAKE_DAMAGE
+        ratio_damage = (
+            LEY_EMPOWER_ATTACK_RATIO
+            if self.design_ley_empower > 0
+            else LEY_QUAKE_ATTACK_RATIO
+        )
+        damage = float(
+            math.floor(float(self.base_attack_damage) * ratio_damage + 1e-9)
+        )
         gained = 0.0
         for unit in get_targetables(game_state):
             if not unit.alive or unit.owner_id == self.owner_id:
                 continue
-            if (unit.pos - self.pos).length() > radius + getattr(unit, "radius", 0.0):
+            if (unit.pos - self.pos).length() > radius:
                 continue
             dealt = unit.take_damage(damage, source=self, damage_type="design_physical_ley_quake", game_state=game_state)
             if dealt <= 0:
                 continue
             ratio = LEY_SHIELD_RATIO if isinstance(unit, Character) else LEY_SHIELD_RATIO * LEY_MINION_SHIELD_RATIO
             gained += dealt * ratio
+        gained = float(math.floor(gained + 1e-9))
         if gained > 0:
             room = self.ley_shield_cap() - self.true_shield
             if room > 0:
@@ -9982,6 +9990,7 @@ class Character:
             and self.job_name != BREAKPOINT_JOB_NAME
             and self.job_name != AMMO_JOB_NAME
             and self.job_name != SCATTER_JOB_NAME
+            and self.job_name != LEY_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -11232,7 +11241,7 @@ class Character:
             if reduce_ratio > 0:
                 damage *= max(0.0, 1.0 - reduce_ratio)
         # 160 地脉守望【岩甲】：每 100 点护盾 -4% 伤害（上限 -20%），需在护盾吸收前生效
-        if self.is_leywarden() and not is_true_damage and damage > 0:
+        if self.is_leywarden() and damage > 0:
             armor = self.ley_armor_reduction()
             if armor > 0:
                 damage *= max(0.0, 1.0 - armor)
@@ -11764,6 +11773,7 @@ class Character:
                 AMMO_JOB_NAME,
                 SCATTER_JOB_NAME,
                 NEEDLE_JOB_NAME,
+                LEY_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -16682,8 +16692,55 @@ class Character:
                 max(1, int(2 + 3 * ratio)),
             )
             surface.blit(shell, shell.get_rect(center=center))
+            # 岩甲：护盾越厚，体表岩质碎块/地脉纹越密
+            rock_count = max(3, int(round(3 + ratio * 7)))
+            for rock_index in range(rock_count):
+                rock_angle = math.tau * rock_index / rock_count + self.design_ley_quake_timer * 0.25
+                rock_radius = self.radius + 7 + (rock_index % 2) * 3
+                rock_pos = (
+                    round(self.pos.x + math.cos(rock_angle) * rock_radius),
+                    round(self.pos.y + math.sin(rock_angle) * rock_radius),
+                )
+                pygame.draw.circle(surface, LEY_COLOR_DEEP, rock_pos, 2)
+            if ratio >= 0.66:
+                vein_color = (102, 72, 42) if ratio >= 0.95 else (138, 98, 58)
+                for vein_index in range(3):
+                    vein_angle = math.tau * vein_index / 3 + self.design_ley_empower * 0.4
+                    vein_start = (
+                        round(self.pos.x + math.cos(vein_angle) * self.radius * 0.35),
+                        round(self.pos.y + math.sin(vein_angle) * self.radius * 0.35),
+                    )
+                    vein_end = (
+                        round(self.pos.x + math.cos(vein_angle) * (self.radius + 4)),
+                        round(self.pos.y + math.sin(vein_angle) * (self.radius + 4)),
+                    )
+                    pygame.draw.line(surface, vein_color, vein_start, vein_end, 2)
+        if self.is_leywarden() and self.design_ley_flash > 0:
+            flash_ratio = clamp(self.design_ley_flash / 0.3, 0.0, 1.0)
+            pygame.draw.circle(
+                surface, (198, 156, 104),
+                center, round(LEY_QUAKE_RADIUS * (1.0 - 0.15 * (1.0 - flash_ratio))), 2,
+            )
+            for spike_index in range(10):
+                spike_angle = math.tau * spike_index / 10
+                spike_base = (
+                    round(self.pos.x + math.cos(spike_angle) * 26),
+                    round(self.pos.y + math.sin(spike_angle) * 26),
+                )
+                spike_tip = (
+                    round(self.pos.x + math.cos(spike_angle) * (34 + 8 * flash_ratio)),
+                    round(self.pos.y + math.sin(spike_angle) * (34 + 8 * flash_ratio)),
+                )
+                pygame.draw.line(surface, LEY_COLOR_DEEP, spike_base, spike_tip, 2)
         if self.is_leywarden() and self.design_ley_empower > 0:
             pygame.draw.circle(surface, LEY_COLOR_DEEP, center, round(self.radius + 12), 2)
+            for rune_index in range(4):
+                rune_angle = math.tau * rune_index / 4 + self.design_ley_empower * 1.6
+                rune_pos = (
+                    round(self.pos.x + math.cos(rune_angle) * (self.radius + 15)),
+                    round(self.pos.y + math.sin(rune_angle) * (self.radius + 15)),
+                )
+                pygame.draw.circle(surface, (224, 176, 96), rune_pos, 2)
         # 159 针刺游骑：目标针孔标记
         needle_layers = int(getattr(self, "design_needle_pinhole", 0))
         if needle_layers > 0:

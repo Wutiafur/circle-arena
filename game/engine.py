@@ -6243,6 +6243,8 @@ def fire_design_basic_attack(attacker, target, game_state):
                 dealt = target.take_damage(damage, source=attacker, damage_type=attacker.get_design_damage_type("basic_melee"), game_state=game_state)
             if dealt > 0:
                 apply_design_hit_effects(attacker, target, game_state, True)
+                if role_num == 160:
+                    attacker.gain_mp(LEY_CHARGE_PER_ATTACK, "ley_basic_hit")
                 if role_num == 82:
                     # 82 猎血者：普攻 25% 概率施加 1 层流血；命中当前血量最低敌人追加 20% 攻击力真伤
                     if isinstance(target, Character):
@@ -8437,16 +8439,26 @@ def cast_design_skill(caster, game_state, token=None):
                 if getattr(unit, "summon_type", "") == "puppet" and getattr(unit, "alive", False) and getattr(unit, "owner_id", None) == caster.owner_id:
                     spawn_attack_impact(game_state, unit.pos, PUPPET_COLOR, radius=16, thickness=2, burst_count=10)
     elif token == "earth_sunder":
-        # 160 地脉守望【大地崩裂】：半径 150 造成伤害并眩晕 1 秒，获得 6 秒【地脉引动】
+        # 160 地脉守望【大地崩裂】：满充能100；半径150伤害+眩晕1秒；6秒引动并重置震荡计时
+        if caster.mp + 1e-6 < LEY_CHARGE_MAX:
+            return False
+        caster.mp = 0.0
+        sunder_damage = float(
+            math.floor(
+                float(caster.base_attack_damage) * LEY_SUNDER_ATTACK_RATIO + 1e-9
+            )
+        )
         for unit in get_targetables(game_state):
             if not unit.alive or unit.owner_id == caster.owner_id:
                 continue
-            if (unit.pos - caster.pos).length() > LEY_SUNDER_RADIUS + getattr(unit, "radius", 0.0):
+            if (unit.pos - caster.pos).length() > LEY_SUNDER_RADIUS:
                 continue
-            unit.take_damage(LEY_SUNDER_DAMAGE, source=caster, damage_type="design_physical_ley_sunder", game_state=game_state)
+            unit.take_damage(sunder_damage, source=caster, damage_type="design_physical_ley_sunder", game_state=game_state)
             if hasattr(unit, "apply_stun"):
                 unit.apply_stun(LEY_SUNDER_STUN)
         caster.design_ley_empower = LEY_EMPOWER_DURATION
+        # 主动释放后立即重置地脉震荡计时：引动期间下一跳间隔为1.5秒
+        caster.design_ley_quake_timer = LEY_EMPOWER_INTERVAL
         spawn_attack_impact(game_state, caster.pos, LEY_COLOR, radius=LEY_SUNDER_RADIUS, thickness=6, burst_count=28)
         game_state["shake_timer"] = max(game_state.get("shake_timer", 0.0), 0.2)
         game_state["shake_magnitude"] = max(game_state.get("shake_magnitude", 0.0), 7.0)

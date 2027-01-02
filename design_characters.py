@@ -409,8 +409,8 @@ ROLE_CONFIG_OVERRIDES = {
     160: {
         "skill_token": "earth_sunder",
         "basic_damage_kind": "physical",
-        "mp_mode": "damage_taken_scaled",
-        "mp_rate": 0.6,
+        "mp_mode": "attack_count",
+        "mp_rate": 8.0,
         "attack_type": "melee",
         "attack_range": 52.0,
         "shape": "stone_stele",

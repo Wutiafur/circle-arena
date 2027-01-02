@@ -22527,6 +22527,254 @@ def check_needle_runner_rework():
     print("[needle] 针刺游骑重做 OK（闪身 / 针孔 / 溯伤炸弹 / 0.5充能）")
 
 
+def check_leywarden_rework():
+    """地脉守望：地脉震荡、岩盾/岩甲、大地崩裂与地脉引动。"""
+    from game.character import Character
+
+    job = "DesignRole160_leywarden"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "地脉守望"
+    assert data.get("category") == "坦克"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1500.0) < 1e-6
+    assert abs(data["attack_damage"] - 22.0) < 1e-6
+    assert abs(data["attack_interval"] - 1.1) < 1e-6
+    assert abs(data["move_speed"] - 95.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 8.0) < 1e-6
+    assert abs(game.LEY_QUAKE_INTERVAL - 3.0) < 1e-6
+    assert abs(game.LEY_QUAKE_RADIUS - 80.0) < 1e-6
+    assert abs(game.LEY_QUAKE_ATTACK_RATIO - 1.15) < 1e-6
+    assert abs(game.LEY_SHIELD_RATIO - 0.5) < 1e-6
+    assert abs(game.LEY_SHIELD_CAP_RATIO - 0.5) < 1e-6
+    assert abs(game.LEY_MINION_SHIELD_RATIO - 0.5) < 1e-6
+    assert abs(game.LEY_ARMOR_PER_100 - 0.04) < 1e-6
+    assert abs(game.LEY_ARMOR_CAP - 0.20) < 1e-6
+    assert abs(game.LEY_SUNDER_RADIUS - 150.0) < 1e-6
+    assert abs(game.LEY_SUNDER_ATTACK_RATIO - 2.75) < 1e-6
+    assert abs(game.LEY_SUNDER_STUN - 1.0) < 1e-6
+    assert abs(game.LEY_EMPOWER_DURATION - 6.0) < 1e-6
+    assert abs(game.LEY_EMPOWER_INTERVAL - 1.5) < 1e-6
+    assert abs(game.LEY_EMPOWER_ATTACK_RATIO - 1.60) < 1e-6
+    assert abs(game.LEY_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.LEY_CHARGE_PER_ATTACK - 8.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻命中敌方目标回复 8 点主动充能",
+        "MP上限100",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "地脉守望充能文案缺少: %s" % phrase
+    assert "受到伤害" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "每3秒自动触发",
+        "半径80内所有敌方单位受到115%基础攻击力物理伤害（22×1.15=25.3，向下取整25）",
+        "敌方英雄伤害×50%、召唤物/装置等非英雄伤害×25% 转化为岩盾护盾（向下取整）",
+        "护盾上限为自身最大生命的50%（750）",
+        "范围内无敌人不造成伤害/不产生护盾",
+        "被眩晕、击飞、沉默、石化等控制时照常触发",
+        "每拥有100点当前护盾，自身受到的所有伤害降低4%，最多20%（护盾≥500达到上限）",
+        "护盾归零立即失效，重新获得后按当前护盾重新计算",
+        "MP满100释放并清零",
+        "半径150内所有敌方单位受到275%基础攻击力物理伤害（22×2.75=60.5，向下取整60）并眩晕1秒",
+        "获得【地脉引动】6秒",
+        "立即把地脉震荡计时重置为1.5秒",
+        "半径内无敌人仍可释放，仅获得引动并重置计时",
+        "地脉引动不可叠加，重复释放只刷新至6秒",
+        "护盾仍受750上限限制",
+    ):
+        assert phrase in description, "地脉守望技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "地脉震荡 每3秒自触发；半径80所有敌方115%基础攻击物理（22→25）；实际伤害英雄×50%/非英雄×25%转岩盾（向下取整）；上限750；无敌人不伤害不盾；被控照常；引动时1.5秒/160%（22→35）",
+        "岩甲 每100当前护盾使自身受到所有伤害-4%（上限20%/护盾≥500）；护盾归零失效；优先扣盾再扣血；护盾变动即重算",
+        "大地崩裂 MP满100清零；半径150所有敌方275%基础攻击物理（22→60）+眩晕1秒；获得6秒引动（1.5秒/35）并重置震荡计时1.5；无敌人仍引动/重置",
+        "地脉引动 持续6秒；不可叠加，重复释放仅刷新至6秒；护盾仍受750上限",
+        "主动充能 每次普攻命中敌方目标+8，上限100；释放清零",
+    ):
+        assert phrase in rows_text, "地脉守望技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        shield=0.0,
+        caster_pos=(500.0, 500.0),
+        enemies=None,
+        design_summons=None,
+    ):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, caster_pos, owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1500.0
+        caster.hp = 1500.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.true_shield = float(shield)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (540.0, 500.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 20 + index, pos, owner_id=2
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["design_summons"] = []
+        summons = []
+        for spec in design_summons or []:
+            owner = targets[spec.get("owner_index", 0)] if targets else Character(
+                "DesignRole79_outlaw", id_base + 90, (700.0, 700.0), owner_id=2
+            )
+            summon = game.DesignSummon(owner, "wolf", spec["pos"])
+            summon.hp = float(spec.get("hp", summon.hp))
+            summon.max_hp = float(spec.get("max_hp", summon.max_hp))
+            state["design_summons"].append(summon)
+            summons.append(summon)
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, targets, summons
+
+    # 地脉震荡：英雄50%转盾、召唤物25%转盾，取整合并；无敌人不伤害不盾
+    state0, caster0, enemies0, summons0 = build(
+        160001,
+        design_summons=[{"pos": (550.0, 500.0), "hp": 5000.0, "max_hp": 5000.0}],
+    )
+    target0 = enemies0[0]
+    summon0 = summons0[0]
+    caster0.ley_quake(state0)
+    assert abs(target0.hp - 4975.0) < 1e-6, "22×1.15=25.3→25"
+    assert abs(summon0.hp - 4975.0) < 1e-6
+    assert abs(caster0.true_shield - 18.0) < 1e-6, "25×50%+25×25%=18.75→18"
+    state0b, caster0b, _e0b, _s0b = build(160002, enemies=[])
+    caster0b.ley_quake(state0b)
+    assert abs(caster0b.true_shield) < 1e-6, "无敌人不产生护盾"
+    # 护盾上限750
+    state0c, caster0c, _e0c, _s0c = build(
+        160003,
+        shield=740.0,
+        design_summons=[{"pos": (550.0, 500.0), "hp": 5000.0, "max_hp": 5000.0}],
+    )
+    caster0c.ley_quake(state0c)
+    assert abs(caster0c.true_shield - 750.0) < 1e-6
+
+    # 岩甲：每100盾4%，最高20%，含真伤；护盾优先扣除；盾破立即失效
+    state1, caster1, _enemies1, _summons1 = build(160011, shield=500.0)
+    hp1 = caster1.hp
+    caster1.take_damage(100.0, damage_type="design_physical_probe", game_state=state1)
+    assert abs(caster1.hp - hp1) < 1e-6
+    assert abs(caster1.true_shield - 420.0) < 1e-6, "500盾-20%→80伤害，盾500→420"
+    caster1.take_damage(100.0, damage_type="true_probe", game_state=state1)
+    assert abs(caster1.hp - hp1) < 1e-6
+    assert abs(caster1.true_shield - 336.8) < 1e-6, "护盾降至420后岩甲重算16.8%，真伤也减"
+    # 200盾：8%减伤
+    state1b, caster1b, _e1b, _s1b = build(160012, shield=200.0)
+    caster1b.take_damage(100.0, damage_type="design_physical_probe", game_state=state1b)
+    assert abs(caster1b.true_shield - 108.0) < 1e-6, "200盾-8%→92，盾→108"
+    # 100盾：4%减伤；伤害192，盾吸收100，生命-92
+    state1c, caster1c, _e1c, _s1c = build(160013, shield=100.0)
+    hp1c = caster1c.hp
+    caster1c.take_damage(200.0, damage_type="design_physical_probe", game_state=state1c)
+    assert abs(caster1c.true_shield) < 1e-6
+    assert abs(caster1c.hp - (hp1c - 92.0)) < 1e-6
+    # 护盾归零后岩甲失效
+    hp1c = caster1c.hp
+    caster1c.take_damage(100.0, damage_type="design_physical_probe", game_state=state1c)
+    assert abs(caster1c.hp - (hp1c - 100.0)) < 1e-6
+    # 重新获得护盾，按当前值恢复减伤
+    caster1c.true_shield = 250.0
+    caster1c.take_damage(100.0, damage_type="design_physical_probe", game_state=state1c)
+    assert abs(caster1c.true_shield - 160.0) < 1e-6, "250盾减10%→90"
+
+    # 震荡被控照常触发；3秒间隔；引动1.5秒/35伤害
+    state2, caster2, enemies2, _summons2 = build(160021)
+    target2 = enemies2[0]
+    caster2.stun_timer = 1.0
+    caster2.root_timer = 1.0
+    caster2.silence_timer = 1.0
+    caster2.design_ley_quake_timer = 0.1
+    caster2.update_ley(0.1, state2)
+    assert abs(target2.hp - 4975.0) < 1e-6, "被控仍震荡"
+    assert abs(caster2.design_ley_quake_timer - 3.0) < 1e-6
+    caster2.stun_timer = 0.0
+    caster2.root_timer = 0.0
+    caster2.silence_timer = 0.0
+    caster2.design_ley_empower = 6.0
+    caster2.design_ley_quake_timer = 0.1
+    caster2.update_ley(0.1, state2)
+    assert abs(target2.hp - (4975.0 - 35.0)) < 1e-6, "引动22×1.6=35.2→35"
+    assert abs(caster2.design_ley_quake_timer - 1.5) < 1e-6
+
+    # 普攻命中+8；主动99失败；无敌人满充能仍可释放并重置计时
+    state3, caster3, enemies3, _summons3 = build(160031, caster_pos=(500.0, 500.0))
+    target3 = enemies3[0]
+    caster3.fire_basic_attack(target3, state3)
+    assert abs(caster3.mp - 8.0) < 1e-6
+    assert abs(target3.hp - (5000.0 - 22.0)) < 1e-6
+    state4, caster4, enemies4, _summons4 = build(160041, mp=99.0)
+    target4 = enemies4[0]
+    caster4.design_ley_quake_timer = 2.0
+    caster4.cast_skill(state4)
+    assert abs(caster4.mp - 99.0) < 1e-6
+    assert abs(target4.hp - 5000.0) < 1e-6
+    assert abs(caster4.design_ley_empower) < 1e-6
+    assert abs(caster4.design_ley_quake_timer - 2.0) < 1e-6
+    state5, caster5, _enemies5, _summons5 = build(160051, mp=100.0, enemies=[])
+    caster5.design_ley_quake_timer = 2.0
+    caster5.cast_skill(state5)
+    assert abs(caster5.mp) < 1e-6
+    assert abs(caster5.design_ley_empower - 6.0) < 1e-6
+    assert abs(caster5.design_ley_quake_timer - 1.5) < 1e-6
+    assert abs(caster5.true_shield) < 1e-6
+
+    # 主动：半径150伤害60眩晕1秒；引动6秒；重置震荡计时1.5；重复只刷新
+    state6, caster6, enemies6, _summons6 = build(
+        160061,
+        mp=100.0,
+        enemies=[
+            (5000.0, 5000.0, (650.0, 500.0)),
+            (5000.0, 5000.0, (652.0, 500.0)),
+        ],
+    )
+    inside6, outside6 = enemies6
+    caster6.design_ley_quake_timer = 2.5
+    caster6.cast_skill(state6)
+    assert abs(caster6.mp) < 1e-6
+    assert abs(inside6.hp - (5000.0 - 60.0)) < 1e-6, "150边界内"
+    assert abs(outside6.hp - 5000.0) < 1e-6, "150外"
+    assert abs(inside6.stun_timer - 1.0) < 1e-6
+    assert abs(caster6.design_ley_empower - 6.0) < 1e-6
+    assert abs(caster6.design_ley_quake_timer - 1.5) < 1e-6
+    assert abs(caster6.true_shield) < 1e-6, "主动不补盾"
+    # 引动中再次释放：刷新6秒，不叠加，计时重置
+    caster6.mp = 100.0
+    caster6.design_ley_empower = 1.2
+    caster6.design_ley_quake_timer = 0.5
+    caster6.cast_skill(state6)
+    assert abs(caster6.design_ley_empower - 6.0) < 1e-6
+    assert abs(caster6.design_ley_quake_timer - 1.5) < 1e-6
+    assert abs(inside6.hp - (5000.0 - 60.0 - 60.0)) < 1e-6
+
+    print("[ley] 地脉守望重做 OK（震荡/岩盾岩甲 / 主动60+1秒晕 / 引动重置）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -22678,5 +22926,6 @@ if __name__ == "__main__":
     check_ammo_relay_rework()
     check_scattergunner_rework()
     check_needle_runner_rework()
+    check_leywarden_rework()
     check_boss_portraits()
     print("ALL PASS")

@@ -4862,7 +4862,13 @@ TOKEN_DAMAGE_ROWS = {
         ("重力伤害", "每 {ASTRAL_GRAVITY_TICK_INTERVAL:g} 秒造成 {ASTRAL_GRAVITY_DAMAGE_RATIO:.0%} 攻击力法术伤害"),
         ("虚化体质", "每 {ASTRAL_DODGE_MIN_INTERVAL:g} 秒获得 {ASTRAL_DODGE_DURATION:g} 秒 100% 闪避伤害"),
     ],
-    "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
+    "earth_sunder": [
+        ("地脉震荡", "每3秒自触发；半径80所有敌方115%基础攻击物理（22→25）；实际伤害英雄×50%/非英雄×25%转岩盾（向下取整）；上限750；无敌人不伤害不盾；被控照常；引动时1.5秒/160%（22→35）"),
+        ("岩甲", "每100当前护盾使自身受到所有伤害-4%（上限20%/护盾≥500）；护盾归零失效；优先扣盾再扣血；护盾变动即重算"),
+        ("大地崩裂", "MP满100清零；半径150所有敌方275%基础攻击物理（22→60）+眩晕1秒；获得6秒引动（1.5秒/35）并重置震荡计时1.5；无敌人仍引动/重置"),
+        ("地脉引动", "持续6秒；不可叠加，重复释放仅刷新至6秒；护盾仍受750上限"),
+        ("主动充能", "每次普攻命中敌方目标+8，上限100；释放清零"),
+    ],
     "break_mark": [
         ("破军追击", "普攻命中任意敌方目标后，对全场带破单位按各自破层数打n段追击；每段50%基础攻击=12；独立结算/不叠破/不消耗/不触发/不回MP"),
         ("见血", "目标每层破使自身对其所有伤害+5%（含追击/主动/真伤，最多4层+20%）"),
@@ -7204,6 +7210,7 @@ LEY_JOB_NAME = "DesignRole160_leywarden"
 LEY_QUAKE_INTERVAL = 3.0
 LEY_QUAKE_RADIUS = 80.0
 LEY_QUAKE_DAMAGE = 25.0
+LEY_QUAKE_ATTACK_RATIO = 1.15
 LEY_SHIELD_RATIO = 0.5
 LEY_SHIELD_CAP_RATIO = 0.50
 LEY_MINION_SHIELD_RATIO = 0.5
@@ -7215,6 +7222,10 @@ LEY_SUNDER_STUN = 1.0
 LEY_EMPOWER_DURATION = 6.0
 LEY_EMPOWER_INTERVAL = 1.5
 LEY_EMPOWER_DAMAGE = 35.0
+LEY_EMPOWER_ATTACK_RATIO = 1.60
+LEY_SUNDER_ATTACK_RATIO = 2.75
+LEY_CHARGE_MAX = 100.0
+LEY_CHARGE_PER_ATTACK = 8.0
 LEY_COLOR = (166, 128, 92)
 LEY_COLOR_DEEP = (108, 80, 54)
 
@@ -7617,6 +7628,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole149_resonance_chanter": 100.0,
     # 159 针刺游骑：主动充能/MP上限100（每发命中+0.5）
     "DesignRole159_needle_runner": 100.0,
+    # 160 地脉守望：主动充能/MP上限100（每次普攻命中+8）
+    "DesignRole160_leywarden": 100.0,
     # 163 三相咒士：普攻命中 +10 点，上限 100（10 次命中充满）
     "DesignRole163_triad_hexer": 100.0,
     # 54 小丑：技能固定 60 MP，每次普攻固定回复 5 MP
@@ -7653,6 +7666,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole139_aether_savant": 6.0,
     # 97 均衡判官：每次普攻命中固定+10主动充能
     "DesignRole97_equilibrium_arbiter": 10.0,
+    # 160 地脉守望：每次普攻命中固定+8主动充能
+    "DesignRole160_leywarden": 8.0,
     # 142 审判悬剑者：每次普攻命中固定+10主动充能
     "DesignRole142_verdict_bearer": 10.0,
     # 143 不死葬仪者：每次普攻命中固定+8主动充能
