@@ -4863,7 +4863,13 @@ TOKEN_DAMAGE_ROWS = {
         ("虚化体质", "每 {ASTRAL_DODGE_MIN_INTERVAL:g} 秒获得 {ASTRAL_DODGE_DURATION:g} 秒 100% 闪避伤害"),
     ],
     "earth_sunder": [("裂地伤害", "{LEY_SUNDER_DAMAGE:g}")],
-    "break_mark": [("破标记技能伤害", "{BREAK_SKILL_DAMAGE:g}")],
+    "break_mark": [
+        ("破军追击", "普攻命中任意敌方目标后，对全场带破单位按各自破层数打n段追击；每段50%基础攻击=12；独立结算/不叠破/不消耗/不触发/不回MP"),
+        ("见血", "目标每层破使自身对其所有伤害+5%（含追击/主动/真伤，最多4层+20%）"),
+        ("破绽印记", "MP满100释放清零；所有未带破单位各受165%基础攻击法伤（24→39）并+1层；全带破则层数最低者受同伤+1层（同层选生命比例最低）"),
+        ("破标记", "上限4层/持续12秒，获得时刷新全部层数；技能不消耗层数；对召唤物/装置同样生效"),
+        ("主动充能", "每次普攻命中敌方目标+10，上限100，释放清零；追击不充能"),
+    ],
     "frost_coffin": [("冰棺伤害", "{FROST_COFFIN_DAMAGE:g}（法术）")],
     "snowball": [("雪球首段伤害", "{SNOWBALL_FIRST_DAMAGE:g}")],
     "flying_swords": [
@@ -5271,7 +5277,13 @@ def get_skill_damage_rows(job_name):
             ("主动充能", "每次普攻命中敌方目标+8，上限100，释放清零"),
         ])
     elif job_name == "DesignRole156_breakpoint_duelist":
-        rows.append(("追击伤害", "攻击力 × 破层数"))
+        rows.extend([
+            ("破军追击", "普攻命中任意敌方目标后，对全场带破单位按各自破层数打n段追击；每段50%基础攻击=12；独立结算/不叠破/不消耗/不触发/不回MP"),
+            ("见血", "目标每层破使自身对其所有伤害+5%（含追击/主动/真伤，最多4层+20%）"),
+            ("破绽印记", "MP满100释放清零；所有未带破单位各受165%基础攻击法伤（24→39）并+1层；全带破则层数最低者受同伤+1层（同层选生命比例最低）"),
+            ("破标记", "上限4层/持续12秒，获得时刷新全部层数；技能不消耗层数；对召唤物/装置同样生效"),
+            ("主动充能", "每次普攻命中敌方目标+10，上限100，释放清零；追击不充能"),
+        ])
     elif job_name == "DesignRole153_battle_medic":
         rows.extend([
             ("战地包扎", "圣拳命中敌方英雄：实际伤害60%自愈（取整），溢出转自身战伤；120内最低血友方英雄等量治疗，溢出转自身战伤；非英雄仅受伤；不触发MP"),
@@ -7243,6 +7255,9 @@ BREAK_MARK_DURATION = 12.0
 BREAK_CHASE_RATIO = 0.5
 BREAK_EXPOSE_PER_STACK = 0.05
 BREAK_SKILL_DAMAGE = 40.0
+BREAK_SKILL_ATTACK_RATIO = 1.65
+BREAKPOINT_CHARGE_MAX = 100.0
+BREAKPOINT_CHARGE_PER_ATTACK = 10.0
 BREAK_COLOR = (240, 176, 96)
 BREAK_COLOR_DEEP = (168, 108, 52)
 FROSTCOFFIN_JOB_NAME = "DesignRole155_frost_coffin_mage"
@@ -7537,6 +7552,8 @@ MP_CAP_ROLE_OVERRIDES = {
     "DesignRole152_rampart_breaker": 100.0,
     # 153 圣拳战医：主动充能/MP上限100（每次普攻命中+10）
     "DesignRole153_battle_medic": 100.0,
+    # 156 破军剑客：主动充能/MP上限100（每次普攻命中+10）
+    "DesignRole156_breakpoint_duelist": 100.0,
     # 141 蓝律巫祝：靠干扰他人 MP 为生，自身给更厚的槽
     "DesignRole141_mana_jurist": 130.0,
     # 巨兽：挨打频率极高，80 点池子会被固定抽蓝过度克制，回调到 90
@@ -7629,6 +7646,8 @@ MP_RATE_ROLE_OVERRIDES = {
     "DesignRole152_rampart_breaker": 8.0,
     # 153 圣拳战医：每次普攻命中敌方固定+10主动充能
     "DesignRole153_battle_medic": 10.0,
+    # 156 破军剑客：每次普攻命中敌方固定+10主动充能
+    "DesignRole156_breakpoint_duelist": 10.0,
 }
 
 

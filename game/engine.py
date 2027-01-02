@@ -1681,6 +1681,8 @@ class Summon(_TargetableProps):
     def __init__(self, owner, pos, summon_type="basic"):
         self.owner = owner
         self.owner_id = owner.owner_id
+        self.design_break_mark = 0
+        self.design_break_mark_timer = 0.0
         self.pos = pygame.Vector2(pos)
         self.vel = random_unit_vector() * 90.0
         self.radius = 8
@@ -1719,6 +1721,14 @@ class Summon(_TargetableProps):
         ):
             amount *= source.rampart_damage_multiplier()
             amount = float(math.floor(amount + 1e-9))
+        if (
+            source is not None
+            and callable(getattr(source, "is_breakpoint_duelist", None))
+            and source.is_breakpoint_duelist()
+        ):
+            if getattr(self, "design_break_mark", 0) > 0:
+                amount *= 1.0 + self.design_break_mark * BREAK_EXPOSE_PER_STACK
+            amount = float(math.floor(amount + 1e-9))
         pre_damage_hp = self.hp
         self.hp -= amount
         handle_equilibrium_thresholds(self, pre_damage_hp, source if hasattr(source, "on_damage_dealt") else getattr(source, "owner", None), game_state, ignore_equilibrium_thresholds=ignore_equilibrium_thresholds)
@@ -1753,6 +1763,13 @@ class Summon(_TargetableProps):
     def update(self, dt, game_state):
         if not self.alive:
             return
+        if self.design_break_mark > 0:
+            self.design_break_mark_timer = max(
+                0.0, self.design_break_mark_timer - dt
+            )
+            if self.design_break_mark_timer <= 1e-9:
+                self.design_break_mark = 0
+                self.design_break_mark_timer = 0.0
 
         self.lifetime -= dt
         if self.lifetime <= 0:
@@ -4310,6 +4327,8 @@ class DesignSummon(_TargetableProps):
         self.owner = owner
         self.owner_id = owner.owner_id
         self.job_name = None
+        self.design_break_mark = 0
+        self.design_break_mark_timer = 0.0
         self.summon_type = summon_type
         self.source_character = source_character
         self.pos = pygame.Vector2(pos)
@@ -4487,6 +4506,14 @@ class DesignSummon(_TargetableProps):
         ):
             amount *= source.rampart_damage_multiplier()
             amount = float(math.floor(amount + 1e-9))
+        if (
+            source is not None
+            and callable(getattr(source, "is_breakpoint_duelist", None))
+            and source.is_breakpoint_duelist()
+        ):
+            if getattr(self, "design_break_mark", 0) > 0:
+                amount *= 1.0 + self.design_break_mark * BREAK_EXPOSE_PER_STACK
+            amount = float(math.floor(amount + 1e-9))
         pre_damage_hp = self.hp
         self.hp -= amount
         handle_equilibrium_thresholds(self, pre_damage_hp, source if hasattr(source, "on_damage_dealt") else getattr(source, "owner", None), game_state, ignore_equilibrium_thresholds=ignore_equilibrium_thresholds)
@@ -4615,6 +4642,13 @@ class DesignSummon(_TargetableProps):
             return
         if game_state.get("global_time_stop_timer", 0.0) > 0 and self.owner_id != game_state.get("global_time_stop_owner"):
             return
+        if self.design_break_mark > 0:
+            self.design_break_mark_timer = max(
+                0.0, self.design_break_mark_timer - dt
+            )
+            if self.design_break_mark_timer <= 1e-9:
+                self.design_break_mark = 0
+                self.design_break_mark_timer = 0.0
         self.lifetime -= dt
         if self.lifetime <= 1e-9:
             self.alive = False
@@ -5838,9 +5872,9 @@ def fire_design_basic_attack(attacker, target, game_state):
         for unit in get_targetables(game_state):
             if not unit.alive or unit.owner_id == attacker.owner_id:
                 continue
-            if not isinstance(unit, Character):
-                continue
-            attacker.break_chase_strike(unit, base_damage, game_state)
+            attacker.break_chase_strike(unit, attacker.base_attack_damage, game_state)
+        if dealt > 0:
+            attacker.gain_mp(BREAKPOINT_CHARGE_PER_ATTACK, "break_hit")
         attacker.attack_cooldown = attacker.get_basic_attack_cooldown()
         attacker.on_attack_committed()
         return
@@ -8430,25 +8464,41 @@ def cast_design_skill(caster, game_state, token=None):
         caster.begin_ammo_support()
         spawn_attack_impact(game_state, caster.pos, AMMO_COLOR, radius=28, thickness=3, burst_count=16)
     elif token == "break_mark":
-        # 156 破军剑客【破绽印记】：给未带【破】的敌人各挂 1 层；若全带则给层数最低者 +1 层
+        # 156 破军剑客【破绽印记】：满充能释放；未带破者各受165%法伤并+1层；全带则层数最低者+1层
+        if caster.mp + 1e-6 < BREAKPOINT_CHARGE_MAX:
+            return False
+        caster.mp = 0.0
+        spawn_attack_impact(
+            game_state, caster.pos, BREAK_COLOR,
+            radius=60, thickness=3, burst_count=20,
+        )
         candidates = [
             unit
             for unit in get_targetables(game_state)
-            if unit.alive and unit.owner_id != caster.owner_id and isinstance(unit, Character)
+            if unit.alive and unit.owner_id != caster.owner_id
         ]
         if not candidates:
-            return False
+            return True
+        skill_damage = float(
+            math.floor(
+                float(caster.base_attack_damage) * BREAK_SKILL_ATTACK_RATIO + 1e-9
+            )
+        )
         unmarked = [unit for unit in candidates if int(getattr(unit, "design_break_mark", 0)) <= 0]
         if unmarked:
             for unit in unmarked:
-                unit.take_damage(BREAK_SKILL_DAMAGE, source=caster, damage_type="design_spell_break_mark", game_state=game_state)
+                unit.take_damage(skill_damage, source=caster, damage_type="design_spell_break_mark", game_state=game_state)
                 caster.apply_break_mark(unit, 1, game_state)
         else:
             lowest = min(
                 candidates,
-                key=lambda unit: (int(getattr(unit, "design_break_mark", 0)), (unit.pos - caster.pos).length_squared()),
+                key=lambda unit: (
+                    int(getattr(unit, "design_break_mark", 0)),
+                    unit.hp / max(1.0, unit.max_hp),
+                    (unit.pos - caster.pos).length_squared(),
+                ),
             )
-            lowest.take_damage(BREAK_SKILL_DAMAGE, source=caster, damage_type="design_spell_break_mark", game_state=game_state)
+            lowest.take_damage(skill_damage, source=caster, damage_type="design_spell_break_mark", game_state=game_state)
             caster.apply_break_mark(lowest, 1, game_state)
     elif token == "frost_coffin":
         # 155 霜棺巫师【冰封棺椁】：90 法伤 + 叠寒霜；寒霜 ≥3 层则冻结 3 秒并附加冰棺

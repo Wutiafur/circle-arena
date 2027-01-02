@@ -21198,6 +21198,284 @@ def check_battle_medic_rework():
     print("[medic] 圣拳战医重做 OK（英雄包扎 / 战伤无衰减 / 姿态240%+溅射 / 20每秒消耗）")
 
 
+def check_breakpoint_duelist_rework():
+    """破军剑客：破标记、见血增伤、追击与破绽印记。"""
+    from game.character import Character
+
+    job = "DesignRole156_breakpoint_duelist"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "破军剑客"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "近战"
+    assert data.get("display_attack_tag") == "近物"
+    assert abs(data["max_hp"] - 1250.0) < 1e-6
+    assert abs(data["attack_damage"] - 24.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.85) < 1e-6
+    assert abs(data["move_speed"] - 115.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0) - 10.0) < 1e-6
+    assert game.BREAK_MARK_MAX == 4
+    assert abs(game.BREAK_MARK_DURATION - 12.0) < 1e-6
+    assert abs(game.BREAK_CHASE_RATIO - 0.5) < 1e-6
+    assert abs(game.BREAK_EXPOSE_PER_STACK - 0.05) < 1e-6
+    assert abs(game.BREAK_SKILL_ATTACK_RATIO - 1.65) < 1e-6
+    assert abs(game.BREAKPOINT_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.BREAKPOINT_CHARGE_PER_ATTACK - 10.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in (
+        "每次普攻命中敌方目标回复 10 点主动充能",
+        "MP上限100",
+        "上限 100",
+    ):
+        assert phrase in charge_style, "破军剑客充能文案缺少: %s" % phrase
+    assert "每次攻击(每次普攻充能" not in charge_style
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "每次普攻命中任意敌方目标后立即触发",
+        "每个目标按自身【破】层数打出 n 段【追击】",
+        "每段为 50% 基础攻击力物理伤害（24×0.5=12）",
+        "不叠破、不消耗破、不再触发破军自身",
+        "不触发任何普攻类被动",
+        "也不提供MP充能",
+        "目标每有 1 层【破】，自身对其造成的所有伤害 +5%",
+        "含普攻、追击、主动、真实伤害",
+        "最多4层共+20%",
+        "165% 基础攻击力法术伤害（24×1.65=39.6，向下取整39）",
+        "层数最低者造成等额法术伤害并追加 1 层",
+        "层数相同选生命值比例最低者",
+        "【破】上限4层、持续12秒，获得新层时刷新全部层数",
+        "本技能不消耗已有层数",
+        "无敌人时仍会清空充能",
+    ):
+        assert phrase in description, "破军剑客技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "破军追击 普攻命中任意敌方目标后，对全场带破单位按各自破层数打n段追击；每段50%基础攻击=12；独立结算/不叠破/不消耗/不触发/不回MP",
+        "见血 目标每层破使自身对其所有伤害+5%（含追击/主动/真伤，最多4层+20%）",
+        "破绽印记 MP满100释放清零；所有未带破单位各受165%基础攻击法伤（24→39）并+1层；全带破则层数最低者受同伤+1层（同层选生命比例最低）",
+        "破标记 上限4层/持续12秒，获得时刷新全部层数；技能不消耗层数；对召唤物/装置同样生效",
+        "主动充能 每次普攻命中敌方目标+10，上限100，释放清零；追击不充能",
+    ):
+        assert phrase in rows_text, "破军剑客技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        enemies=None,
+        design_summons=None,
+    ):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, (300.0, 300.0), owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 1250.0
+        caster.hp = 1250.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (345.0, 300.0))]
+        ):
+            target = Character(
+                "DesignRole79_outlaw", id_base + 30 + index, pos, owner_id=2
+            )
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["design_summons"] = []
+        summons = []
+        for spec in design_summons or []:
+            owner = targets[spec.get("owner_index", 0)] if targets else Character(
+                "DesignRole79_outlaw", id_base + 90, (700.0, 700.0), owner_id=2
+            )
+            summon = game.DesignSummon(
+                owner, spec.get("summon_type", "wolf"), spec["pos"]
+            )
+            summon.hp = float(spec.get("hp", summon.hp))
+            summon.max_hp = float(spec.get("max_hp", summon.max_hp))
+            summon.design_break_mark = int(spec.get("mark", 0))
+            summon.design_break_mark_timer = float(spec.get("timer", 0.0))
+            state["design_summons"].append(summon)
+            summons.append(summon)
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, targets, summons
+
+    # 见血：每层+5%，常规/真实/普攻/追击/主动全部生效；非英雄同样
+    state0, caster0, targets0, _summons0 = build(156001)
+    target0 = targets0[0]
+    target0.design_break_mark = 1
+    target0.design_break_mark_timer = 12.0
+    target0.take_damage(100.0, source=caster0, damage_type="design_physical_probe", game_state=state0)
+    assert abs(target0.hp - 4895.0) < 1e-6, "1层+5%"
+    target0.take_damage(100.0, source=caster0, damage_type="true_probe", game_state=state0)
+    assert abs(target0.hp - 4790.0) < 1e-6, "真伤也吃见血"
+    target0.design_break_mark = 4
+    target0.take_damage(100.0, source=caster0, damage_type="design_spell_probe", game_state=state0)
+    assert abs(target0.hp - 4670.0) < 1e-6, "4层+20%"
+    other_source = Character("DesignRole79_outlaw", 156002, (360.0, 300.0), owner_id=1)
+    other_source.physical_resistance = 1.0
+    other_source.base_physical_resistance = 1.0
+    target0.take_damage(100.0, source=other_source, damage_type="design_physical_probe", game_state=state0)
+    assert abs(target0.hp - 4570.0) < 1e-6, "其他来源不吃见血"
+    # 召唤物见血
+    state0b, caster0b, _targets0b, summons0b = build(
+        156003, design_summons=[{"pos": (360.0, 300.0), "hp": 5000.0, "max_hp": 5000.0, "mark": 2}]
+    )
+    summons0b[0].take_damage(100.0, source=caster0b, damage_type="design_physical_probe", game_state=state0b)
+    assert abs(summons0b[0].hp - 4890.0) < 1e-6
+
+    # 普攻+追击：命中A(2层)；A/B(1层)/DesignSummon(2层)分别按层数追击
+    state1, caster1, targets1, summons1 = build(
+        156011,
+        enemies=[
+            (5000.0, 5000.0, (345.0, 300.0)),
+            (5000.0, 5000.0, (370.0, 300.0)),
+        ],
+        design_summons=[{"pos": (360.0, 320.0), "hp": 5000.0, "max_hp": 5000.0, "mark": 2, "timer": 12.0}],
+    )
+    a1, b1 = targets1
+    c1 = summons1[0]
+    a1.design_break_mark = 2
+    a1.design_break_mark_timer = 12.0
+    b1.design_break_mark = 1
+    b1.design_break_mark_timer = 12.0
+    caster1.mp = 0.0
+    caster1.fire_basic_attack(a1, state1)
+    assert abs(a1.hp - 4948.0) < 1e-6, "主伤26+追击2×13"
+    assert abs(b1.hp - 4988.0) < 1e-6, "追击1×12"
+    assert abs(c1.hp - 4974.0) < 1e-6, "召唤物追击2×13"
+    assert abs(caster1.mp - 10.0) < 1e-6, "追击不充能，仅主命中+10"
+    assert a1.design_break_mark == 2 and b1.design_break_mark == 1
+    assert c1.design_break_mark == 2
+    # 命中未带破目标也能触发全场追击；追击不叠破
+    state2, caster2, targets2, _summons2 = build(
+        156021,
+        enemies=[
+            (5000.0, 5000.0, (345.0, 300.0)),
+            (5000.0, 5000.0, (370.0, 300.0)),
+        ],
+    )
+    a2, b2 = targets2
+    b2.design_break_mark = 2
+    b2.design_break_mark_timer = 12.0
+    caster2.fire_basic_attack(a2, state2)
+    assert abs(a2.hp - 4976.0) < 1e-6, "主伤24，无追击"
+    assert abs(b2.hp - (5000.0 - 2 * 13.0)) < 1e-6, "2段追击26"
+    assert a2.design_break_mark == 0
+    assert b2.design_break_mark == 2
+    assert abs(caster2.mp - 10.0) < 1e-6
+
+    # 主动：99充能失败；无敌人仍清空；未带破全体39+1层，已带破不动
+    state3, caster3, targets3, _summons3 = build(156031, mp=99.0)
+    caster3.cast_skill(state3)
+    assert abs(caster3.mp - 99.0) < 1e-6
+    assert targets3[0].design_break_mark == 0
+    state4, caster4, _targets4, _summons4 = build(156041, mp=100.0, enemies=[])
+    caster4.cast_skill(state4)
+    assert abs(caster4.mp) < 1e-6
+    state5, caster5, targets5, summons5 = build(
+        156051,
+        mp=100.0,
+        enemies=[
+            (5000.0, 5000.0, (345.0, 300.0)),
+            (5000.0, 5000.0, (370.0, 300.0)),
+        ],
+        design_summons=[{"pos": (360.0, 320.0), "hp": 5000.0, "max_hp": 5000.0}],
+    )
+    a5, b5 = targets5
+    c5 = summons5[0]
+    b5.design_break_mark = 2
+    b5.design_break_mark_timer = 5.0
+    caster5.cast_skill(state5)
+    assert abs(caster5.mp) < 1e-6
+    assert abs(a5.hp - 4961.0) < 1e-6
+    assert a5.design_break_mark == 1
+    assert abs(c5.hp - 4961.0) < 1e-6
+    assert c5.design_break_mark == 1
+    assert abs(b5.hp - 5000.0) < 1e-6, "存在未带破时，已带破目标不受伤害"
+    assert b5.design_break_mark == 2
+    assert abs(b5.design_break_mark_timer - 5.0) < 1e-6, "不刷新已带破目标"
+
+    # 全部带破：选层数最低；同层选生命比例最低；伤害吃见血；+1层并刷新
+    state6, caster6, targets6, _summons6 = build(
+        156061,
+        mp=100.0,
+        enemies=[
+            (4000.0, 5000.0, (345.0, 300.0)),
+            (1000.0, 5000.0, (360.0, 300.0)),
+            (3000.0, 5000.0, (370.0, 300.0)),
+        ],
+    )
+    ea, eb, ec = targets6
+    ea.design_break_mark = 2; ea.design_break_mark_timer = 12.0
+    eb.design_break_mark = 1; eb.design_break_mark_timer = 5.0
+    ec.design_break_mark = 1; ec.design_break_mark_timer = 6.0
+    caster6.cast_skill(state6)
+    assert abs(eb.hp - 960.0) < 1e-6, "39×1.05=40.95→40"
+    assert eb.design_break_mark == 2
+    assert abs(eb.design_break_mark_timer - 12.0) < 1e-6
+    assert abs(ea.hp - 4000.0) < 1e-6 and ea.design_break_mark == 2
+    assert abs(ec.hp - 3000.0) < 1e-6 and ec.design_break_mark == 1
+    assert abs(ec.design_break_mark_timer - 6.0) < 1e-6
+    # 4层上限：追加仍为4并刷新；伤害按4层见血
+    state7, caster7, targets7, _summons7 = build(156071, mp=100.0)
+    target7 = targets7[0]
+    target7.design_break_mark = 4
+    target7.design_break_mark_timer = 1.0
+    caster7.cast_skill(state7)
+    assert abs(target7.hp - (5000.0 - 46.0)) < 1e-6, "39×1.2=46.8→46"
+    assert target7.design_break_mark == 4
+    assert abs(target7.design_break_mark_timer - 12.0) < 1e-6
+
+    # 破层上限/刷新/12秒到期；非英雄同样计时
+    state8, caster8, targets8, summons8 = build(
+        156081,
+        design_summons=[{"pos": (360.0, 300.0), "hp": 5000.0, "max_hp": 5000.0}],
+    )
+    t8 = targets8[0]
+    c8 = summons8[0]
+    caster8.apply_break_mark(t8, 5, state8)
+    assert t8.design_break_mark == 4
+    assert abs(t8.design_break_mark_timer - 12.0) < 1e-6
+    t8.design_break_mark_timer = 5.0
+    caster8.apply_break_mark(t8, 1, state8)
+    assert t8.design_break_mark == 4
+    assert abs(t8.design_break_mark_timer - 12.0) < 1e-6
+    caster8.apply_break_mark(c8, 1, state8)
+    assert c8.design_break_mark == 1
+    t8.update_break(12.1, state8)
+    assert t8.design_break_mark == 0
+    c8.update(12.1, state8)
+    assert c8.design_break_mark == 0
+
+    # 满充能自动释放；普攻命中+10
+    state9, caster9, targets9, _summons9 = build(156091, mp=100.0)
+    caster9.process_effects(0.05, state9)
+    assert abs(caster9.mp) < 1e-6
+    assert targets9[0].design_break_mark == 1
+    state10, caster10, targets10, _summons10 = build(156101, mp=95.0)
+    caster10.fire_basic_attack(targets10[0], state10)
+    assert abs(targets10[0].hp - 4976.0) < 1e-6
+    assert abs(getattr(caster10, "mp", 0.0) - 100.0) < 1e-6
+
+    print("[breakpoint] 破军剑客重做 OK（追击/见血5% / 破绽印记165%群体上破 / 4层12秒）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -21345,5 +21623,6 @@ if __name__ == "__main__":
     check_star_piercer_rework()
     check_rampart_breaker_rework()
     check_battle_medic_rework()
+    check_breakpoint_duelist_rework()
     check_boss_portraits()
     print("ALL PASS")

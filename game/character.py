@@ -121,19 +121,6 @@ def notify_chase_triggered(source, target):
         return
     _CHASE_NOTIFY_DEPTH += 1
     try:
-        # 「追击」阵营：同队 ≥2 人时，50% 概率再次触发追击，回复 20 HP，并使目标脆弱 2 秒
-        if (
-            getattr(source, "pursuit_faction_count", None) is not None
-            and source.pursuit_faction_count(game_state) >= 2
-            and random.random() < PURSUIT_RETRIGGER_CHANCE
-        ):
-            source.heal(PURSUIT_HEAL)
-            if hasattr(target, "apply_vulnerable"):
-                target.apply_vulnerable(PURSUIT_VULNERABLE_DURATION)
-            if hasattr(source, "break_chase_strike"):
-                source.break_chase_strike(target, source.get_current_basic_damage(), game_state)
-            if game_state is not None:
-                spawn_attack_impact(game_state, target.pos, BREAK_COLOR, radius=18, thickness=3, burst_count=10)
         for relay in relays:
             relay.consume_ammo_bullet(target, game_state)
     finally:
@@ -7424,6 +7411,7 @@ class Character:
             return
         target.design_break_mark = min(BREAK_MARK_MAX, int(target.design_break_mark) + max(1, int(stacks)))
         target.design_break_mark_timer = BREAK_MARK_DURATION
+        self.design_break_flash = 0.25
         if game_state is not None:
             spawn_attack_impact(game_state, target.pos, BREAK_COLOR, radius=14, thickness=2, burst_count=8)
 
@@ -7435,6 +7423,10 @@ class Character:
         if stacks <= 0:
             return 0.0
         total = 0.0
+        if game_state is not None:
+            game_state["beam_events"].append(
+                BeamEvent(self.pos, target.pos, BREAK_COLOR_DEEP)
+            )
         for _ in range(stacks):
             if not target.alive:
                 break
@@ -7472,7 +7464,8 @@ class Character:
         if self.design_break_mark <= 0:
             return
         self.design_break_mark_timer = max(0.0, self.design_break_mark_timer - dt)
-        if self.design_break_mark_timer == 0:
+        if self.design_break_mark_timer <= 1e-9:
+            self.design_break_mark_timer = 0.0
             self.design_break_mark = 0
 
     def is_ammo_relay(self):
@@ -9818,6 +9811,7 @@ class Character:
             and self.job_name != ARCAVER_JOB_NAME
             and self.job_name != RAMPART_JOB_NAME
             and self.job_name != MEDIC_JOB_NAME
+            and self.job_name != BREAKPOINT_JOB_NAME
             and not (
                 self.job_name == OATHWARDEN_JOB_NAME
                 and self.design_oath_link_timer > 0
@@ -11336,8 +11330,8 @@ class Character:
         # 158 破片枪手【碎甲】：单次霰弹多枚命中后受到伤害提升（上限 +20%）
         if self.design_scatter_break_timer > 0 and self.design_scatter_break_amp > 0 and not is_true_damage:
             damage *= 1.0 + self.design_scatter_break_amp
-        # 156 破军剑客【见血】：每层【破】使受到该角色的伤害 +4%
-        if source_character is not None and source_character.is_breakpoint_duelist() and self.design_break_mark > 0 and not is_true_damage:
+        # 156 破军剑客【见血】：每层【破】使受到该角色的所有伤害 +5%
+        if source_character is not None and source_character.is_breakpoint_duelist() and self.design_break_mark > 0:
             damage *= 1.0 + self.design_break_mark * BREAK_EXPOSE_PER_STACK
         # 155 霜棺巫师【寒霜侵蚀】：每层使受到的法术伤害 +3%
             if self.design_frost_chill > 0:
@@ -11592,6 +11586,7 @@ class Character:
                 ARCAVER_JOB_NAME,
                 RAMPART_JOB_NAME,
                 MEDIC_JOB_NAME,
+                BREAKPOINT_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -16500,6 +16495,46 @@ class Character:
             surface.blit(shell, shell.get_rect(center=center))
         if self.is_leywarden() and self.design_ley_empower > 0:
             pygame.draw.circle(surface, LEY_COLOR_DEEP, center, round(self.radius + 12), 2)
+        # 156 破军剑客：破标记斜向剑痕与灰白剑气
+        break_layers = int(getattr(self, "design_break_mark", 0))
+        if break_layers > 0:
+            for break_index in range(min(BREAK_MARK_MAX, break_layers)):
+                offset = (break_index - (min(BREAK_MARK_MAX, break_layers) - 1) / 2.0) * 5.0
+                start = (
+                    round(self.pos.x - self.radius * 0.9 + offset),
+                    round(self.pos.y - self.radius * 0.8 + offset * 0.3),
+                )
+                end = (
+                    round(self.pos.x + self.radius * 0.9 + offset),
+                    round(self.pos.y + self.radius * 0.8 + offset * 0.3),
+                )
+                pygame.draw.line(surface, (122, 38, 38), start, end, 2)
+                pygame.draw.line(surface, (216, 214, 204), start, end, 1)
+            pygame.draw.circle(
+                surface, (176, 74, 54),
+                center, round(self.radius + 6 + break_layers), 2,
+            )
+            for glint_index in range(break_layers):
+                glint_angle = math.tau * glint_index / max(1, break_layers) + self.design_break_mark_timer * 0.5
+                glint_pos = (
+                    round(self.pos.x + math.cos(glint_angle) * (self.radius + 9)),
+                    round(self.pos.y + math.sin(glint_angle) * (self.radius + 9)),
+                )
+                pygame.draw.circle(surface, (244, 228, 214), glint_pos, 2)
+        if self.is_breakpoint_duelist() and self.design_break_flash > 0:
+            flash_ratio = min(1.0, self.design_break_flash / 0.25)
+            pygame.draw.circle(
+                surface, (206, 62, 52),
+                center, round(self.radius + 8 + flash_ratio * 8), 2,
+            )
+            sword_tip = (
+                round(self.pos.x + self.radius + 18 + flash_ratio * 14),
+                round(self.pos.y - 6),
+            )
+            pygame.draw.line(
+                surface, (196, 48, 42),
+                (center[0] + self.radius, center[1] - 4), sword_tip, 3,
+            )
         # 153 圣拳战医：战伤条（脚下金色细条）+ 姿态光环
         if self.is_battle_medic():
             if self.design_medic_stance:
