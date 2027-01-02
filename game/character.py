@@ -813,6 +813,10 @@ class Character:
         # 163 三相咒士：寒冷层数（每层减速 + 受伤提升）
         self.design_cold_stacks = 0
         self.design_cold_timer = 0.0
+        self.design_triad_poison_stacks = 0
+        self.design_triad_poison_timer = 0.0
+        self.design_triad_burn_stacks = 0
+        self.design_triad_burn_timer = 0.0
         # 164 罪业术士：癫狂 / 最后癫狂 / 罪业
         self.design_hex_frenzy_timer = 0.0
         self.design_hex_last_frenzy = False
@@ -8223,7 +8227,7 @@ class Character:
             return
         self.design_cold_stacks = min(TRIAD_COLD_MAX, int(self.design_cold_stacks) + max(1, int(stacks)))
         self.design_cold_timer = TRIAD_COLD_DURATION
-        self.apply_slow(self.design_cold_stacks * TRIAD_COLD_SLOW_PER, 1.2)
+        self.apply_slow(self.design_cold_stacks * TRIAD_COLD_SLOW_PER, TRIAD_COLD_DURATION)
 
     def update_vampire(self, dt, game_state=None):
         """吸血鬼：大招持续伤害 + 每 3 秒自动吸血攻击。"""
@@ -8381,62 +8385,116 @@ class Character:
             return 0.0
         return self.design_cold_stacks * TRIAD_COLD_AMP_PER
 
+    def triad_clear_cold(self):
+        old_cold_slow = int(self.design_cold_stacks) * TRIAD_COLD_SLOW_PER
+        self.design_cold_stacks = 0
+        self.design_cold_timer = 0.0
+        if self.slow_timer > 0 and self.slow_factor <= old_cold_slow + 1e-6:
+            self.slow_factor = 0.0
+            self.slow_timer = 0.0
+
+    def triad_apply_poison(self, target, stacks=1):
+        """三相中毒：仅作为引爆计数，无持续伤害；3秒共享计时，刷新全部层。"""
+        if target is None or not getattr(target, "alive", False):
+            return False
+        if isinstance(target, Character) and target.is_triad_hexer():
+            return False
+        if not hasattr(target, "design_triad_poison_stacks"):
+            return False
+        target.design_triad_poison_stacks = int(target.design_triad_poison_stacks) + max(1, int(stacks))
+        target.design_triad_poison_timer = TRIAD_COLD_DURATION
+        return True
+
+    def triad_apply_burn(self, target, stacks=1):
+        """三相灼烧：仅作为引爆计数，无持续伤害；3秒共享计时，刷新全部层。"""
+        if target is None or not getattr(target, "alive", False):
+            return False
+        if isinstance(target, Character) and target.is_triad_hexer():
+            return False
+        if not hasattr(target, "design_triad_burn_stacks"):
+            return False
+        target.design_triad_burn_stacks = int(target.design_triad_burn_stacks) + max(1, int(stacks))
+        target.design_triad_burn_timer = TRIAD_COLD_DURATION
+        return True
+
+    def triad_apply_cold(self, target, stacks=1):
+        if target is None or not getattr(target, "alive", False):
+            return False
+        if isinstance(target, Character):
+            target.apply_cold(stacks)
+            return int(getattr(target, "design_cold_stacks", 0)) > 0
+        if not hasattr(target, "design_cold_stacks"):
+            return False
+        target.design_cold_stacks = min(
+            TRIAD_COLD_MAX, int(target.design_cold_stacks) + max(1, int(stacks))
+        )
+        target.design_cold_timer = TRIAD_COLD_DURATION
+        return True
+
     def triad_apply_random(self, target, game_state=None):
         """【三相轮转】：随机给目标上 1 层中毒 / 灼烧 / 寒冷。"""
         if target is None or not getattr(target, "alive", False):
             return None
+        if isinstance(target, Character) and target.is_triad_hexer():
+            return None
         roll = random.random()
         if roll < 1.0 / 3.0:
-            if hasattr(target, "add_poison_progress"):
-                target.add_poison_progress(1.0)
+            self.triad_apply_poison(target, 1)
             return "poison"
         if roll < 2.0 / 3.0:
-            if hasattr(target, "apply_hell_burn"):
-                target.apply_hell_burn(1, HELLBRINGER_BURN_DURATION, self, max_stacks=999)
+            self.triad_apply_burn(target, 1)
             return "burn"
-        if hasattr(target, "apply_cold"):
-            target.apply_cold(1)
+        self.triad_apply_cold(target, 1)
         return "cold"
 
     def triad_detonate(self, target, game_state=None):
-        """【三相引爆】：附加各 2 层后引爆全部三种层数，造成真实伤害。"""
+        """【三相引爆】：补各2层→结算真实引爆/三态额外→清空→寒冷定身。"""
         if target is None or not getattr(target, "alive", False):
             return 0.0
         gs = game_state if game_state is not None else runtime._LIVE_GAME_STATE
         # 1) 各附加 2 层
         for _ in range(TRIAD_DETONATE_STACKS):
-            if hasattr(target, "add_poison_progress"):
-                target.add_poison_progress(1.0)
-            if hasattr(target, "apply_hell_burn"):
-                target.apply_hell_burn(1, HELLBRINGER_BURN_DURATION, self, max_stacks=999)
-            if hasattr(target, "apply_cold"):
-                target.apply_cold(1)
+            self.triad_apply_poison(target, 1)
+            self.triad_apply_burn(target, 1)
+            self.triad_apply_cold(target, 1)
         # 2) 统计三种层数
-        poison_stacks = int(getattr(target, "poison_stacks", 0))
-        burn_stacks = len(getattr(target, "hell_burn_timers", []) or [])
+        poison_stacks = int(getattr(target, "design_triad_poison_stacks", 0))
+        burn_stacks = int(getattr(target, "design_triad_burn_stacks", 0))
         cold_stacks = int(getattr(target, "design_cold_stacks", 0))
         total = poison_stacks + burn_stacks + cold_stacks
         if total <= 0:
             return 0.0
-        damage = (
-            poison_stacks * TRIAD_POISON_PER_STACK
-            + burn_stacks * TRIAD_BURN_PER_STACK
-            + cold_stacks * TRIAD_COLD_PER_STACK
-        )
+        poison_per = float(math.floor(float(self.base_attack_damage) * 0.50 + 1e-9))
+        burn_per = float(math.floor(float(self.base_attack_damage) * 0.70 + 1e-9))
+        cold_per = float(math.floor(float(self.base_attack_damage) * 0.40 + 1e-9))
+        resonance_per = float(math.floor(float(self.base_attack_damage) * 0.25 + 1e-9))
+        damage = poison_stacks * poison_per + burn_stacks * burn_per + cold_stacks * cold_per
         # 3) 三态共鸣
         if poison_stacks >= 1 and burn_stacks >= 1 and cold_stacks >= 1:
-            damage += total * TRIAD_RESONANCE_PER_STACK
-            if hasattr(target, "apply_root"):
-                target.apply_root(TRIAD_ROOT_TIME)
-        # 4) 清空三种状态
-        target.poison_stacks = 0
-        target.poison_stack_progress = 0.0
-        target.hell_burn_timers = []
-        target.hell_burn_source = None
-        target.hell_burn_decay_timer = 0.0
-        target.design_cold_stacks = 0
-        target.design_cold_timer = 0.0
-        dealt = target.take_damage(damage, source=self, damage_type="true_triad_detonate", game_state=gs)
+            damage += total * resonance_per
+        # 4) 真实引爆：无视防御、所有减伤与护盾
+        dealt = target.take_damage(
+            float(math.floor(damage + 1e-9)),
+            source=self,
+            damage_type="true_triad_detonate",
+            game_state=gs,
+            ignore_shields=True,
+            ignore_damage_reductions=True,
+            force_floor=True,
+        )
+        # 5) 引爆后清空三种状态
+        target.design_triad_poison_stacks = 0
+        target.design_triad_poison_timer = 0.0
+        target.design_triad_burn_stacks = 0
+        target.design_triad_burn_timer = 0.0
+        if isinstance(target, Character):
+            target.triad_clear_cold()
+        else:
+            target.design_cold_stacks = 0
+            target.design_cold_timer = 0.0
+        # 6) 寒冷引爆后定身1秒（受控制免疫/减免影响）
+        if cold_stacks >= 1 and hasattr(target, "apply_root"):
+            target.apply_root(TRIAD_ROOT_TIME)
         if gs is not None:
             for tri_color in (TRIAD_POISON_COLOR, TRIAD_BURN_COLOR, TRIAD_COLD_COLOR):
                 spawn_attack_impact(gs, target.pos, tri_color, radius=26, thickness=3, burst_count=12)
@@ -8445,12 +8503,21 @@ class Character:
         return dealt
 
     def update_triad(self, dt):
-        """163 三相咒士：寒冷衰减。"""
-        if self.design_cold_stacks <= 0:
-            return
-        self.design_cold_timer = max(0.0, self.design_cold_timer - dt)
-        if self.design_cold_timer == 0:
-            self.design_cold_stacks = 0
+        """三相异常衰减：三种状态3秒共享计时，获得新层刷新全部层。"""
+        if self.design_triad_poison_stacks > 0:
+            self.design_triad_poison_timer = max(0.0, self.design_triad_poison_timer - dt)
+            if self.design_triad_poison_timer <= 1e-9:
+                self.design_triad_poison_stacks = 0
+                self.design_triad_poison_timer = 0.0
+        if self.design_triad_burn_stacks > 0:
+            self.design_triad_burn_timer = max(0.0, self.design_triad_burn_timer - dt)
+            if self.design_triad_burn_timer <= 1e-9:
+                self.design_triad_burn_stacks = 0
+                self.design_triad_burn_timer = 0.0
+        if self.design_cold_stacks > 0:
+            self.design_cold_timer = max(0.0, self.design_cold_timer - dt)
+            if self.design_cold_timer <= 1e-9:
+                self.triad_clear_cold()
 
     def update_campaign_effects(self, dt, game_state=None):
         """闯关模式【再生】增益：每秒回复最大生命的固定比例。"""
@@ -11264,7 +11331,7 @@ class Character:
             if damage <= 0:
                 return 0.0
         # 163 三相咒士【寒冷】：每层使受到伤害 +2%（最多 5 层 +10%）
-        if self.design_cold_stacks > 0 and not is_true_damage:
+        if self.design_cold_stacks > 0 and not ignore_damage_reductions:
             damage *= 1.0 + self.triad_cold_reduction()
         # 闯关模式【铁壁】增益：受到伤害降低
         if self.campaign_armor > 0 and not is_true_damage:
@@ -11273,12 +11340,12 @@ class Character:
         if self.is_hex_warlock() and self.hex_frenzied() and not is_true_damage:
             damage *= HEX_FRENZY_TAKEN_RATIO
         # 161 傀儡祭司【牵丝】：每具存活尸偶 -8% 受伤（上限 -32%），所有伤害
-        if self.is_necropuppeteer() and damage > 0:
+        if self.is_necropuppeteer() and damage > 0 and not ignore_damage_reductions:
             reduce_ratio = self.puppet_reduction(game_state)
             if reduce_ratio > 0:
                 damage *= max(0.0, 1.0 - reduce_ratio)
         # 160 地脉守望【岩甲】：每 100 点护盾 -4% 伤害（上限 -20%），需在护盾吸收前生效
-        if self.is_leywarden() and damage > 0:
+        if self.is_leywarden() and damage > 0 and not ignore_damage_reductions:
             armor = self.ley_armor_reduction()
             if armor > 0:
                 damage *= max(0.0, 1.0 - armor)
@@ -11435,7 +11502,7 @@ class Character:
         if self.design_ripple_guard_timer > 0:
             damage *= max(0.0, 1.0 - RIPPLE_ULT_REDUCTION)
         # 152 碎墙力士【蛮力】：每层受到所有伤害 -4%
-        if self.is_rampart_breaker() and self.design_rampart_rage > 0:
+        if self.is_rampart_breaker() and self.design_rampart_rage > 0 and not ignore_damage_reductions:
             damage *= max(0.0, 1.0 - self.design_rampart_rage * RAMPART_RAGE_REDUCTION_PER)
         # 152 碎墙力士【蛮力】：每层造成所有伤害 +6%
         if (
@@ -11545,10 +11612,10 @@ class Character:
         if self.design_vulnerable_timer > 0 and not is_true_damage:
             damage *= 1.0 + PURSUIT_VULNERABLE_AMP
         # 159 针刺游骑【针孔】：每层使受到的所有伤害 +4%
-        if self.design_needle_pinhole > 0:
+        if self.design_needle_pinhole > 0 and not ignore_damage_reductions:
             damage *= 1.0 + self.design_needle_pinhole * NEEDLE_PINHOLE_AMP
         # 158 破片枪手【碎甲】：单次霰弹多枚命中后受到伤害提升（上限 +20%）
-        if self.design_scatter_break_timer > 0 and self.design_scatter_break_amp > 0:
+        if self.design_scatter_break_timer > 0 and self.design_scatter_break_amp > 0 and not ignore_damage_reductions:
             damage *= 1.0 + self.design_scatter_break_amp
         # 156 破军剑客【见血】：每层【破】使受到该角色的所有伤害 +5%
         if source_character is not None and source_character.is_breakpoint_duelist() and self.design_break_mark > 0:
@@ -11813,6 +11880,7 @@ class Character:
                 LEY_JOB_NAME,
                 PUPPET_JOB_NAME,
                 COVER_JOB_NAME,
+                TRIAD_JOB_NAME,
             }
         ):
             damage = float(math.floor(damage))
@@ -16719,6 +16787,56 @@ class Character:
                 twin_offset = round(8 + self.design_twin_afterimage_timer * 26)
                 pygame.draw.circle(surface, TWINSHADE_SHADOW_COLOR, (center[0] - twin_offset, center[1]), self.radius, 1)
                 pygame.draw.circle(surface, TWINSHADE_BLADE_COLOR, (center[0] + twin_offset, center[1]), self.radius, 1)
+        # 163 三相咒士：目标三态异常可视化
+        triad_poison_vis = int(getattr(self, "design_triad_poison_stacks", 0))
+        triad_burn_vis = int(getattr(self, "design_triad_burn_stacks", 0))
+        triad_cold_vis = int(getattr(self, "design_cold_stacks", 0))
+        if triad_poison_vis > 0:
+            fog_ring = self.radius + 5 + min(6, triad_poison_vis) * 1.5
+            for fog_index in range(min(5, triad_poison_vis)):
+                fog_angle = math.tau * fog_index / max(1, min(5, triad_poison_vis)) + self.design_triad_poison_timer * 0.8
+                fog_pos = (
+                    round(self.pos.x + math.cos(fog_angle) * fog_ring),
+                    round(self.pos.y + math.sin(fog_angle) * fog_ring - 2),
+                )
+                pygame.draw.circle(surface, (92, 168, 82), fog_pos, 2)
+            pygame.draw.circle(surface, (118, 202, 96), center, round(fog_ring), 1)
+        if triad_burn_vis > 0:
+            flame_count = min(6, triad_burn_vis)
+            for flame_index in range(flame_count):
+                flame_angle = math.pi * (0.15 + 0.7 * flame_index / max(1, flame_count - 1))
+                flame_base = (
+                    round(self.pos.x + math.cos(flame_angle) * (self.radius * 0.65)),
+                    round(self.pos.y + self.radius * 0.45),
+                )
+                flame_tip = (
+                    flame_base[0],
+                    flame_base[1] - 8 - min(6, triad_burn_vis) * 0.6,
+                )
+                pygame.draw.line(surface, (240, 112, 66), flame_base, flame_tip, 2)
+                pygame.draw.line(surface, (255, 196, 104), flame_base, (flame_tip[0], flame_tip[1] + 3), 1)
+            pygame.draw.circle(surface, (236, 120, 72), center, round(self.radius + 4), 1)
+        if triad_cold_vis > 0:
+            for ice_index in range(min(5, triad_cold_vis)):
+                ice_angle = math.tau * ice_index / max(1, min(5, triad_cold_vis)) + math.pi * 0.25
+                ice_pos = (
+                    round(self.pos.x + math.cos(ice_angle) * (self.radius + 4)),
+                    round(self.pos.y + math.sin(ice_angle) * (self.radius + 4)),
+                )
+                pygame.draw.line(surface, (144, 208, 244), (ice_pos[0] - 2, ice_pos[1] - 2), (ice_pos[0] + 2, ice_pos[1] + 2), 1)
+                pygame.draw.line(surface, (196, 232, 252), (ice_pos[0] + 2, ice_pos[1] - 2), (ice_pos[0] - 2, ice_pos[1] + 2), 1)
+            pygame.draw.circle(surface, (130, 198, 238), center, round(self.radius + 6), 1)
+        # 163 三相咒士：三色免疫屏障/轮转球
+        if self.is_triad_hexer():
+            for orb_index, orb_color in enumerate((TRIAD_POISON_COLOR, TRIAD_BURN_COLOR, TRIAD_COLD_COLOR)):
+                orb_angle = math.tau * orb_index / 3 + self.get_current_basic_damage() * 0.04
+                orb_pos = (
+                    round(self.pos.x + math.cos(orb_angle) * (self.radius + 17)),
+                    round(self.pos.y + math.sin(orb_angle) * (self.radius + 17)),
+                )
+                pygame.draw.circle(surface, orb_color, orb_pos, 3)
+                pygame.draw.circle(surface, (218, 240, 232), orb_pos, 1)
+            pygame.draw.circle(surface, (150, 210, 190), center, round(self.radius + 10), 1)
         # 162 协同射手：双管/弹匣/协同冷却/流弹枪口
         if self.is_cover_gunner():
             if self.design_cover_flash > 0:

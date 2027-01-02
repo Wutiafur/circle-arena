@@ -23351,6 +23351,323 @@ def check_cover_gunner_rework():
     print("[cover] 协同射手重做 OK（子弹事件 / 协同21 / 流弹5% / 主动全场21）")
 
 
+def check_triad_hexer_rework():
+    """三相咒士：三相免疫、随机轮转、寒冷减益与三相引爆。"""
+    from game.character import Character
+    import game.character as character_module
+
+    job = "DesignRole163_triad_hexer"
+    data = game.get_pokedex_data(job)
+    config = game.JOB_DEFS[job]
+    assert data.get("display_name") == "三相咒士"
+    assert data.get("category") == "输出"
+    assert data.get("display_attack_type") == "远程"
+    assert data.get("display_attack_tag") == "远法"
+    assert abs(data["max_hp"] - 850.0) < 1e-6
+    assert abs(data["attack_damage"] - 20.0) < 1e-6
+    assert abs(data["attack_interval"] - 0.8) < 1e-6
+    assert abs(data["move_speed"] - 115.0) < 1e-6
+    assert abs(config.get("max_mp", 0.0) - 100.0) < 1e-6
+    assert config.get("mp_mode") == "attack_count"
+    assert abs(config.get("mp_rate", 0.0)) < 1e-6
+    assert game.TRIAD_COLD_MAX == 5
+    assert abs(game.TRIAD_COLD_DURATION - 3.0) < 1e-6
+    assert abs(game.TRIAD_COLD_SLOW_PER - 0.06) < 1e-6
+    assert abs(game.TRIAD_COLD_AMP_PER - 0.02) < 1e-6
+    assert game.TRIAD_DETONATE_STACKS == 2
+    assert abs(game.TRIAD_POISON_PER_STACK - 10.0) < 1e-6
+    assert abs(game.TRIAD_BURN_PER_STACK - 14.0) < 1e-6
+    assert abs(game.TRIAD_COLD_PER_STACK - 8.0) < 1e-6
+    assert abs(game.TRIAD_RESONANCE_PER_STACK - 5.0) < 1e-6
+    assert abs(game.TRIAD_ROOT_TIME - 1.0) < 1e-6
+    assert abs(game.TRIAD_CHARGE_MAX - 100.0) < 1e-6
+    assert abs(game.TRIAD_CHARGE_PER_HIT - 10.0) < 1e-6
+    charge_style = data.get("display_mp_charge_style", "")
+    for phrase in ("回复 10 点主动充能", "MP上限100"):
+        assert phrase in charge_style, "三相咒士充能文案缺少: %s" % phrase
+    description = data.get("display_skill_description", "")
+    for phrase in (
+        "自身完全免疫【中毒】【灼烧】【寒冷】三种异常",
+        "免疫不消耗对方的技能释放与效果计数",
+        "等概率（各1/3）随机附加中毒/灼烧/寒冷1层",
+        "不造成任何持续伤害或常驻负面效果",
+        "每次获得新层刷新全部层数",
+        "寒冷最多5层、3秒，每层移速-6%、受到的所有伤害+2%（满5层+10%）",
+        "MP满100释放并清零",
+        "距离最近的敌方目标（含召唤物/装置）",
+        "依次附加中毒、灼烧、寒冷各2层（寒冷不超过5层上限）",
+        "真实伤害（无视防御、所有减伤与护盾）",
+        "中毒每层50%基础攻击力真实（20×0.5=10）",
+        "灼烧每层70%（20×0.7=14）",
+        "寒冷每层40%（20×0.4=8）",
+        "额外造成「总层数×25%基础攻击力」真实伤害（20×0.25=5/层）",
+        "引爆后清空全部三种状态",
+        "寒冷层数≥1时额外施加1秒定身",
+        "无敌人时仍清空充能、无效果",
+    ):
+        assert phrase in description, "三相咒士技能描述缺少: %s" % phrase
+    rows = game.get_skill_damage_rows(job)
+    rows_text = " ".join("%s %s" % (label, value) for label, value in rows)
+    for phrase in (
+        "三相免疫 完全免疫中毒/灼烧/寒冷（任何来源）；不获得层数/减速/受击增伤/DoT；不消耗对方技能",
+        "三相轮转 命中任意敌方目标等概率1/3上1层；毒/烧无上限/无DoT/3秒只作引爆计数；冷上限5/3秒/每层移速-6%+受到所有伤害+2%；新层刷新全部",
+        "三相引爆 MP满100清零；最近敌方目标补毒/烧/冷各2层（冷≤5）；真实伤害=毒×50%基础攻击+烧×70%+冷×40%（20→10/14/8），三态俱全额外总层数×25%（→5/层）",
+        "引爆规则 真实伤害无视防御/所有减伤/护盾；引爆后清空全部三态；冷≥1定身1秒；无目标仍清空充能",
+        "主动充能 每次普攻命中敌方目标+10，上限100；释放清零",
+    ):
+        assert phrase in rows_text, "三相咒士技能展示缺少: %s" % phrase
+
+    def build(
+        id_base,
+        mp=0.0,
+        caster_pos=(500.0, 500.0),
+        enemies=None,
+        design_summons=None,
+        enemy_role="DesignRole79_outlaw",
+    ):
+        state = game.create_game_state(12, False)
+        caster = Character(job, id_base, caster_pos, owner_id=1)
+        caster.spawn_fx_timer = 0.0
+        caster.max_hp = 850.0
+        caster.hp = 850.0
+        caster.max_mp = 100.0
+        caster.mp = float(mp)
+        caster.physical_resistance = 1.0
+        caster.spell_resistance = 1.0
+        caster.base_physical_resistance = 1.0
+        caster.base_spell_resistance = 1.0
+        units = [caster]
+        targets = []
+        for index, (hp, max_hp, pos) in enumerate(
+            enemies if enemies is not None else [(5000.0, 5000.0, (560.0, 500.0))]
+        ):
+            target = Character(enemy_role, id_base + 20 + index, pos, owner_id=2)
+            target.spawn_fx_timer = 0.0
+            target.max_hp = float(max_hp)
+            target.hp = float(hp)
+            target.physical_resistance = 1.0
+            target.spell_resistance = 1.0
+            target.base_physical_resistance = 1.0
+            target.base_spell_resistance = 1.0
+            units.append(target)
+            targets.append(target)
+        state["characters"] = units
+        state["design_summons"] = []
+        summons = []
+        for spec in design_summons or []:
+            owner = targets[spec.get("owner_index", 0)] if targets else Character(
+                "DesignRole79_outlaw", id_base + 90, (700.0, 700.0), owner_id=2
+            )
+            summon = game.DesignSummon(owner, "wolf", spec["pos"])
+            summon.hp = float(spec.get("hp", summon.hp))
+            summon.max_hp = float(spec.get("max_hp", summon.max_hp))
+            state["design_summons"].append(summon)
+            summons.append(summon)
+        state["weapon_orbs"] = []
+        state["elapsed_time"] = 0.0
+        return state, caster, targets, summons
+
+    # 三相免疫：中毒/灼烧/寒冷均不获得、不减速
+    state0, caster0, _targets0, _summons0 = build(163001)
+    caster0.add_poison_progress(5.0)
+    caster0.apply_hell_burn(3, 3.0, None)
+    caster0.apply_cold(3)
+    assert caster0.poison_stacks == 0 and abs(caster0.poison_stack_progress) < 1e-6
+    assert len(caster0.hell_burn_timers) == 0
+    assert caster0.design_cold_stacks == 0
+    assert abs(caster0.slow_factor) < 1e-6
+    caster0.triad_apply_poison(caster0, 2)
+    caster0.triad_apply_burn(caster0, 2)
+    caster0.triad_apply_cold(caster0, 2)
+    assert caster0.design_triad_poison_stacks == 0
+    assert caster0.design_triad_burn_stacks == 0
+    assert caster0.design_cold_stacks == 0
+
+    # 随机轮转等概率：毒/烧/冷各1层，3秒刷新
+    old_random = character_module.random.random
+    try:
+        state1, caster1, targets1, _summons1 = build(163011)
+        target1 = targets1[0]
+        character_module.random.random = lambda: 0.0
+        assert caster1.triad_apply_random(target1, state1) == "poison"
+        assert target1.design_triad_poison_stacks == 1
+        assert abs(target1.design_triad_poison_timer - 3.0) < 1e-6
+        character_module.random.random = lambda: 0.5
+        assert caster1.triad_apply_random(target1, state1) == "burn"
+        assert target1.design_triad_burn_stacks == 1
+        assert abs(target1.design_triad_burn_timer - 3.0) < 1e-6
+        character_module.random.random = lambda: 0.9
+        assert caster1.triad_apply_random(target1, state1) == "cold"
+        assert target1.design_cold_stacks == 1
+        assert abs(target1.design_cold_timer - 3.0) < 1e-6
+    finally:
+        character_module.random.random = old_random
+
+    # 中毒/灼烧只作为引爆计数：不造成任何持续伤害；新层刷新全部；3秒清空
+    state2, caster2, targets2, _summons2 = build(163021)
+    target2 = targets2[0]
+    caster2.triad_apply_poison(target2, 3)
+    hp2 = target2.hp
+    target2.update_triad(2.0)
+    assert target2.design_triad_poison_stacks == 3
+    assert abs(target2.hp - hp2) < 1e-6, "中毒无持续伤害"
+    caster2.triad_apply_poison(target2, 1)
+    assert target2.design_triad_poison_stacks == 4
+    assert abs(target2.design_triad_poison_timer - 3.0) < 1e-6, "新层刷新全部"
+    target2.update_triad(2.9)
+    assert target2.design_triad_poison_stacks == 4
+    target2.update_triad(0.2)
+    assert target2.design_triad_poison_stacks == 0
+    caster2.triad_apply_burn(target2, 2)
+    hp2 = target2.hp
+    target2.update_triad(1.0)
+    assert target2.design_triad_burn_stacks == 2
+    assert abs(target2.hp - hp2) < 1e-6, "灼烧无持续伤害"
+    target2.update_triad(2.1)
+    assert target2.design_triad_burn_stacks == 0
+
+    # 寒冷：上限5、每层减速6%/受到所有伤害+2%、3秒；刷新/清空减速
+    state3, caster3, targets3, _summons3 = build(163031)
+    target3 = targets3[0]
+    target3.apply_cold(2)
+    assert target3.design_cold_stacks == 2
+    assert abs(target3.design_cold_timer - 3.0) < 1e-6
+    assert abs(target3.slow_factor - 0.12) < 1e-6
+    assert abs(target3.slow_timer - 3.0) < 1e-6
+    target3.apply_cold(1)
+    assert target3.design_cold_stacks == 3
+    assert abs(target3.slow_factor - 0.18) < 1e-6
+    hp3 = target3.hp
+    target3.take_damage(100.0, damage_type="design_physical_probe", game_state=state3)
+    assert abs(target3.hp - (hp3 - 106.0)) < 1e-6, "3层寒冷+6%所有伤害"
+    hp3 = target3.hp
+    target3.take_damage(100.0, damage_type="true_probe", game_state=state3)
+    assert abs(target3.hp - (hp3 - 106.0)) < 1e-6, "寒冷增伤含真伤"
+    target3.apply_cold(5)
+    assert target3.design_cold_stacks == 5, "寒冷上限5"
+    assert abs(target3.slow_factor - 0.30) < 1e-6
+    target3.update_triad(3.1)
+    assert target3.design_cold_stacks == 0
+    assert abs(target3.slow_factor) < 1e-6, "寒冷到期减速清除"
+
+    # 普攻命中：20法伤、随机1层、+10充能
+    character_module.random.random = lambda: 0.0
+    try:
+        state4, caster4, targets4, _summons4 = build(163041)
+        target4 = targets4[0]
+        caster4.fire_basic_attack(target4, state4)
+        for _ in range(80):
+            state4["elapsed_time"] += 0.02
+            game.update_world_lists(state4, 0.02)
+            if target4.hp < 5000.0 - 1e-6:
+                break
+        assert abs(target4.hp - (5000.0 - 20.0)) < 1e-6
+        assert abs(caster4.mp - 10.0) < 1e-6
+        assert target4.design_triad_poison_stacks == 1
+    finally:
+        character_module.random.random = old_random
+
+    # 非英雄也可叠层/充能：主动目标可为召唤物
+    state4b, caster4b, _targets4b, summons4b = build(
+        163042,
+        mp=100.0,
+        enemies=[(5000.0, 5000.0, (700.0, 500.0))],
+        design_summons=[{"pos": (530.0, 500.0), "hp": 5000.0, "max_hp": 5000.0}],
+    )
+    summon4b = summons4b[0]
+    caster4b.cast_skill(state4b)
+    assert abs(caster4b.mp) < 1e-6
+    assert abs(summon4b.hp - (5000.0 - 94.0)) < 1e-6, "最近召唤物被引爆64+30"
+    assert summon4b.design_triad_poison_stacks == 0
+    assert summon4b.design_cold_stacks == 0
+    # 尸偶/召唤物中毒/灼烧同样无持续伤害
+    hp4b = summon4b.hp
+    summon4b.update(3.1, state4b)
+    assert abs(summon4b.hp - hp4b) < 1e-6
+    assert summon4b.design_triad_poison_stacks == 0
+    assert summon4b.design_cold_stacks == 0
+    # 召唤物寒冷受击增伤
+    summon4b.design_cold_stacks = 2
+    summon4b.design_cold_timer = 3.0
+    hp4b = summon4b.hp
+    summon4b.take_damage(100.0, damage_type="design_physical_probe", game_state=state4b)
+    assert abs(summon4b.hp - (hp4b - 104.0)) < 1e-6
+    summon4b.design_cold_stacks = 0
+
+    # 主动：99失败；无目标仍清空
+    state5, caster5, _targets5, _summons5 = build(163051, mp=99.0)
+    caster5.cast_skill(state5)
+    assert abs(caster5.mp - 99.0) < 1e-6
+    state5b, caster5b, _targets5b, _summons5b = build(163052, mp=100.0, enemies=[])
+    caster5b.cast_skill(state5b)
+    assert abs(caster5b.mp) < 1e-6
+
+    # 主动：无前置时补各2层→94真实伤害→清空→寒冷定身1秒
+    state6, caster6, targets6, _summons6 = build(163061, mp=100.0)
+    target6 = targets6[0]
+    hp6 = target6.hp
+    caster6.cast_skill(state6)
+    assert abs(caster6.mp) < 1e-6
+    assert abs(target6.hp - (hp6 - 94.0)) < 1e-6, "毒20+烧28+冷16+额外30=94"
+    assert target6.design_triad_poison_stacks == 0
+    assert target6.design_triad_burn_stacks == 0
+    assert target6.design_cold_stacks == 0
+    assert abs(target6.slow_factor) < 1e-6, "引爆清空寒冷减速"
+    assert abs(target6.root_timer - 1.0) < 1e-6
+
+    # 已有层数：补后毒7/烧5/冷5（冷封顶5）→180+85=265，清空
+    state7, caster7, targets7, _summons7 = build(163071, mp=100.0)
+    target7 = targets7[0]
+    target7.design_triad_poison_stacks = 5
+    target7.design_triad_poison_timer = 3.0
+    target7.design_triad_burn_stacks = 3
+    target7.design_triad_burn_timer = 3.0
+    target7.apply_cold(5)
+    hp7 = target7.hp
+    caster7.cast_skill(state7)
+    assert abs(target7.hp - (hp7 - 265.0)) < 1e-6, "7×10+5×14+5×8=180；额外17×5=85"
+    assert target7.design_triad_poison_stacks == 0
+    assert target7.design_cold_stacks == 0
+
+    # 真实引爆无视护盾与岩甲减伤
+    state8, caster8, targets8, _summons8 = build(
+        163081,
+        mp=100.0,
+        enemy_role="DesignRole160_leywarden",
+    )
+    target8 = targets8[0]
+    target8.true_shield = 500.0
+    hp8 = target8.hp
+    caster8.cast_skill(state8)
+    assert abs(target8.hp - (hp8 - 94.0)) < 1e-6, "无视岩甲/护盾"
+    assert abs(target8.true_shield - 500.0) < 1e-6, "护盾不吸收"
+
+    # 控制免疫时不施加定身（伤害仍生效）；无冷不会定身
+    state9, caster9, targets9, _summons9 = build(163091, mp=100.0)
+    target9 = targets9[0]
+    target9.control_immunity_timer = 2.0
+    hp9 = target9.hp
+    caster9.cast_skill(state9)
+    assert abs(target9.hp - (hp9 - 94.0)) < 1e-6
+    assert abs(target9.root_timer) < 1e-6, "控制免疫不root"
+
+    # 三相免疫目标：主动不叠层不伤害
+    state10, caster10, targets10, _summons10 = build(
+        163101,
+        mp=100.0,
+        enemy_role=job,
+    )
+    target10 = targets10[0]
+    hp10 = target10.hp
+    caster10.cast_skill(state10)
+    assert abs(target10.hp - hp10) < 1e-6
+    assert target10.design_triad_poison_stacks == 0
+    assert target10.design_triad_burn_stacks == 0
+    assert target10.design_cold_stacks == 0
+
+    print("[triad] 三相咒士重做 OK（免疫 / 无DoT层数 / 寒冷 / 94真伤引爆）")
+
+
 def check_boss_portraits():
     """8 个闯关 BOSS 都有 600x800 立绘，且图鉴与立绘浏览界面可渲染。"""
     from game import boss_art
@@ -23505,5 +23822,6 @@ if __name__ == "__main__":
     check_leywarden_rework()
     check_necro_puppeteer_rework()
     check_cover_gunner_rework()
+    check_triad_hexer_rework()
     check_boss_portraits()
     print("ALL PASS")

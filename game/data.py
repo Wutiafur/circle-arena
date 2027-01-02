@@ -5254,10 +5254,13 @@ def get_skill_damage_rows(job_name):
             ("主动充能", "每次自身普攻命中+10，上限100；释放清零；追击/主动不充能"),
         ])
     elif job_name == TRIAD_JOB_NAME:
-        rows.append(("引爆公式", f"毒层×{TRIAD_POISON_PER_STACK:g} + 灼层×{TRIAD_BURN_PER_STACK:g} + 寒层×{TRIAD_COLD_PER_STACK:g}"))
-        rows.append(("三态共鸣", f"三种俱全时 + 总层数 × {TRIAD_RESONANCE_PER_STACK:g}"))
-        rows.append(("主动附加", f"各 {TRIAD_DETONATE_STACKS} 层"))
-        rows.append(("典型伤害", f"各 2 层 = {(TRIAD_POISON_PER_STACK + TRIAD_BURN_PER_STACK + TRIAD_COLD_PER_STACK) * TRIAD_DETONATE_STACKS + TRIAD_DETONATE_STACKS * 3 * TRIAD_RESONANCE_PER_STACK:.0f}（真实伤害）"))
+        rows.extend([
+            ("三相免疫", "完全免疫中毒/灼烧/寒冷（任何来源）；不获得层数/减速/受击增伤/DoT；不消耗对方技能"),
+            ("三相轮转", "命中任意敌方目标等概率1/3上1层；毒/烧无上限/无DoT/3秒只作引爆计数；冷上限5/3秒/每层移速-6%+受到所有伤害+2%；新层刷新全部"),
+            ("三相引爆", "MP满100清零；最近敌方目标补毒/烧/冷各2层（冷≤5）；真实伤害=毒×50%基础攻击+烧×70%+冷×40%（20→10/14/8），三态俱全额外总层数×25%（→5/层）"),
+            ("引爆规则", "真实伤害无视防御/所有减伤/护盾；引爆后清空全部三态；冷≥1定身1秒；无目标仍清空充能"),
+            ("主动充能", "每次普攻命中敌方目标+10，上限100；释放清零"),
+        ])
     elif job_name == HEX_JOB_NAME:
         rows.append(("主动基础伤害", f"{HEX_BLAST_DAMAGE:g}（法术）"))
         rows.append(("误伤概率", f"{HEX_MISFIRE_CHANCE:.0%}"))
@@ -7192,6 +7195,8 @@ TRIAD_BURN_PER_STACK = 14.0
 TRIAD_COLD_PER_STACK = 8.0
 TRIAD_RESONANCE_PER_STACK = 5.0
 TRIAD_ROOT_TIME = 1.0
+TRIAD_CHARGE_MAX = 100.0
+TRIAD_CHARGE_PER_HIT = 10.0
 TRIAD_POISON_COLOR = (132, 226, 108)
 TRIAD_BURN_COLOR = (240, 104, 72)
 TRIAD_COLD_COLOR = (120, 196, 240)

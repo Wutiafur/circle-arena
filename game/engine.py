@@ -1683,6 +1683,12 @@ class Summon(_TargetableProps):
         self.owner_id = owner.owner_id
         self.design_break_mark = 0
         self.design_break_mark_timer = 0.0
+        self.design_triad_poison_stacks = 0
+        self.design_triad_poison_timer = 0.0
+        self.design_triad_burn_stacks = 0
+        self.design_triad_burn_timer = 0.0
+        self.design_cold_stacks = 0
+        self.design_cold_timer = 0.0
         self.pos = pygame.Vector2(pos)
         self.vel = random_unit_vector() * 90.0
         self.radius = 8
@@ -1710,9 +1716,15 @@ class Summon(_TargetableProps):
             self.burst_damage = 0.0
             self.burst_radius = 36.0
 
-    def take_damage(self, amount, source=None, damage_type="basic", game_state=None, ignore_shields=False, ignore_equilibrium_thresholds=False, ignore_physical_resistance=False):
+    def take_damage(self, amount, source=None, damage_type="basic", game_state=None, ignore_shields=False, ignore_equilibrium_thresholds=False, ignore_physical_resistance=False, ignore_damage_reductions=False, force_floor=False):
         if not self.alive:
             return 0.0
+        if (
+            not ignore_damage_reductions
+            and getattr(self, "design_cold_stacks", 0) > 0
+        ):
+            amount *= 1.0 + int(self.design_cold_stacks) * TRIAD_COLD_AMP_PER
+            amount = float(math.floor(amount + 1e-9))
         # 152 碎墙力士【蛮力】：对任意敌方目标的伤害加成同样作用于召唤物
         if (
             source is not None
@@ -1770,6 +1782,21 @@ class Summon(_TargetableProps):
             if self.design_break_mark_timer <= 1e-9:
                 self.design_break_mark = 0
                 self.design_break_mark_timer = 0.0
+        if self.design_triad_poison_stacks > 0:
+            self.design_triad_poison_timer = max(0.0, self.design_triad_poison_timer - dt)
+            if self.design_triad_poison_timer <= 1e-9:
+                self.design_triad_poison_stacks = 0
+                self.design_triad_poison_timer = 0.0
+        if self.design_triad_burn_stacks > 0:
+            self.design_triad_burn_timer = max(0.0, self.design_triad_burn_timer - dt)
+            if self.design_triad_burn_timer <= 1e-9:
+                self.design_triad_burn_stacks = 0
+                self.design_triad_burn_timer = 0.0
+        if self.design_cold_stacks > 0:
+            self.design_cold_timer = max(0.0, self.design_cold_timer - dt)
+            if self.design_cold_timer <= 1e-9:
+                self.design_cold_stacks = 0
+                self.design_cold_timer = 0.0
 
         self.lifetime -= dt
         if self.lifetime <= 0:
@@ -4329,6 +4356,12 @@ class DesignSummon(_TargetableProps):
         self.job_name = None
         self.design_break_mark = 0
         self.design_break_mark_timer = 0.0
+        self.design_triad_poison_stacks = 0
+        self.design_triad_poison_timer = 0.0
+        self.design_triad_burn_stacks = 0
+        self.design_triad_burn_timer = 0.0
+        self.design_cold_stacks = 0
+        self.design_cold_timer = 0.0
         self.summon_type = summon_type
         self.source_character = source_character
         self.pos = pygame.Vector2(pos)
@@ -4547,6 +4580,8 @@ class DesignSummon(_TargetableProps):
         ignore_shields=False,
         ignore_equilibrium_thresholds=False,
         ignore_physical_resistance=False,
+        ignore_damage_reductions=False,
+        force_floor=False,
     ):
         if not self.alive or amount <= 0:
             return 0.0
@@ -4575,6 +4610,12 @@ class DesignSummon(_TargetableProps):
                 elif "physical" in dtype or dtype == "basic":
                     amount *= max(0.0, float(getattr(self, "physical_resistance", 1.0)))
                 amount = float(math.floor(amount + 1e-9))
+        if (
+            not ignore_damage_reductions
+            and getattr(self, "design_cold_stacks", 0) > 0
+        ):
+            amount *= 1.0 + int(self.design_cold_stacks) * TRIAD_COLD_AMP_PER
+            amount = float(math.floor(amount + 1e-9))
         # 152 碎墙力士【蛮力】：对任意敌方目标的伤害加成同样作用于召唤物
         if (
             source is not None
@@ -4726,6 +4767,21 @@ class DesignSummon(_TargetableProps):
             if self.design_break_mark_timer <= 1e-9:
                 self.design_break_mark = 0
                 self.design_break_mark_timer = 0.0
+        if self.design_triad_poison_stacks > 0:
+            self.design_triad_poison_timer = max(0.0, self.design_triad_poison_timer - dt)
+            if self.design_triad_poison_timer <= 1e-9:
+                self.design_triad_poison_stacks = 0
+                self.design_triad_poison_timer = 0.0
+        if self.design_triad_burn_stacks > 0:
+            self.design_triad_burn_timer = max(0.0, self.design_triad_burn_timer - dt)
+            if self.design_triad_burn_timer <= 1e-9:
+                self.design_triad_burn_stacks = 0
+                self.design_triad_burn_timer = 0.0
+        if self.design_cold_stacks > 0:
+            self.design_cold_timer = max(0.0, self.design_cold_timer - dt)
+            if self.design_cold_timer <= 1e-9:
+                self.design_cold_stacks = 0
+                self.design_cold_timer = 0.0
         self.lifetime -= dt
         if self.lifetime <= 1e-9:
             self.alive = False
@@ -5983,7 +6039,7 @@ def fire_design_basic_attack(attacker, target, game_state):
         direction = direction.normalize()
 
         def _triad_on_hit(projectile, hit_target, dealt, hit_game_state):
-            if dealt > 0 and isinstance(hit_target, Character):
+            if dealt > 0:
                 attacker.triad_apply_random(hit_target, hit_game_state)
                 # 163 充能：普攻命中敌人 +10 点 MP
                 attacker.gain_mp(10.0, "triad_basic_hit")
@@ -8498,10 +8554,17 @@ def cast_design_skill(caster, game_state, token=None):
         if dealt <= 0 and not caster.design_hex_stain:
             return False
     elif token == "triad_detonate":
-        # 163 三相咒士【三相引爆】：对最近敌人附加各 2 层后引爆
-        target = select_nearest_enemy(caster, game_state["characters"])
-        if target is None:
+        # 163 三相咒士【三相引爆】：MP满100清零；对最近敌方目标补各2层后引爆；无目标也清空
+        if caster.mp + 1e-6 < TRIAD_CHARGE_MAX:
             return False
+        caster.mp = 0.0
+        candidates = [
+            unit for unit in get_targetables(game_state)
+            if getattr(unit, "alive", False) and unit.owner_id != caster.owner_id
+        ]
+        if not candidates:
+            return True
+        target = min(candidates, key=lambda unit: (unit.pos - caster.pos).length_squared())
         caster.triad_detonate(target, game_state)
     elif token == "cover_barrage":
         # 162 协同射手【全弹协同】：满充能100清零；全场存活敌方各1发追击；无敌人也清空
